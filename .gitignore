@@ -15,6 +15,9 @@
 # Vite / PWA dev output
 /dev-dist/
 
+# Left behind by `eslint --cache` before the oxlint migration.
+/.eslintcache
+
 # Tests
 /coverage/
 /playwright-report/
