@@ -25,6 +25,7 @@ export default function Dokkaebi() {
         <TestCase title="type=text, name=email, autocomplete=none">
           <input
             aria-label="test input"
+            // oxlint-disable-next-line jsx-a11y/autocomplete-valid -- the invalid value is the case under test.
             autoComplete="none"
             className="h-9 w-full rounded-md border border-input bg-transparent px-2.5"
             name="email"

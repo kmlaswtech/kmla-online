@@ -148,7 +148,7 @@ const { count, size, warnings } = await generateSW({
                 Date.now() - cachedAt > 24 * 60 * 60 * 1000
               ) {
                 // workbox-build가 이 함수만 sw.js에 넣으므로 `caches`는 Service Worker
-                // 전역이다. 이 파일의 나머지는 Node라 ESLint에는 직접 알려야 한다.
+                // 전역이다. 이 파일의 나머지는 Node라 린터에는 직접 알려야 한다.
                 // eslint-disable-next-line no-undef
                 const cache = await caches.open(cacheName);
                 const key = new URL(request.url);
@@ -189,7 +189,7 @@ const { count, size, warnings } = await generateSW({
             cacheDidUpdate: async ({ cacheName, newResponse }) => {
               // 이 함수 본문은 여기서 실행되지 않는다. workbox-build가 문자열로 굳혀
               // sw.js에 넣으므로 `caches`는 Service Worker 전역이다. 이 파일의 나머지는
-              // Node라서 ESLint가 `globals.node`로 본다.
+              // Node 환경으로 린트된다.
               // eslint-disable-next-line no-undef
               const cache = await caches.open(cacheName);
               // `storage-cache-sw.js`가 sw.js 맨 앞의 importScripts로 먼저 올라와 있다.

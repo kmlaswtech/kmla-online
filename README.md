@@ -24,7 +24,7 @@ npm run dev           # http://localhost:5173
 | `npm run dev`                  | 개발 서버                                    |
 | `npm run check`                | lint + format + typecheck + 문서 검사 + test |
 | `npm run verify`               | `check` + 프로덕션 빌드 (CI와 동일)          |
-| `npm run fix`                  | ESLint `--fix` + Prettier                    |
+| `npm run fix`                  | oxlint `--fix` + Prettier                    |
 | `npm test` / `npm run test:db` | Vitest / pgTAP                               |
 | `npm run e2e`                  | Playwright                                   |
 | `npm run db:reset`             | migration + seed 재적용                      |

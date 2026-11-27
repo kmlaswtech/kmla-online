@@ -6,7 +6,7 @@ const pureLayers = [
   "test/**/data/**/*.{test,spec}.ts",
   "test/shared/lib/**/*.{test,spec}.ts",
   "test/routes/**/*.{test,spec}.ts",
-  "test/eslint/**/*.{test,spec}.ts",
+  "test/lint-rules/**/*.{test,spec}.ts",
   "test/shared/service-worker/**/*.{test,spec}.ts",
   "test/scripts/**/*.{test,spec}.ts",
   "test/supabase/**/*.{test,spec}.ts",
