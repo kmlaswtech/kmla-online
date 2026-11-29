@@ -90,9 +90,9 @@ jobs:
             --project-ref "$SUPABASE_PROJECT_ID" \
             --yes
           pnpm exec supabase db push \
-            --linked \
+            --remote \
             --dry-run
-          pnpm exec supabase functions list --project-ref "$SUPABASE_PROJECT_ID"
+          pnpm exec supabase functions list --remote="$SUPABASE_PROJECT_ID"
 
       - name: Preflight Vercel
         id: preflight_vercel
@@ -115,7 +115,7 @@ jobs:
             echo "Refusing to release $GITHUB_SHA because main is now $current_main." >&2
             exit 1
           fi
-          pnpm exec supabase db push --linked --yes
+          pnpm exec supabase db push --remote --yes
 
       # Supabase CLI 3 refuses unattended hosted changes without --yes.
       - name: Deploy Edge Functions
@@ -124,7 +124,7 @@ jobs:
           SUPABASE_PROJECT_ID: ${{ vars.SUPABASE_PROJECT_ID }}
         run: >-
           pnpm exec supabase functions deploy
-          --project-ref "$SUPABASE_PROJECT_ID"
+          --remote="$SUPABASE_PROJECT_ID"
           --use-api
           --yes
 

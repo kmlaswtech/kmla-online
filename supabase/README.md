@@ -29,7 +29,7 @@ Files run in lexicographic order. Add new files with a number that follows their
 1. Edit `supabase/schemas/*.sql` to describe the final state.
 2. Generate a migration draft with `pnpm run db:diff <descriptive-name>`. It runs `supabase db schema declarative sync --no-apply`, which builds the migrations and the schema files in shadow databases and writes their difference without touching the local database. `supabase db diff` no longer reads `schemas/` since CLI 2.117; it compares migrations with a live database.
 3. Read the entire generated migration and correct it using the checklist below.
-4. Only after that review, apply it with `pnpm exec supabase migration up --local`.
+4. Only after that review, apply it with `pnpm exec supabase migration up`.
 5. Run `pnpm run db:reset`, `pnpm run test:db`, `pnpm run db:lint`, and `pnpm run db:advisors`.
 6. Regenerate types with `pnpm run db:types` and inspect the type diff.
 7. Run `pnpm run db:drift`. It fails and prints the difference when the schema files and migrations disagree, and deletes the draft it generated. A clean result does not replace migration review.
@@ -52,7 +52,7 @@ Dev holds exactly what is merged into `dev`. Every `dev` push runs `.github/work
 
 A PR may only append migrations newer than its base branch's latest, and may not edit, rename, or remove one the base branch has; the `migrations` CI job runs `scripts/check-migration-order.mjs`. When it fails, rebase and regenerate the migration with `pnpm run db:diff`. The check sees the base branch as of the PR's last push, so a PR merged in between can still make the dev `db push` fail; fix it with a PR that renames the not-yet-deployed migration to a newer version.
 
-`db push` has no `--project-ref`; the link is the target. `db:diff:dev` and `db:push:dev` re-link to dev first; run them, and `fn:deploy:dev`, only from the `dev` head, for drift checks and recovery. Production is deployed by the `Production release` job in `.github/workflows/release.yml`, which links to the production project explicitly before it performs a dry run and push.
+`db push` takes a bare `--remote`, so the link is the target. `db:diff:dev` and `db:push:dev` re-link to dev first; run them, and `fn:deploy:dev`, only from the `dev` head, for drift checks and recovery. Production is deployed by the `Production release` job in `.github/workflows/release.yml`, which links to the production project explicitly before it performs a dry run and push.
 
 Before approving the first production release, back up the database and compare both the remote migration history and the actual schema with this repository. If existing production objects match repository migrations but their history is missing, review and baseline each matching version as a separate manual operation. Do not blindly mark every migration as applied. If the schema differs, reconcile the declarative schema and migration history before enabling automated releases.
 
@@ -93,7 +93,7 @@ Rotate with `vault.update_secret` — `create_secret` fails on an existing name.
 
 `invoke_storage_cleanup` raises when either name is missing rather than returning `null`, so a misconfigured project shows up as a failed `cron.job_run_details` row and as a warning on `/admin/storage-cleanup`. The notification dispatcher still returns `null` on a missing secret.
 
-**Edge Function.** Copy `.env.example` to `.env.<environment>.local`; `pnpm run fn:secrets:dev`, or `pnpm exec supabase secrets set --project-ref <ref> --env-file …` for prod. Values are per project.
+**Edge Function.** Copy `.env.example` to `.env.<environment>.local`; `pnpm run fn:secrets:dev`, or `pnpm exec supabase secrets set --remote=<ref> --env-file …` for prod. Values are per project.
 
 Each Vault name pairs with the function variable of the same meaning — `notification_dispatch_secret` with `NOTIFICATION_DISPATCH_SECRET`, `storage_cleanup_secret` with `STORAGE_CLEANUP_SECRET`, `school_notice_sync_secret` with `SCHOOL_NOTICE_SYNC_SECRET`. The handler compares with `!==`, so a mismatch 401s every cron call; `/admin/storage-cleanup` surfaces that as a failed last run.
 
