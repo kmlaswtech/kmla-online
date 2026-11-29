@@ -131,7 +131,7 @@
     "prettier-plugin-tailwindcss": "^0.8.1",
     "shadcn": "^4.23.0",
     "sharp": "^0.35.5",
-    "supabase": "^2.121.0",
+    "supabase": "^3.4.0",
     "tailwindcss": "^4.2.2",
     "typescript": "^5.9.3",
     "vfile": "^6.0.3",
