@@ -132,6 +132,7 @@ jobs:
           SUPABASE_DB_PASSWORD: ${{ secrets.SUPABASE_DB_PASSWORD }}
         run: pnpm exec supabase db push --linked --yes
 
+      # Supabase CLI 3 refuses unattended hosted changes without --yes.
       - name: Deploy Edge Functions
         if: steps.head.outputs.current == 'true'
         env:
@@ -141,6 +142,7 @@ jobs:
           pnpm exec supabase functions deploy
           --project-ref "$SUPABASE_PROJECT_ID"
           --use-api
+          --yes
 
       - name: Deploy Vercel Preview
         id: deploy_vercel
