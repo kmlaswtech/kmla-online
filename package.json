@@ -135,7 +135,7 @@
     "typescript": "^5.9.3",
     "vfile": "^6.0.3",
     "vite": "^8.3.6",
-    "vitest": "^4.1.12",
+    "vitest": "^5.1.2",
     "workbox-build": "^7.4.1",
     "workbox-window": "^7.4.1"
   },
