@@ -56,9 +56,6 @@ Edge Function 시크릿은 [supabase/.env.example](supabase/.env.example), Vault
 | Preview       | `dev` push (`deploy-dev.yml`), `dev` 대상 PR (`preview.yml`) | `trftjcieogrewqptgidd` |
 
 Vercel의 Git 자동 배포는 모든 브랜치에서 꺼져 있고(`vercel.json`), 배포는 GitHub Actions만 합니다.
-Vercel은 `packageManager`를 Corepack 없이는 따르지 않고 lockfile 형식으로 pnpm 9나 10을 고르므로,
-`vercel.json`이 설치를 pnpm 12로 시작하고(그 pnpm이 `packageManager`의 버전으로 전환한다) 빌드는
-Vercel의 pnpm을 거치지 않도록 `node --run build`로 실행합니다.
 Supabase GitHub 연동(대시보드의 Integrations → GitHub)은 사용하지 않습니다. 연동의 "Deploy to
 production"은 `main` push마다 CI보다 먼저 prod에 migration과 Edge Function을
 배포하므로 다시 연결하지 않습니다.

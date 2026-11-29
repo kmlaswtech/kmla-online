@@ -1,7 +1,6 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
-  "installCommand": "npx --yes pnpm@12 install --frozen-lockfile",
-  "buildCommand": "node --run build",
+  "buildCommand": "pnpm run build",
   "outputDirectory": "build/client",
   "framework": null,
   "git": {
