@@ -1,8 +1,8 @@
--- 로딩 화면 확인용 대량 가짜 데이터. 로컬 전용이며 `npm run db:fake`가 넣는다.
+-- 로딩 화면 확인용 대량 가짜 데이터. 로컬 전용이며 `pnpm run db:fake`가 넣는다.
 -- seed.sql에 넣지 않는 이유: pgTAP 테스트가 seed의 행 수를 가정하는 곳이 있어 대량 행이 섞이면 안 된다.
 --
 -- 모든 행은 `md5('fake-…')::uuid`나 `fake-` 접두사로 정해진 키를 가져 여러 번 넣어도 늘어나지 않는다.
--- 지우려면 `npm run db:reset`.
+-- 지우려면 `pnpm run db:reset`.
 --
 -- 받는 사람은 seed의 로그인 계정 홍길동(student@kmla.hs.kr / password123)이다. 메시지 대화도 홍길동의 것이다.
 
@@ -15,7 +15,7 @@ where auth_user_id = '10000000-0000-0000-0000-000000000001';
 do $$
 begin
   if not exists (select 1 from fake_viewer) then
-    raise exception 'seed 계정(홍길동)이 없습니다. npm run db:reset 뒤에 다시 실행하세요.';
+    raise exception 'seed 계정(홍길동)이 없습니다. pnpm run db:reset 뒤에 다시 실행하세요.';
   end if;
 end;
 $$;

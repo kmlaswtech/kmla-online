@@ -2,7 +2,7 @@
  * `docs/AGENT_MAP.md`가 실제 코드와 어긋났는지 검사한다.
  *
  * 이 지도는 에이전트가 탐색 대신 읽는 좌표표라, 틀린 지도는 없는 지도보다 나쁘다. 그래서
- * 지도에서 가장 자주 낡는 표들을 사람 눈이 아니라 `npm run check`가 지킨다. 검사는 일곱 가지다.
+ * 지도에서 가장 자주 낡는 표들을 사람 눈이 아니라 `pnpm run check`가 지킨다. 검사는 일곱 가지다.
  *
  *   1. 라우트 표의 `URL ↔ route module` 쌍이 `app/routes.ts`와 일치하는가
  *   2. 라우트 표의 Chrome 열이 그 모듈의 `defineAppChrome` 설정과 일치하는가
@@ -93,7 +93,7 @@ async function readRouteTree() {
     };
 
   // 이 파일이 `index`/`layout`/`route` 밖의 헬퍼(`prefix` 등)를 쓰기 시작하면 여기서 죽는다.
-  // 그때 스택 트레이스를 뱉으면 `npm run check`가 통째로 막히고 원인이 안 보이므로, 무엇을
+  // 그때 스택 트레이스를 뱉으면 `pnpm run check`가 통째로 막히고 원인이 안 보이므로, 무엇을
   // 어떻게 고치면 되는지만 남기고 끝낸다.
   try {
     const build = new Function("index", "layout", "route", body);

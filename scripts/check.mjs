@@ -1,5 +1,5 @@
 /**
- * `npm run check`와 `npm run check:static`의 실행기.
+ * `pnpm run check`와 `pnpm run check:static`의 실행기.
  *
  * `react-router typegen`을 한 번만 돌린다. `lint`와 `typecheck`가 각각 부르던 자리라 매번
  * 5초를 두 번 쓰고 있었다. 뒤따르는 작업들은 생성된 타입을 읽기만 한다.
@@ -18,7 +18,7 @@ import { spawn } from "node:child_process";
 
 const staticOnly = process.argv.includes("--static");
 
-// `npm run`을 거치는 것은 의도적이다. 각 명령의 실제 인자는 package.json 한 곳에만 두고,
+// `pnpm run`을 거치는 것은 의도적이다. 각 명령의 실제 인자는 package.json 한 곳에만 두고,
 // 여기서는 무엇을 언제 함께 돌릴지만 정한다.
 const LINT = { name: "oxlint", script: "lint:only" };
 const TYPES = { name: "tsc", script: "typecheck:only" };
@@ -52,7 +52,7 @@ function run({ name, script }) {
     const startedAt = Date.now();
     // 인자를 배열로 넘기면서 `shell: true`를 쓰면 Node가 DEP0190을 띄운다. 스크립트
     // 이름은 이 파일 안의 상수뿐이라 한 줄로 합쳐 넘긴다.
-    const child = spawn(`npm run --silent ${script}`, {
+    const child = spawn(`pnpm run --silent ${script}`, {
       shell: true,
       stdio: ["ignore", "pipe", "pipe"],
     });

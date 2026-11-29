@@ -1,5 +1,5 @@
 // Links each `.agents/skills/<name>` into `.claude/skills/<name>` so Claude Code
-// discovers project skills. Runs from `prepare` (npm install/ci). Windows uses
+// discovers project skills. Runs from `prepare` on `pnpm install`. Windows uses
 // directory junctions, which need neither admin rights nor Developer Mode.
 // Never fails the install: problems are reported as warnings.
 import fs from "node:fs";
