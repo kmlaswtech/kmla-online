@@ -8,8 +8,8 @@ React Router 8 (SPA, `ssr: false`) · Supabase · shadcn/ui (Base UI) + Tailwind
 ## 시작하기
 
 Node는 `.nvmrc` 버전을, 로컬 Supabase에는 Docker Desktop이 필요합니다. 패키지 매니저는 pnpm입니다.
-아무 버전의 pnpm(예: `npm install -g pnpm`)으로 실행해도 `package.json`의 `packageManager`가 고정한
-버전으로 전환됩니다.
+pnpm 10 이상(예: `npm install -g pnpm`)이면 `package.json`의 `packageManager`가 고정한 버전으로
+스스로 전환됩니다. pnpm 9 이하는 전환하지 않고 설치에 실패합니다.
 
 ```bash
 pnpm install

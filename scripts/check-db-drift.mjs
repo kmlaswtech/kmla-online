@@ -17,7 +17,7 @@ const migrations = path.join(root, "supabase", "migrations");
 const name = "drift_check";
 
 const before = new Set(await readdir(migrations));
-// 인자가 전부 상수라 셸 문자열 하나로 넘긴다. Windows에서 `pnpm`은 셸을 거쳐야 실행된다.
+// 인자가 전부 상수라 셸 문자열 하나로 넘긴다. npm으로 설치한 pnpm은 Windows에서 `pnpm.cmd` shim이라 셸을 거쳐야 실행된다.
 const result = spawnSync(
   `pnpm exec supabase db schema declarative sync --no-apply --name ${name}`,
   { cwd: root, encoding: "utf8", shell: true },

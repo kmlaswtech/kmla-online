@@ -345,7 +345,7 @@ drift, chromium E2E는 CI가 같은 로컬 스택에서 이미 돌리므로, 로
 
 ```bash
 gh pr checkout <PR 번호>
-pnpm install
+pnpm install --frozen-lockfile
 pnpm run db:start && pnpm run db:reset   # migration과 seed를 처음부터 적용
 pnpm run dev
 ```
