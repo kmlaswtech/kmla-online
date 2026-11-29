@@ -41,6 +41,17 @@ updates:
           - "@react-router/*"
           - "react*"
           - "@types/react*"
+          - "vitest"
+          - "@vitest/*"
+
+      # Vitest ecosystem:
+      # - All update types, majors included, in one PR
+      # - @vitest/* packages pin vitest to the exact same version as a peer,
+      #   so a single-package bump fails pnpm's peer check
+      vitest:
+        patterns:
+          - "vitest"
+          - "@vitest/*"
 
       # React Router ecosystem:
       # - Group minor/patch updates
