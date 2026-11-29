@@ -28,7 +28,7 @@
 
 The [source structure](docs/structure.md) is the detailed source of truth.
 
-- Dependencies flow `routes → features → shared`. Features never import routes; shared never imports routes or features. ESLint enforces these outer boundaries and blocks direct Supabase imports in routes.
+- Dependencies flow `routes → features → shared`. Features never import routes; shared never imports routes or features. oxlint enforces these outer boundaries and blocks direct Supabase imports in routes.
 - `app/routes/` contains thin route modules; `app/features/<feature>/` owns product UI/data/model code; `app/shared/` is domain-free. Generic utilities belong in `app/shared/lib/`, not a top-level `app/lib/`.
 - Prefer another feature's narrow `index.ts` API. A stable direct module import is acceptable when it avoids a broad barrel, cycle, or unnecessary public API expansion.
 - Product Supabase I/O belongs in the owning feature's `data/`. Existing shared client infrastructure, signed URL batching, and `QueryProvider` Auth synchronization are infrastructure exceptions, not permission to add direct Supabase access to ordinary routes, components, hooks, or models.
@@ -102,7 +102,7 @@ Before DB changes, follow [Database workflow](supabase/README.md), including its
 - Do not use `group-has-*`, `peer-has-*`, or `dark:has-*`: `:has()` inside `:is()` makes Chrome restyle the whole document on every DOM insertion. Write the ancestor selector instead (`[[data-slot=field]:has(:disabled)_&]:`, `[.dark_&]:has-*:`); `test/shared/ui/no-has-inside-is.test.ts` enforces this, including after registry updates.
 - Solid blue fills with text on them (buttons, selected chips, badges, own message bubbles) use `bg-action text-action-foreground`. `primary` is the link/accent blue for text, icons, rings, and tints; in dark mode it is too light to carry white text. `test/shared/ui/solid-fill-uses-action.test.ts` enforces this, including after registry updates.
 - The style is `base-vega`/Base UI, not Radix. Use `render` (`<Button render={<Link to="/" />}>`), not `asChild`. Do not use shadcn `AlertDialog`.
-- Use `TextField` for generic one-line names, titles, and labels. Use `Input` for native semantics/validation: email, password, tel, url, number, date/time, file, explicit pattern, and actual search inputs. Declare the native type as required by ESLint.
+- Use `TextField` for generic one-line names, titles, and labels. Use `Input` for native semantics/validation: email, password, tel, url, number, date/time, file, explicit pattern, and actual search inputs. Declare the native type as required by the local `require-text-field` lint rule.
 - Do not use unsupported autocomplete/name/readOnly heuristics to suppress the Android accessory.
 
 ## Skills and MCP
@@ -151,7 +151,7 @@ Before implementing a non-trivial plan or unspecified product behavior, load `gr
 
 | Change/stage                          | Required verification                                                                                       |
 | ------------------------------------- | ----------------------------------------------------------------------------------------------------------- |
-| Source edit loop                      | `npm run check:static`: typegen, ESLint, TypeScript, Agent Map                                              |
+| Source edit loop                      | `npm run check:static`: typegen, oxlint, TypeScript, Agent Map                                              |
 | Source handoff                        | Prettier on touched files and `npm run build`; CI runs `npm run verify` after push (`gh pr checks --watch`) |
 | Documentation-only                    | Prettier on touched files, `npm run check:docs`; also `npm run check:map` for map changes                   |
 | DB changes                            | DB workflow: reset, pgTAP, lint, advisors, types, final drift check                                         |
@@ -159,7 +159,7 @@ Before implementing a non-trivial plan or unspecified product behavior, load `gr
 
 - `verify` runs app check plus build; it does not replace CI's separate DB checks. Report executed checks and any skipped or blocked verification.
 - `check` does not auto-fix source files, though typegen and caches may write generated output. It runs static checks before Vitest; leave scheduling to `scripts/check.mjs`. `check:static` skips formatting, document links, and tests, so it is not a source handoff substitute.
-- Prefer formatting touched files over project-wide `npm run fix`, which applies ESLint/Prettier fixes across the tree.
+- Prefer formatting touched files over project-wide `npm run fix`, which applies oxlint/Prettier fixes across the tree.
 - Keep Vitest tests under `test/`, mirroring `app/`; Playwright under `e2e/`. Run focused Vitest tests with `npx vitest run <file>` or `npm test -- <area>`.
 - Vitest omits the React Router Vite plugin. Use `test/router.tsx`'s `renderRoute()`; pass a tested `clientLoader` to `createRoutesStub` as `loader`. Import Vitest APIs explicitly; globals are disabled.
 - Vitest node/DOM classification is path-based in `vitest.config.ts`. A pure-layer `.ts` test needing DOM must use `.tsx` or join `domDependent`.

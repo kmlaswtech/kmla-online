@@ -3,14 +3,14 @@
  * Project-wide checks need the whole program, not the staged subset: `tsc` runs in
  * `.husky/pre-push`, and Vitest in CI (`.github/workflows/ci.yml`).
  *
- * `--no-warn-ignored` matters: lint-staged hands ESLint explicit paths, and a
- * staged file covered by `globalIgnores` (shadcn's `app/shared/ui/**`, the
- * generated `database.types.ts`) would otherwise emit a warning that
- * `--max-warnings 0` turns into a failed commit.
+ * `--no-error-on-unmatched-pattern` matters: lint-staged hands oxlint explicit
+ * paths, and a commit whose staged files are all covered by `ignorePatterns`
+ * (shadcn's `app/shared/ui/**`, the generated `database.types.ts`) would
+ * otherwise fail with "No files found to lint".
  */
 export default {
   "*.{ts,tsx,mjs}": [
-    "eslint --fix --no-warn-ignored --max-warnings 0",
+    "oxlint --fix --deny-warnings --no-error-on-unmatched-pattern",
     "prettier --write",
   ],
   "*.{json,jsonc,md,css,html,webmanifest,yml,yaml}": "prettier --write",
