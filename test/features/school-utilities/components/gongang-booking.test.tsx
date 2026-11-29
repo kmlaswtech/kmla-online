@@ -8,6 +8,9 @@ const data = vi.hoisted(() => ({
   loadGongangSchedule: vi.fn(),
   saveGongangSchedule: vi.fn(),
   loadGongangManagers: vi.fn(),
+  requestGongangRepeat: vi.fn(),
+  loadPendingGongangRepeats: vi.fn(),
+  reviewGongangRepeat: vi.fn(),
 }));
 const viewer = vi.hoisted(() => ({ id: 1, role: "user" }));
 vi.mock("~/features/app-shell", () => ({
@@ -15,6 +18,7 @@ vi.mock("~/features/app-shell", () => ({
 }));
 vi.mock("~/features/school-utilities/data/reservations", () => data);
 vi.mock("~/features/school-utilities/data/gongang-schedule", () => data);
+vi.mock("~/features/school-utilities/data/gongang-repeat-requests", () => data);
 vi.mock(
   "~/features/school-utilities/model/korea-date",
   async (importOriginal) => ({
@@ -35,6 +39,9 @@ beforeEach(() => {
   data.createUtilityReservations.mockResolvedValue(undefined);
   data.saveGongangSchedule.mockResolvedValue(undefined);
   data.loadGongangManagers.mockResolvedValue([]);
+  data.requestGongangRepeat.mockResolvedValue(undefined);
+  data.loadPendingGongangRepeats.mockResolvedValue([]);
+  data.reviewGongangRepeat.mockResolvedValue(undefined);
 });
 describe("gongang booking flow", () => {
   it("offers prebooking to a listed manager without a second grant lookup", async () => {
@@ -44,7 +51,7 @@ describe("gongang booking flow", () => {
     renderRoute(GongangBookingScreen);
 
     expect(
-      await screen.findByRole("link", { name: "선예약 관리" }),
+      await screen.findByRole("link", { name: "공강 관리" }),
     ).toHaveAttribute("href", "/menu/gongang/manage");
     expect(data.canManageGongang).not.toHaveBeenCalled();
   });
@@ -121,8 +128,34 @@ describe("gongang booking flow", () => {
       expect(screen.queryByRole("dialog")).not.toBeInTheDocument(),
     );
   });
-  it("books a weekly weekday repeat from the dialog", async () => {
+  it("lets a student book the first date and request approval for later repeats", async () => {
     const { user } = renderRoute(GongangBookingScreen);
+    await user.click(
+      await screen.findByRole("button", { name: "저녁 2층 선택" }),
+    );
+    const dialog = screen.getByRole("dialog", { name: "2층 저녁" });
+    await user.type(
+      within(dialog).getByRole("textbox", { name: "사용 목적" }),
+      "스터디",
+    );
+    await user.click(
+      within(dialog).getByRole("checkbox", { name: "매주 반복" }),
+    );
+    await user.click(within(dialog).getByRole("button", { name: "반복 신청" }));
+    expect(data.requestGongangRepeat).toHaveBeenCalledExactlyOnceWith({
+      reservationDate: "2026-10-14",
+      slot: "dinner",
+      location: "floor_2",
+      detail: "스터디",
+    });
+    expect(data.createUtilityReservations).not.toHaveBeenCalled();
+  });
+  it("lets a gongang manager book a weekly weekday repeat immediately", async () => {
+    data.loadGongangManagers.mockResolvedValue([
+      { profileId: 1, label: "29기 김민준" },
+    ]);
+    const { user } = renderRoute(GongangBookingScreen);
+    await screen.findByRole("link", { name: "공강 관리" });
     await user.click(
       await screen.findByRole("button", { name: "저녁 2층 선택" }),
     );
@@ -338,6 +371,27 @@ describe("gongang booking flow", () => {
     expect(
       screen.queryByRole("button", { name: /^10월 \d+일/ }),
     ).not.toBeInTheDocument();
+  });
+  it("allows a delegated gongang manager to approve a pending repeat", async () => {
+    data.canManageGongang.mockResolvedValue(true);
+    data.loadPendingGongangRepeats.mockResolvedValue([
+      {
+        id: 18,
+        reservation_date: "2026-10-14",
+        slot: "dinner",
+        location: "floor_2",
+        detail: "스터디",
+        applicant_name: "홍길동",
+      },
+    ]);
+    const { user } = renderRoute(GongangScheduleManager);
+    await user.click(
+      await screen.findByRole("button", { name: "홍길동 반복 승인" }),
+    );
+    expect(data.reviewGongangRepeat).toHaveBeenCalledExactlyOnceWith(18, true);
+    await waitFor(() =>
+      expect(screen.queryByText("홍길동")).not.toBeInTheDocument(),
+    );
   });
   it("allows an app administrator to create a recurring prebooking without a separate manager grant", async () => {
     viewer.role = "admin";

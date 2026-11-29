@@ -170,6 +170,8 @@ Every Supabase call lives in a feature's `data/`. **Called from** is relative to
 | `list_school_notices`                         | `school-notices/data/school-notices.ts`                                         | `55-school-notices.sql`       |
 | `mark_my_pokes_seen`                          | `pokes/data/mutations.ts`                                                       | `62-pokes.sql`                |
 | `poke_profile`                                | `pokes/data/mutations.ts`                                                       | `62-pokes.sql`                |
+| `request_gongang_repeat`                      | `school-utilities/data/gongang-repeat-requests.ts`                              | `51-utility-reservations.sql` |
+| `review_gongang_repeat`                       | `school-utilities/data/gongang-repeat-requests.ts`                              | `51-utility-reservations.sql` |
 | `save_gongang_schedule`                       | `school-utilities/data/gongang-schedule.ts`                                     | `51-utility-reservations.sql` |
 | `clear_comment_reaction`                      | `posts/data/mutations.ts`                                                       | `34-content-api.sql`          |
 | `clear_post_reaction`                         | `posts/data/mutations.ts`                                                       | `34-content-api.sql`          |
@@ -319,17 +321,18 @@ browser reads or writes directly.
 
 <!-- tables:begin -->
 
-| Table                  | Accessed from                                                                                                 |
-| ---------------------- | ------------------------------------------------------------------------------------------------------------- |
-| `admin_contacts`       | `support/data/queries.ts`                                                                                     |
-| `gongang_schedule`     | `school-utilities/data/gongang-schedule.ts`                                                                   |
-| `group_categories`     | `posts/data/queries.ts`                                                                                       |
-| `group_join_requests`  | `groups/data/mutations.ts`, `groups/data/queries.ts`                                                          |
-| `group_memberships`    | `auth/data/queries.ts`, `groups/data/mutations.ts`, `groups/data/queries.ts`, `notifications/data/queries.ts` |
-| `groups`               | `groups/data/queries.ts`                                                                                      |
-| `profile_departments`  | `profiles/data/queries.ts`                                                                                    |
-| `profile_permissions`  | `school-utilities/data/gongang-schedule.ts`                                                                   |
-| `user_timetables`      | `timetable/data/timetable.ts`                                                                                 |
-| `utility_reservations` | `school-utilities/data/reservations.ts`                                                                       |
+| Table                     | Accessed from                                                                                                 |
+| ------------------------- | ------------------------------------------------------------------------------------------------------------- |
+| `admin_contacts`          | `support/data/queries.ts`                                                                                     |
+| `gongang_repeat_requests` | `school-utilities/data/gongang-repeat-requests.ts`                                                            |
+| `gongang_schedule`        | `school-utilities/data/gongang-schedule.ts`                                                                   |
+| `group_categories`        | `posts/data/queries.ts`                                                                                       |
+| `group_join_requests`     | `groups/data/mutations.ts`, `groups/data/queries.ts`                                                          |
+| `group_memberships`       | `auth/data/queries.ts`, `groups/data/mutations.ts`, `groups/data/queries.ts`, `notifications/data/queries.ts` |
+| `groups`                  | `groups/data/queries.ts`                                                                                      |
+| `profile_departments`     | `profiles/data/queries.ts`                                                                                    |
+| `profile_permissions`     | `school-utilities/data/gongang-schedule.ts`                                                                   |
+| `user_timetables`         | `timetable/data/timetable.ts`                                                                                 |
+| `utility_reservations`    | `school-utilities/data/reservations.ts`                                                                       |
 
 <!-- tables:end -->

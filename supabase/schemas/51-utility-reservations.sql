@@ -161,25 +161,37 @@ begin
       using errcode = '42501';
   end if;
 
-  select profile.id, profile.name, profile.avatar_path
-  into caller_profile_id, caller_profile_name, caller_avatar_path
-  from public.profiles as profile
-  where profile.id = private.current_profile_id();
+  if new.repeat_request_id is not null then
+    -- Only the review RPC can book on behalf of the original applicant.
+    if current_user <> 'postgres' or not private.can_manage_gongang()
+      or new.mode <> 'gongang' or not new.recurring
+    then
+      raise exception 'gongang repeat approval required' using errcode = '42501';
+    end if;
+  else
+    select profile.id, profile.name, profile.avatar_path
+    into caller_profile_id, caller_profile_name, caller_avatar_path
+    from public.profiles as profile
+    where profile.id = private.current_profile_id();
 
-  if not found then
-    raise exception 'accepted profile required'
-      using errcode = '42501';
+    if not found then
+      raise exception 'accepted profile required'
+        using errcode = '42501';
+    end if;
+
+    new.profile_id := caller_profile_id;
+    new.applicant_name := caller_profile_name;
+    new.avatar_path := caller_avatar_path;
   end if;
 
-  new.profile_id := caller_profile_id;
-  new.applicant_name := caller_profile_name;
-  new.avatar_path := caller_avatar_path;
   new.detail := btrim(new.detail);
   new.recurring_until := null;
 
   if new.mode = 'karaoke' then
     new.location := null;
     new.recurring := false;
+  elsif new.mode = 'gongang' and new.recurring and not private.can_manage_gongang() then
+    raise exception 'gongang manager permission required' using errcode = '42501';
   end if;
 
   korea_today := (now() at time zone 'Asia/Seoul')::date;
@@ -187,8 +199,8 @@ begin
     korea_today - (extract(isodow from korea_today)::integer - 1);
 
   if new.reservation_date < korea_today
-    or new.reservation_date < current_monday
-    or new.reservation_date > current_monday + 6
+    or (new.repeat_request_id is null and (new.reservation_date < current_monday
+      or new.reservation_date > current_monday + 6))
   then
     raise exception 'utility reservations are limited to the current Korea week'
       using errcode = '22023';
@@ -399,6 +411,7 @@ CREATE TABLE IF NOT EXISTS "public"."utility_reservations" (
     "avatar_path" "text",
     "created_at" timestamp with time zone DEFAULT "now"() NOT NULL,
     "recurring_until" "date",
+    "repeat_request_id" bigint,
     CONSTRAINT "utility_reservations_detail_check" CHECK ((("char_length"("btrim"("detail")) >= 1) AND ("char_length"("btrim"("detail")) <= 200))),
     CONSTRAINT "utility_reservations_location_check" CHECK (((("mode" = 'gongang'::"text") AND ("location" IS NOT NULL) AND ("location" = ANY (ARRAY['floor_b1'::"text", 'floor_2'::"text", 'floor_4'::"text", 'floor_10'::"text"]))) OR (("mode" = 'karaoke'::"text") AND ("location" IS NULL)))),
     CONSTRAINT "utility_reservations_mode_check" CHECK (("mode" = ANY (ARRAY['gongang'::"text", 'karaoke'::"text"]))),
@@ -428,6 +441,81 @@ ALTER TABLE ONLY "public"."gongang_schedule"
 
 ALTER TABLE ONLY "public"."utility_reservations"
     ADD CONSTRAINT "utility_reservations_pkey" PRIMARY KEY ("id");
+
+CREATE TABLE public.gongang_repeat_requests (
+  reservation_id bigint PRIMARY KEY REFERENCES public.utility_reservations(id) ON DELETE CASCADE,
+  status text NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'approved', 'rejected'))
+);
+ALTER TABLE public.gongang_repeat_requests OWNER TO postgres;
+ALTER TABLE public.gongang_repeat_requests ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.utility_reservations ADD CONSTRAINT utility_reservations_repeat_request_id_fkey
+  FOREIGN KEY (repeat_request_id) REFERENCES public.gongang_repeat_requests(reservation_id) ON DELETE SET NULL;
+
+CREATE POLICY gongang_repeat_requests_select ON public.gongang_repeat_requests FOR SELECT TO authenticated
+USING ((SELECT private.can_manage_gongang()) OR EXISTS (
+  SELECT 1 FROM public.utility_reservations AS reservation
+  WHERE reservation.id = reservation_id AND reservation.profile_id = (SELECT private.current_profile_id())
+));
+REVOKE ALL ON TABLE public.gongang_repeat_requests FROM PUBLIC, anon, authenticated, service_role;
+GRANT SELECT ON TABLE public.gongang_repeat_requests TO authenticated;
+
+CREATE OR REPLACE FUNCTION public.request_gongang_repeat(
+  p_date date, p_slot text, p_location text, p_detail text
+) RETURNS void LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $$
+DECLARE
+  first_reservation_id bigint;
+BEGIN
+  IF private.current_profile_id() IS NULL THEN
+    RAISE EXCEPTION 'accepted profile required' USING ERRCODE = '42501';
+  END IF;
+  INSERT INTO public.utility_reservations (profile_id, mode, reservation_date, slot, location, detail, applicant_name)
+    VALUES (0, 'gongang', p_date, p_slot, p_location, p_detail, '') RETURNING id INTO first_reservation_id;
+  INSERT INTO public.gongang_repeat_requests (reservation_id) VALUES (first_reservation_id);
+END;
+$$;
+ALTER FUNCTION public.request_gongang_repeat(date,text,text,text) OWNER TO postgres;
+REVOKE ALL ON FUNCTION public.request_gongang_repeat(date,text,text,text) FROM PUBLIC, anon, service_role;
+GRANT EXECUTE ON FUNCTION public.request_gongang_repeat(date,text,text,text) TO authenticated;
+
+CREATE OR REPLACE FUNCTION public.review_gongang_repeat(p_reservation_id bigint, p_approve boolean)
+RETURNS void LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $$
+DECLARE
+  first_reservation public.utility_reservations%rowtype;
+  applicant public.profiles%rowtype;
+  korea_today date := (now() at time zone 'Asia/Seoul')::date;
+BEGIN
+  IF NOT private.can_manage_gongang() THEN
+    RAISE EXCEPTION 'gongang manager permission required' USING ERRCODE = '42501';
+  END IF;
+  -- Cancellation locks the reservation first as well.
+  SELECT * INTO first_reservation FROM public.utility_reservations WHERE id = p_reservation_id FOR UPDATE;
+  UPDATE public.gongang_repeat_requests
+    SET status = CASE WHEN p_approve THEN 'approved' ELSE 'rejected' END
+    WHERE reservation_id = first_reservation.id AND status = 'pending';
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'gongang repeat request is no longer pending' USING ERRCODE = '22023';
+  END IF;
+  IF p_approve THEN
+    SELECT * INTO applicant FROM public.profiles
+      WHERE id = first_reservation.profile_id AND status = 'accepted' AND deleted_at IS NULL
+        AND NOT private.profile_suspended(id);
+    IF NOT FOUND THEN
+      RAISE EXCEPTION 'accepted profile required' USING ERRCODE = '42501';
+    END IF;
+    INSERT INTO public.utility_reservations (
+      profile_id, mode, reservation_date, slot, location, detail, applicant_name, avatar_path, recurring, repeat_request_id
+    ) VALUES (
+      applicant.id, 'gongang',
+      first_reservation.reservation_date + greatest(1, (korea_today - first_reservation.reservation_date + 6) / 7) * 7,
+      first_reservation.slot, first_reservation.location, first_reservation.detail, applicant.name, applicant.avatar_path,
+      true, first_reservation.id
+    );
+  END IF;
+END;
+$$;
+ALTER FUNCTION public.review_gongang_repeat(bigint,boolean) OWNER TO postgres;
+REVOKE ALL ON FUNCTION public.review_gongang_repeat(bigint,boolean) FROM PUBLIC, anon, service_role;
+GRANT EXECUTE ON FUNCTION public.review_gongang_repeat(bigint,boolean) TO authenticated;
 
 CREATE INDEX "utility_reservations_date_idx" ON "public"."utility_reservations" USING "btree" ("reservation_date");
 

@@ -26,6 +26,7 @@ import {
 } from "../model/gongang-slots";
 import { GongangBoard, type GongangBoardEntry } from "./gongang-board";
 import { GongangEntryDialog } from "./gongang-entry-dialog";
+import { GongangRepeatRequests } from "./gongang-repeat-requests";
 import { ReservationLoadError } from "./reservation-load-error";
 import {
   RecurringCheckbox,
@@ -174,7 +175,7 @@ export function GongangScheduleManager() {
     <div className="mx-auto w-full max-w-2xl space-y-4 px-3 pt-2 pb-6 sm:px-4 md:px-0 md:pt-0">
       {/* 모바일은 route의 PageHeader가 제목과 뒤로 가기를 맡는다. */}
       <div className="hidden min-h-12 items-center justify-between gap-2 md:flex">
-        <h1 className="text-lg font-semibold">다음 주 선예약</h1>
+        <h1 className="text-lg font-semibold">공강 관리</h1>
         <Link
           to="/menu/gongang"
           className="inline-flex min-h-11 items-center text-sm text-primary"
@@ -182,6 +183,8 @@ export function GongangScheduleManager() {
           공강으로 돌아가기
         </Link>
       </div>
+      {allowed === true && <GongangRepeatRequests onReviewed={refresh} />}
+      <h2 className="text-base font-semibold">다음 주 선예약</h2>
       <UtilityWeekStrip
         dates={dates}
         selected={date}

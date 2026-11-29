@@ -1,6 +1,8 @@
 import { useMemo, useState } from "react";
 import { Link } from "react-router";
+import { toast } from "sonner";
 import { useAppShell } from "~/features/app-shell";
+import { requestGongangRepeat } from "../data/gongang-repeat-requests";
 import {
   createUtilityReservations,
   deleteUtilityReservation,
@@ -62,6 +64,7 @@ export function GongangBookingScreen() {
   const canManage =
     profile.role === "admin" ||
     managers.some((manager) => manager.profileId === profile.id);
+  const needsApproval = pick.recurring && !canManage;
 
   const past = date < today;
   const entries = gongangEntries(date, reservations, schedules, profile.id);
@@ -91,19 +94,22 @@ export function GongangBookingScreen() {
     setBusy(true);
     setError("");
     try {
-      await createUtilityReservations([
-        {
-          ...parseGongangKey(selection),
-          profileId: profile.id,
-          mode: "gongang",
-          reservationDate: date,
-          detail,
-          recurring,
-        },
-      ]);
+      const booking = {
+        ...parseGongangKey(selection),
+        reservationDate: date,
+        detail,
+      };
+      if (needsApproval) {
+        await requestGongangRepeat(booking);
+        toast.success("첫 날짜가 예약됐어요. 매주 반복은 승인 대기 중이에요.");
+      } else {
+        await createUtilityReservations([
+          { ...booking, profileId: profile.id, mode: "gongang", recurring },
+        ]);
+      }
       pick.finish();
     } catch (e) {
-      setError(reservationCreateErrorMessage(e, recurring));
+      setError(reservationCreateErrorMessage(e, recurring && !needsApproval));
     } finally {
       setBusy(false);
       refresh();
@@ -140,7 +146,7 @@ export function GongangBookingScreen() {
               size="sm"
               className="ml-auto shrink-0"
             >
-              선예약 관리
+              공강 관리
             </Button>
           )}
         </div>
@@ -197,7 +203,7 @@ export function GongangBookingScreen() {
           onDetailChange={pick.setDetail}
           error={error}
           busy={busy}
-          submitLabel="예약"
+          submitLabel={needsApproval ? "반복 신청" : "예약"}
           busyLabel="예약 중…"
           onSubmit={() => void submit()}
           onClose={() => {
@@ -210,6 +216,11 @@ export function GongangBookingScreen() {
             disabled={busy}
             onChange={pick.setRecurring}
           />
+          {needsApproval && (
+            <p className="text-sm text-muted-foreground">
+              첫 날짜는 바로 예약돼요. 이후에는 공강 마스터가 승인하면 반복돼요.
+            </p>
+          )}
         </UtilityBookingDialog>
       )}
       {inspected && !cancelTarget && (
@@ -241,7 +252,18 @@ export function GongangBookingScreen() {
               </Button>
             )
           }
-        />
+        >
+          {inspected.state === "mine" &&
+            inspectedReservation?.repeatRequestStatus && (
+              <p className="text-sm text-muted-foreground">
+                {
+                  REPEAT_REQUEST_LABELS[
+                    inspectedReservation.repeatRequestStatus
+                  ]
+                }
+              </p>
+            )}
+        </GongangEntryDialog>
       )}
       {cancelTarget && (
         <ConfirmDialog
@@ -261,3 +283,9 @@ export function GongangBookingScreen() {
     </div>
   );
 }
+
+const REPEAT_REQUEST_LABELS = {
+  pending: "매주 반복 승인 대기 중",
+  approved: "매주 반복 승인됨",
+  rejected: "매주 반복 반려됨",
+};
