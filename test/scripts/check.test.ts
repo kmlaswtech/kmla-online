@@ -55,6 +55,6 @@ describe("check runner", () => {
 
     expect(stdout).toContain("END-OF-OUTPUT");
     expect(stdout).toContain("typegen이 실패해 나머지는 돌리지 않았습니다.");
-    expect(stdout).not.toContain("▶ eslint");
+    expect(stdout).not.toContain("▶ oxlint");
   });
 });

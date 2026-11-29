@@ -54,7 +54,7 @@ const PATH_ROOTS = [
   "e2e/",
   "scripts/",
   "public/",
-  "eslint-rules/",
+  "lint-rules/",
   ".agents/",
   ".github/",
 ];

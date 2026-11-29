@@ -82,7 +82,7 @@ jobs:
             exit 1
           fi
 
-  # The root ESLint and tsc configs exclude supabase/functions (Deno runtime,
+  # The root oxlint and tsc configs exclude supabase/functions (Deno runtime,
   # JSR/npm specifiers), and the release job deploys them as they are, so Deno
   # checks them here. `--no-config` stops Deno from adopting the root
   # package.json and resolving npm specifiers against the npm node_modules.
