@@ -64,9 +64,9 @@ jobs:
 
           \`\`\`bash
           gh pr checkout $PR
-          npm ci
-          npm run db:start && npm run db:reset
-          npm run dev
+          pnpm install
+          pnpm run db:start && pnpm run db:reset
+          pnpm run dev
           \`\`\`"
           gh api -X POST "repos/$GITHUB_REPOSITORY/issues/$PR/comments" -f body="$body" > /dev/null
 
@@ -212,9 +212,9 @@ jobs:
 
           \`\`\`bash
           gh pr checkout $PR
-          npm ci
-          npm run db:start && npm run db:reset
-          npm run dev
+          pnpm install
+          pnpm run db:start && pnpm run db:reset
+          pnpm run dev
           \`\`\`"
           elif [[ "$DEPLOY_RESULT" == "success" ]]; then
             for id in "${ids[@]}"; do remove "$id"; done

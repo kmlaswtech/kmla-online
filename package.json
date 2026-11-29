@@ -7,27 +7,28 @@
   ],
   "engines": {
     "node": "^22.23.4 || >=24.22.1",
-    "npm": ">=11"
+    "pnpm": ">=12.23.0"
   },
+  "packageManager": "pnpm@12.23.0",
   "scripts": {
     "dev": "react-router dev",
     "build": "react-router build && node scripts/inline-root-css.mjs && node scripts/build-sw.mjs",
     "build:app": "react-router build",
     "preview": "vite preview",
     "typegen": "react-router typegen",
-    "typecheck": "npm run typegen && tsc",
+    "typecheck": "pnpm run typegen && tsc",
     "typecheck:only": "tsc",
-    "lint": "npm run typegen && oxlint",
+    "lint": "pnpm run typegen && oxlint",
     "lint:only": "oxlint",
     "lint:fix": "oxlint --fix",
     "format": "prettier --write .",
-    "fix": "npm run lint:fix && npm run format",
+    "fix": "pnpm run lint:fix && pnpm run format",
     "format:check": "prettier --check . --cache",
     "check:map": "node scripts/check-agent-map.mjs",
     "check:docs": "node scripts/check-doc-links.mjs",
     "check:static": "node scripts/check.mjs --static",
     "check": "node scripts/check.mjs",
-    "verify": "npm run check && npm run build",
+    "verify": "pnpm run check && pnpm run build",
     "test": "vitest run",
     "test:db": "supabase test db --local",
     "test:watch": "vitest",
@@ -49,8 +50,8 @@
     "db:advisors": "supabase db advisors --local --type security --level info --fail-on error",
     "db:types": "supabase gen types typescript --local > app/shared/supabase/database.types.ts && prettier --no-semi --ignore-path \"\" --log-level warn --write app/shared/supabase/database.types.ts",
     "link:dev": "supabase link --project-ref trftjcieogrewqptgidd",
-    "db:diff:dev": "npm run link:dev && supabase db diff --linked",
-    "db:push:dev": "npm run link:dev && supabase db push --linked",
+    "db:diff:dev": "pnpm run link:dev && supabase db diff --linked",
+    "db:push:dev": "pnpm run link:dev && supabase db push --linked",
     "fn:secrets:dev": "supabase secrets set --project-ref trftjcieogrewqptgidd --env-file supabase/.env.dev.local",
     "fn:deploy:dev": "supabase functions deploy --project-ref trftjcieogrewqptgidd",
     "prepare": "husky && node scripts/link-skills.mjs && react-router typegen"
@@ -138,13 +139,5 @@
     "vitest": "^4.1.12",
     "workbox-build": "^7.4.1",
     "workbox-window": "^7.4.1"
-  },
-  "overrides": {
-    "workbox-build": {
-      "glob": "^14.0.5"
-    },
-    "micromark-extension-math": {
-      "katex": "^0.19.1"
-    }
   }
 }

@@ -27,22 +27,22 @@ Files run in lexicographic order. Add new files with a number that follows their
 ## DDL changes
 
 1. Edit `supabase/schemas/*.sql` to describe the final state.
-2. Generate a migration draft with `npm run db:diff -- <descriptive-name>`. It runs `supabase db schema declarative sync --no-apply`, which builds the migrations and the schema files in shadow databases and writes their difference without touching the local database. `supabase db diff` no longer reads `schemas/` since CLI 2.117; it compares migrations with a live database.
+2. Generate a migration draft with `pnpm run db:diff <descriptive-name>`. It runs `supabase db schema declarative sync --no-apply`, which builds the migrations and the schema files in shadow databases and writes their difference without touching the local database. `supabase db diff` no longer reads `schemas/` since CLI 2.117; it compares migrations with a live database.
 3. Read the entire generated migration and correct it using the checklist below.
-4. Only after that review, apply it with `npx supabase migration up --local`.
-5. Run `npm run db:reset`, `npm run test:db`, `npm run db:lint`, and `npm run db:advisors`.
-6. Regenerate types with `npm run db:types` and inspect the type diff.
-7. Run `npm run db:drift`. It fails and prints the difference when the schema files and migrations disagree, and deletes the draft it generated. A clean result does not replace migration review.
+4. Only after that review, apply it with `pnpm exec supabase migration up --local`.
+5. Run `pnpm run db:reset`, `pnpm run test:db`, `pnpm run db:lint`, and `pnpm run db:advisors`.
+6. Regenerate types with `pnpm run db:types` and inspect the type diff.
+7. Run `pnpm run db:drift`. It fails and prints the difference when the schema files and migrations disagree, and deletes the draft it generated. A clean result does not replace migration review.
 
 Never edit a deployed migration.
 
 ## Terms agreement accounts
 
-`seed.sql` adds two alumni accounts without a terms agreement, to reproduce members who joined before the terms took effect (spec §4.7): `legacy@kmla.hs.kr` (accepted, sees the dialog in the app shell) and `legacy-pending@kmla.hs.kr` (pending, sees it on `/pending`), both with password `password123`. Every other seed profile is marked as agreed so E2E is not blocked by the dialog. Agreeing records the agreement; `npm run db:reset` clears it again.
+`seed.sql` adds two alumni accounts without a terms agreement, to reproduce members who joined before the terms took effect (spec §4.7): `legacy@kmla.hs.kr` (accepted, sees the dialog in the app shell) and `legacy-pending@kmla.hs.kr` (pending, sees it on `/pending`), both with password `password123`. Every other seed profile is marked as agreed so E2E is not blocked by the dialog. Agreeing records the agreement; `pnpm run db:reset` clears it again.
 
 ## Bulk fake data
 
-`npm run db:fake` loads `dev/fake-data.sql` into the local database only, for checking loading states, pagination, and long lists. It adds 60 people, 12 groups, about 500 posts, a post with 190 comments and 60 reactions, 220 notifications, and 33 conversations (one 1:1 with 400 messages for older-page loading, a 61-member group, a muted group, with unread messages, replies, reactions and pins), all addressed to the seed account `student@kmla.hs.kr` / `password123`. Rerunning it adds nothing new. `npm run db:reset` removes it. It is kept out of `seed.sql` because pgTAP asserts exact row sets from the seed: run `npm run db:reset` before `npm run test:db`.
+`pnpm run db:fake` loads `dev/fake-data.sql` into the local database only, for checking loading states, pagination, and long lists. It adds 60 people, 12 groups, about 500 posts, a post with 190 comments and 60 reactions, 220 notifications, and 33 conversations (one 1:1 with 400 messages for older-page loading, a 61-member group, a muted group, with unread messages, replies, reactions and pins), all addressed to the seed account `student@kmla.hs.kr` / `password123`. Rerunning it adds nothing new. `pnpm run db:reset` removes it. It is kept out of `seed.sql` because pgTAP asserts exact row sets from the seed: run `pnpm run db:reset` before `pnpm run test:db`.
 
 ## Remote projects
 
@@ -50,7 +50,7 @@ Never edit a deployed migration.
 
 Dev holds exactly what is merged into `dev`. Every `dev` push runs `.github/workflows/deploy-dev.yml`: CI, then `db push`, all Edge Functions, and the `dev` Vercel Preview, in that order, so the Preview never runs ahead of its schema. Never push a branch that is not merged into `dev` to the dev project: an unmerged version in the remote history makes every later push fail, and a closed PR's DDL stays behind. PRs that change what deploys to Supabase get no Preview and are reviewed locally ([PR local review](../docs/DOCKER.md#10-pr-로컬-리뷰)).
 
-A PR may only append migrations newer than its base branch's latest, and may not edit, rename, or remove one the base branch has; the `migrations` CI job runs `scripts/check-migration-order.mjs`. When it fails, rebase and regenerate the migration with `npm run db:diff`. The check sees the base branch as of the PR's last push, so a PR merged in between can still make the dev `db push` fail; fix it with a PR that renames the not-yet-deployed migration to a newer version.
+A PR may only append migrations newer than its base branch's latest, and may not edit, rename, or remove one the base branch has; the `migrations` CI job runs `scripts/check-migration-order.mjs`. When it fails, rebase and regenerate the migration with `pnpm run db:diff`. The check sees the base branch as of the PR's last push, so a PR merged in between can still make the dev `db push` fail; fix it with a PR that renames the not-yet-deployed migration to a newer version.
 
 `db push` has no `--project-ref`; the link is the target. `db:diff:dev` and `db:push:dev` re-link to dev first; run them, and `fn:deploy:dev`, only from the `dev` head, for drift checks and recovery. Production is deployed by the `Production release` job in `.github/workflows/release.yml`, which links to the production project explicitly before it performs a dry run and push.
 
@@ -93,7 +93,7 @@ Rotate with `vault.update_secret` — `create_secret` fails on an existing name.
 
 `invoke_storage_cleanup` raises when either name is missing rather than returning `null`, so a misconfigured project shows up as a failed `cron.job_run_details` row and as a warning on `/admin/storage-cleanup`. The notification dispatcher still returns `null` on a missing secret.
 
-**Edge Function.** Copy `.env.example` to `.env.<environment>.local`; `npm run fn:secrets:dev`, or `npx supabase secrets set --project-ref <ref> --env-file …` for prod. Values are per project.
+**Edge Function.** Copy `.env.example` to `.env.<environment>.local`; `pnpm run fn:secrets:dev`, or `pnpm exec supabase secrets set --project-ref <ref> --env-file …` for prod. Values are per project.
 
 Each Vault name pairs with the function variable of the same meaning — `notification_dispatch_secret` with `NOTIFICATION_DISPATCH_SECRET`, `storage_cleanup_secret` with `STORAGE_CLEANUP_SECRET`, `school_notice_sync_secret` with `SCHOOL_NOTICE_SYNC_SECRET`. The handler compares with `!==`, so a mismatch 401s every cron call; `/admin/storage-cleanup` surfaces that as a failed last run.
 
@@ -112,7 +112,7 @@ Schema files run in lexicographic order. `SET check_function_bodies = false` pos
 - A function signature that returns a table's composite type requires that table to exist first. For example, a function returning `public.group_categories` must run after `public.group_categories` is created.
 - A trigger requires its trigger function to exist. Put a cross-domain trigger no earlier than the file that defines its function, even when the trigger's table belongs to an earlier domain.
 
-After changing file boundaries or numbering, run `npm run db:drift`; the shadow build tests dependency order.
+After changing file boundaries or numbering, run `pnpm run db:drift`; the shadow build tests dependency order.
 
 ### Default privileges and missing revokes
 
@@ -146,7 +146,7 @@ pg-delta does not manage cluster-global roles and refuses `CREATE ROLE` or role 
 
 ### Windows CLI execution
 
-Run Supabase CLI commands sequentially on Windows. Concurrent commands can race on `~/.supabase/telemetry.json` and fail with `EPERM`. Prefer npm scripts or `npx supabase` to use the repository CLI version.
+Run Supabase CLI commands sequentially on Windows. Concurrent commands can race on `~/.supabase/telemetry.json` and fail with `EPERM`. Prefer package scripts or `pnpm exec supabase` to use the repository CLI version.
 
 ## Mandatory migration review
 

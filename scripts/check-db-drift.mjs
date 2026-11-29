@@ -17,9 +17,9 @@ const migrations = path.join(root, "supabase", "migrations");
 const name = "drift_check";
 
 const before = new Set(await readdir(migrations));
-// 인자가 전부 상수라 셸 문자열 하나로 넘긴다. Windows에서 `npx`는 셸을 거쳐야 실행된다.
+// 인자가 전부 상수라 셸 문자열 하나로 넘긴다. Windows에서 `pnpm`은 셸을 거쳐야 실행된다.
 const result = spawnSync(
-  `npx supabase db schema declarative sync --no-apply --name ${name}`,
+  `pnpm exec supabase db schema declarative sync --no-apply --name ${name}`,
   { cwd: root, encoding: "utf8", shell: true },
 );
 const created = (await readdir(migrations)).filter(
@@ -47,6 +47,6 @@ console.error(`supabase/schemas와 migrations가 어긋났습니다. 차이:
 `);
 for (const draft of drafts) console.error(draft);
 console.error(
-  "schemas를 먼저 고쳤다면 `npm run db:diff -- <name>`으로 마이그레이션을 만드세요.",
+  "schemas를 먼저 고쳤다면 `pnpm run db:diff <name>`으로 마이그레이션을 만드세요.",
 );
 process.exit(1);

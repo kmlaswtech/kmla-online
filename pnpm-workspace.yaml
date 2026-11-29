@@ -1,0 +1,6 @@
+# Single-package repository: this file only holds pnpm settings (pnpm reads
+# none from package.json or .npmrc). Without `packages`, only the root is a
+# workspace member.
+overrides:
+  workbox-build>glob: ^14.0.5
+  micromark-extension-math>katex: ^0.19.1

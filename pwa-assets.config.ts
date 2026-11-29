@@ -4,7 +4,7 @@ import {
 } from "@vite-pwa/assets-generator/config";
 
 // public/logo.svg는 public/KMLA_logo.svg(원본 마크)를 512px 배지로 감싼 앱 아이콘이다.
-// 원본을 갈아끼웠다면 logo.svg를 다시 만든 뒤 `npm run pwa:assets`로 아이콘을 재생성한다.
+// 원본을 갈아끼웠다면 logo.svg를 다시 만든 뒤 `pnpm run pwa:assets`로 아이콘을 재생성한다.
 
 /** logo.svg 배지 색. maskable 여백이 배지와 이어지려면 같은 값이어야 한다. */
 const BRAND_NAVY = "#01234c";

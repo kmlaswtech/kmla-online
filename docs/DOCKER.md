@@ -15,7 +15,7 @@ DB 변경과 migration 검토 절차의 정본은 [Database workflow](../supabas
 
 ## 2. 전제 조건
 
-Node는 [`.nvmrc`](../.nvmrc)의 버전을 사용하고
+Node는 [`.nvmrc`](../.nvmrc)의 버전을, 패키지 매니저는 pnpm을 사용하고
 [Docker Desktop](https://www.docker.com/products/docker-desktop/)을 실행합니다.
 이 프로젝트의 로컬 개발 기준은 Docker Desktop이며 다른 컨테이너 런타임은 검증된 대안으로 안내하지 않습니다.
 
@@ -23,15 +23,15 @@ Node는 [`.nvmrc`](../.nvmrc)의 버전을 사용하고
 
 ## 3. 저장소 CLI 준비
 
-저장소 루트에서 의존성을 설치합니다. CLI는 devDependency이며 npm script는 설치된 CLI를 사용합니다.
+저장소 루트에서 의존성을 설치합니다. CLI는 devDependency이며 package script는 설치된 CLI를 사용합니다.
 
 ```bash
-npm install
-npx supabase --version
+pnpm install
+pnpm exec supabase --version
 ```
 
-전역 CLI 대신 npm script 또는 `npx supabase`를 사용합니다. CI는 `npm ci`로
-`package-lock.json`의 버전을 설치합니다. CLI를 업그레이드할 때는 manifest와 lockfile 변경을
+전역 CLI 대신 package script 또는 `pnpm exec supabase`를 사용합니다. CI는
+`pnpm install --frozen-lockfile`로 `pnpm-lock.yaml`의 버전을 설치합니다. CLI를 업그레이드할 때는 manifest와 lockfile 변경을
 함께 검토하고 [DB 검증 절차](../supabase/README.md#ddl-changes)를 수행합니다.
 
 ---
@@ -40,7 +40,7 @@ npx supabase --version
 
 ```bash
 cp .env.example .env.local
-npm run db:start
+pnpm run db:start
 ```
 
 기존 `.env.local`이 있으면 복사로 덮어쓰지 말고 §6의 로컬 값을 확인합니다.
@@ -49,8 +49,8 @@ npm run db:start
 `db:start`가 출력한 API URL과 publishable key를 `.env.local`에 채운 뒤 다음을 실행합니다.
 
 ```bash
-npm run db:types
-npm run dev
+pnpm run db:types
+pnpm run dev
 ```
 
 `db:start` 실행이 완료되면 터미널에 Studio, API, Database, Auth Keys, Storage 등의 정보가 출력됩니다.
@@ -65,8 +65,8 @@ npm run dev
 dev(`trftjcieogrewqptgidd`)는 Vercel Preview, prod(`nvgtzkylunpefdvonioo`)는 Production을 받칩니다.
 
 ```bash
-npx supabase login
-npm run link:dev
+pnpm exec supabase login
+pnpm run link:dev
 ```
 
 링크는 dev에 둡니다. 첫 링크 시 DB 비밀번호를 묻고, 비워도 됩니다 (`SUPABASE_DB_PASSWORD`).
@@ -82,7 +82,7 @@ schema보다 앞서지 않습니다. 더 새 push가 있으면 오래된 실행�
   history에 남으면 이후의 모든 push가 거부되고, 닫힌 PR의 DDL이 dev에 남습니다.
 - PR이 추가하는 migration은 base 브랜치의 최신 버전보다 커야 하고, base에 이미 있는 migration은
   고치거나 지울 수 없습니다. CI의 `migrations` job(`scripts/check-migration-order.mjs`)이
-  검사합니다. 실패하면 base를 rebase하고 `npm run db:diff`로 migration을 다시 만듭니다.
+  검사합니다. 실패하면 base를 rebase하고 `pnpm run db:diff`로 migration을 다시 만듭니다.
 - 이 검사는 PR의 마지막 push 시점의 base를 봅니다. 그 사이 다른 PR이 먼저 merge되면 dev 배포의
   `db push`가 실패할 수 있습니다. 아직 배포되지 않은 그 migration의 버전을 새로 매기는 PR로
   고칩니다. `dev` branch protection에서 "Require branches to be up to date before merging"을
@@ -94,10 +94,10 @@ schema보다 앞서지 않습니다. 더 새 push가 있으면 오래된 실행�
 
 ```bash
 git switch dev && git pull
-npm run db:diff:dev      # 드리프트 확인
-npm run db:push:dev
-npm run fn:deploy:dev
-npm run fn:secrets:dev
+pnpm run db:diff:dev      # 드리프트 확인
+pnpm run db:push:dev
+pnpm run fn:deploy:dev
+pnpm run fn:secrets:dev
 ```
 
 필요한 `Development` Environment 설정은 [README의 환경 표](../README.md#환경-prod--dev)에 있습니다.
@@ -260,15 +260,15 @@ Function/Vault 시크릿과 Auth URL은 릴리스 workflow가 변경하지 않�
 폐기되는 것은 아닙니다. 아래 명령어로 로컬 값을 확인하세요:
 
 ```bash
-npm run db:status
+pnpm run db:status
 ```
 
 `.env.local` 파일에서 다음 값을 교체합니다:
 
-| 변수                            | remote 값                   | local 값                                           |
-| ------------------------------- | --------------------------- | -------------------------------------------------- |
-| `VITE_SUPABASE_URL`             | `https://<ref>.supabase.co` | `http://127.0.0.1:54621`                           |
-| `VITE_SUPABASE_PUBLISHABLE_KEY` | remote publishable key      | `npm run db:status`에 표시된 local publishable key |
+| 변수                            | remote 값                   | local 값                                            |
+| ------------------------------- | --------------------------- | --------------------------------------------------- |
+| `VITE_SUPABASE_URL`             | `https://<ref>.supabase.co` | `http://127.0.0.1:54621`                            |
+| `VITE_SUPABASE_PUBLISHABLE_KEY` | remote publishable key      | `pnpm run db:status`에 표시된 local publishable key |
 
 `service_role` 또는 secret key는 프런트엔드 설정이 아닙니다. `VITE_*`에는 절대 넣지 않습니다.
 Edge Function 전용 값은 [supabase/.env.example](../supabase/.env.example)을 참고합니다.
@@ -281,7 +281,7 @@ Edge Function 전용 값은 [supabase/.env.example](../supabase/.env.example)을
 Supabase 컨테이너를 재시작할 필요는 없습니다.
 
 ```bash
-npm run dev
+pnpm run dev
 ```
 
 ---
@@ -293,7 +293,7 @@ npm run dev
 ### DB 변경과 원격 드리프트
 
 Studio에서 한 변경만 남기지 않습니다. DDL은 `supabase/schemas/`를 먼저 수정하고,
-`npm run db:diff -- <name>`으로 migration 초안을 만든 뒤 전문 검토·로컬 적용·검증을 수행합니다.
+`pnpm run db:diff <name>`으로 migration 초안을 만든 뒤 전문 검토·로컬 적용·검증을 수행합니다.
 전체 순서와 diff에 담기지 않는 변경은 [DB 가이드](../supabase/README.md#ddl-changes)를 따릅니다.
 
 `db pull`은 원격 DB를 로컬에 적용하는 동기화 명령이 아닙니다. migration 파일을 만들고
@@ -310,15 +310,15 @@ history 조정은 [원격 DB 절차](../supabase/README.md#remote-projects)의 �
 | --------------------- | -------------------------------------------------------------------------------------------------- |
 | 원격 연결 실패        | 대상 project ref, 인증 토큰과 DB 비밀번호를 확인. 원격에 맞추려고 로컬 config를 자동 덮어쓰지 않음 |
 | 로컬에서 auth가 안 됨 | Provider의 콜백 URL에`http://127.0.0.1:54621/auth/v1/callback`이 등록되었는지 확인                 |
-| "Keys don't match"    | `.env.local`의 URL과 key가 같은 로컬 프로젝트 값인지 `npm run db:status`로 확인                    |
-| Studio가 안 열림      | `npm run db:start`의 성공 여부와 Docker Desktop 실행 상태 확인                                     |
+| "Keys don't match"    | `.env.local`의 URL과 key가 같은 로컬 프로젝트 값인지 `pnpm run db:status`로 확인                   |
+| Studio가 안 열림      | `pnpm run db:start`의 성공 여부와 Docker Desktop 실행 상태 확인                                    |
 | migration 충돌        | 저장소 migration 이력과 schemas를 비교하고 DB 가이드에 따라 검토. `db pull`로 자동 해결하지 않음   |
 
 ---
 
 ## 9. 로컬 서비스 URL 한눈에 보기
 
-`npm run db:start` 실행 후 접속할 수 있는 서비스입니다. 포트의 정본은
+`pnpm run db:start` 실행 후 접속할 수 있는 서비스입니다. 포트의 정본은
 [supabase/config.toml](../supabase/config.toml)입니다.
 
 | 구분 | 서비스                | URL                                                       |
@@ -332,7 +332,7 @@ history 조정은 [원격 DB 절차](../supabase/README.md#remote-projects)의 �
 | ⛁    | Database (직접 연결)  | `postgresql://postgres:postgres@127.0.0.1:54622/postgres` |
 | 📦   | Storage S3            | http://127.0.0.1:54621/storage/v1/s3                      |
 
-> 인증 키는 `npm run db:status`로 확인하세요. 프런트엔드에는 publishable key만 사용합니다.
+> 인증 키는 `pnpm run db:status`로 확인하세요. 프런트엔드에는 publishable key만 사용합니다.
 > 로컬 키는 실행할 때마다 달라질 수 있습니다. 절대 버전 관리에 포함하지 마세요.
 
 ---
@@ -345,13 +345,13 @@ drift, chromium E2E는 CI가 같은 로컬 스택에서 이미 돌리므로, 로
 
 ```bash
 gh pr checkout <PR 번호>
-npm ci
-npm run db:start && npm run db:reset   # migration과 seed를 처음부터 적용
-npm run dev
+pnpm install
+pnpm run db:start && pnpm run db:reset   # migration과 seed를 처음부터 적용
+pnpm run dev
 ```
 
 seed 계정은 [DB 가이드](../supabase/README.md)에 있습니다(예: `student@kmla.hs.kr` /
-`password123`). Edge Function을 바꾼 PR은 `npx supabase functions serve`로 함수도 띄웁니다.
+`password123`). Edge Function을 바꾼 PR은 `pnpm exec supabase functions serve`로 함수도 띄웁니다.
 
 ### 10.1 모바일과 PWA
 
@@ -359,7 +359,7 @@ Service Worker는 production 빌드에서만 등록됩니다. 앱 셸 캐시, �
 개발 서버 대신 빌드 결과를 띄웁니다.
 
 ```bash
-npm run build && npm run preview -- --port 4173
+pnpm run build && pnpm run preview --port 4173
 ```
 
 브라우저는 `localhost`를 안전한 출처로 취급하므로 Service Worker와 Push가 동작합니다. 휴대폰에서
