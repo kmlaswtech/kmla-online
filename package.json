@@ -53,7 +53,7 @@
     "db:push:dev": "npm run link:dev && supabase db push --linked",
     "fn:secrets:dev": "supabase secrets set --project-ref trftjcieogrewqptgidd --env-file supabase/.env.dev.local",
     "fn:deploy:dev": "supabase functions deploy --project-ref trftjcieogrewqptgidd",
-    "prepare": "husky && node scripts/link-skills.mjs"
+    "prepare": "husky && node scripts/link-skills.mjs && react-router typegen"
   },
   "dependencies": {
     "@base-ui/react": "^1.9.0",
