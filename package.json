@@ -143,12 +143,6 @@
     "workbox-build": {
       "glob": "^14.0.5"
     },
-    "@typescript-eslint/typescript-estree": {
-      "minimatch": "^11.0.8"
-    },
-    "@ts-morph/common": {
-      "minimatch": "^11.0.8"
-    },
     "micromark-extension-math": {
       "katex": "^0.19.1"
     }
