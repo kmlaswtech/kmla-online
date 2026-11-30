@@ -17,6 +17,7 @@ describe("useStaleChunkRecovery", () => {
   });
 
   afterEach(() => {
+    vi.useRealTimers();
     vi.unstubAllEnvs();
     sessionStorage.clear();
   });
@@ -43,6 +44,30 @@ describe("useStaleChunkRecovery", () => {
 
     expect(event.defaultPrevented).toBe(false);
     expect(reloadAgain).not.toHaveBeenCalled();
+  });
+
+  it("페이지를 떠나면서 취소된 import로는 새로고침하지 않는다", () => {
+    const reload = vi.fn();
+    renderHook(() => useStaleChunkRecovery(reload));
+
+    window.dispatchEvent(new Event("beforeunload"));
+    const event = firePreloadError();
+
+    expect(event.defaultPrevented).toBe(false);
+    expect(reload).not.toHaveBeenCalled();
+  });
+
+  it("이동이 취소돼 페이지에 남으면 이후에 사라진 청크는 되살린다", () => {
+    vi.useFakeTimers({ now: 1_800_000_000_000 });
+    const reload = vi.fn();
+    renderHook(() => useStaleChunkRecovery(reload));
+
+    window.dispatchEvent(new Event("beforeunload"));
+    vi.advanceTimersByTime(5_000);
+    const event = firePreloadError();
+
+    expect(event.defaultPrevented).toBe(true);
+    expect(reload).toHaveBeenCalledOnce();
   });
 
   it("개발 모드에서는 오류를 그대로 둔다", () => {

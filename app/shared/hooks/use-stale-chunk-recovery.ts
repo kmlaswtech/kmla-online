@@ -6,6 +6,12 @@ const reloadPage = () => window.location.reload();
 const RELOAD_MARK_KEY = "kmla-online:chunk-reload:v1";
 const RELOAD_COOLDOWN_MS = 30_000;
 
+/**
+ * 이동을 시작하면 WebKit과 Firefox는 받던 청크를 취소하고, 그 오류가 몇 ms 안에 온다(#494).
+ * 다운로드처럼 페이지에 남는 이동도 있어서 이 시간이 지나면 다시 되살린다.
+ */
+const LEAVING_WINDOW_MS = 1_000;
+
 function readReloadMark(): number {
   try {
     return Number(sessionStorage.getItem(RELOAD_MARK_KEY)) || 0;
@@ -45,6 +51,12 @@ export function useStaleChunkRecovery(reload = reloadPage) {
     if (!import.meta.env.PROD) return;
 
     let recovered = false;
+    let leavingAt = 0;
+
+    // iOS Safari는 이 이벤트를 보내지 않을 수 있다. `pagehide`는 취소 오류보다 늦게 와서 대신할 수 없다.
+    const onBeforeUnload = () => {
+      leavingAt = Date.now();
+    };
 
     const onPreloadError = (event: Event) => {
       if (recovered) return;
@@ -52,6 +64,9 @@ export function useStaleChunkRecovery(reload = reloadPage) {
       // 새 빌드에서도 같은 import가 실패하면 새로고침이 무한히 돈다. 방금 되살렸다면 `ErrorBoundary`에 넘긴다.
       const now = Date.now();
       if (now - readReloadMark() < RELOAD_COOLDOWN_MS) return;
+
+      // 여기서 새로고침하면 사용자가 하려던 이동이 취소된다.
+      if (now - leavingAt < LEAVING_WINDOW_MS) return;
 
       // Vite는 이 이벤트가 취소되지 않으면 원래 오류를 다시 던진다. 새로고침으로
       // 처리할 것이므로 오류 화면이 스쳐 지나가지 않게 막는다.
@@ -61,8 +76,11 @@ export function useStaleChunkRecovery(reload = reloadPage) {
       reload();
     };
 
+    window.addEventListener("beforeunload", onBeforeUnload);
     window.addEventListener("vite:preloadError", onPreloadError);
-    return () =>
+    return () => {
+      window.removeEventListener("beforeunload", onBeforeUnload);
       window.removeEventListener("vite:preloadError", onPreloadError);
+    };
   }, [reload]);
 }
