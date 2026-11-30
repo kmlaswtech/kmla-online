@@ -6,12 +6,6 @@ const reloadPage = () => window.location.reload();
 const RELOAD_MARK_KEY = "kmla-online:chunk-reload:v1";
 const RELOAD_COOLDOWN_MS = 30_000;
 
-/**
- * 이동을 시작하면 WebKit과 Firefox는 받던 청크를 취소하고, 그 오류가 몇 ms 안에 온다(#494).
- * 다운로드처럼 페이지에 남는 이동도 있어서 이 시간이 지나면 다시 되살린다.
- */
-const LEAVING_WINDOW_MS = 1_000;
-
 function readReloadMark(): number {
   try {
     return Number(sessionStorage.getItem(RELOAD_MARK_KEY)) || 0;
@@ -51,11 +45,17 @@ export function useStaleChunkRecovery(reload = reloadPage) {
     if (!import.meta.env.PROD) return;
 
     let recovered = false;
-    let leavingAt = 0;
+    let leaving = false;
 
-    // iOS Safari는 이 이벤트를 보내지 않을 수 있다. `pagehide`는 취소 오류보다 늦게 와서 대신할 수 없다.
+    // 이동을 시작하면 WebKit과 Firefox는 받던 청크를 취소하고 같은 오류를 낸다(#494). 나가기 확인 창이
+    // 얼마나 떠 있을지 알 수 없어 시간으로 판단하지 않는다. `pagehide`는 이 오류보다 늦게 온다.
+    // iOS Safari는 `beforeunload`를 보내지 않을 수 있다.
     const onBeforeUnload = () => {
-      leavingAt = Date.now();
+      leaving = true;
+    };
+    // 이동을 취소했거나 다운로드였다면 페이지에 남는다. 확인 창을 누르는 것은 페이지에 전달되지 않는다.
+    const onInteraction = () => {
+      leaving = false;
     };
 
     const onPreloadError = (event: Event) => {
@@ -66,7 +66,7 @@ export function useStaleChunkRecovery(reload = reloadPage) {
       if (now - readReloadMark() < RELOAD_COOLDOWN_MS) return;
 
       // 여기서 새로고침하면 사용자가 하려던 이동이 취소된다.
-      if (now - leavingAt < LEAVING_WINDOW_MS) return;
+      if (leaving) return;
 
       // Vite는 이 이벤트가 취소되지 않으면 원래 오류를 다시 던진다. 새로고침으로
       // 처리할 것이므로 오류 화면이 스쳐 지나가지 않게 막는다.
@@ -77,9 +77,13 @@ export function useStaleChunkRecovery(reload = reloadPage) {
     };
 
     window.addEventListener("beforeunload", onBeforeUnload);
+    window.addEventListener("pointerdown", onInteraction, true);
+    window.addEventListener("keydown", onInteraction, true);
     window.addEventListener("vite:preloadError", onPreloadError);
     return () => {
       window.removeEventListener("beforeunload", onBeforeUnload);
+      window.removeEventListener("pointerdown", onInteraction, true);
+      window.removeEventListener("keydown", onInteraction, true);
       window.removeEventListener("vite:preloadError", onPreloadError);
     };
   }, [reload]);

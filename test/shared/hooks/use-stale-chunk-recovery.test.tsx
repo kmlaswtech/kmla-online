@@ -57,18 +57,33 @@ describe("useStaleChunkRecovery", () => {
     expect(reload).not.toHaveBeenCalled();
   });
 
-  it("이동이 취소돼 페이지에 남으면 이후에 사라진 청크는 되살린다", () => {
+  it("나가기 확인 창이 오래 떠 있다가 이동해도 새로고침하지 않는다", () => {
     vi.useFakeTimers({ now: 1_800_000_000_000 });
     const reload = vi.fn();
     renderHook(() => useStaleChunkRecovery(reload));
 
     window.dispatchEvent(new Event("beforeunload"));
-    vi.advanceTimersByTime(5_000);
+    vi.advanceTimersByTime(60_000);
     const event = firePreloadError();
 
-    expect(event.defaultPrevented).toBe(true);
-    expect(reload).toHaveBeenCalledOnce();
+    expect(event.defaultPrevented).toBe(false);
+    expect(reload).not.toHaveBeenCalled();
   });
+
+  it.each(["pointerdown", "keydown"])(
+    "페이지에 남아 다시 조작하면(%s) 이후에 사라진 청크는 되살린다",
+    (interaction) => {
+      const reload = vi.fn();
+      renderHook(() => useStaleChunkRecovery(reload));
+
+      window.dispatchEvent(new Event("beforeunload"));
+      document.body.dispatchEvent(new Event(interaction, { bubbles: true }));
+      const event = firePreloadError();
+
+      expect(event.defaultPrevented).toBe(true);
+      expect(reload).toHaveBeenCalledOnce();
+    },
+  );
 
   it("개발 모드에서는 오류를 그대로 둔다", () => {
     vi.stubEnv("PROD", false);
