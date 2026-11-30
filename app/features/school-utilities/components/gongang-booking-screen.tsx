@@ -209,7 +209,8 @@ export function GongangBookingScreen() {
           />
           {needsApproval && (
             <p className="text-sm text-muted-foreground">
-              첫날은 바로 예약, 반복은 공강 관리자 승인 후.
+              첫 날짜는 바로 예약되고, 매주 반복은 공강 관리자가 승인하면
+              시작돼요.
             </p>
           )}
         </UtilityBookingDialog>

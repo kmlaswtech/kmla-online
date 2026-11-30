@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import { toast } from "sonner";
 import { Button } from "~/shared/ui/button";
 import { Spinner } from "~/shared/ui/spinner";
+import { ConfirmDialog } from "~/shared/components/confirm-dialog";
 import {
   loadPendingGongangRepeats,
   reviewGongangRepeat,
@@ -22,6 +23,11 @@ export function GongangRepeatRequests({
   const [loadFailed, setLoadFailed] = useState(false);
   const [attempt, setAttempt] = useState(0);
   const [busy, setBusy] = useState(false);
+  // 반려는 되돌릴 수 없고 승인 버튼 바로 옆이라 한 번 더 묻는다.
+  const [rejectTarget, setRejectTarget] = useState<{
+    id: number;
+    applicantName: string;
+  } | null>(null);
   const reload = useCallback(() => {
     setLoadFailed(false);
     setAttempt((value) => value + 1);
@@ -64,6 +70,7 @@ export function GongangRepeatRequests({
       if (alreadyReviewed) reload();
     } finally {
       setBusy(false);
+      setRejectTarget(null);
     }
   }
 
@@ -107,15 +114,20 @@ export function GongangRepeatRequests({
               <div className="ml-auto flex gap-2">
                 <Button
                   variant="outline"
-                  className="min-h-10"
+                  className="min-h-11"
                   disabled={busy}
                   aria-label={`${request.applicant_name} 반복 반려`}
-                  onClick={() => void review(request.id, false)}
+                  onClick={() =>
+                    setRejectTarget({
+                      id: request.id,
+                      applicantName: request.applicant_name,
+                    })
+                  }
                 >
                   반려
                 </Button>
                 <Button
-                  className="min-h-10"
+                  className="min-h-11"
                   disabled={busy}
                   aria-label={`${request.applicant_name} 반복 승인`}
                   onClick={() => void review(request.id, true)}
@@ -126,6 +138,19 @@ export function GongangRepeatRequests({
             </li>
           ))}
         </ul>
+      )}
+      {rejectTarget && (
+        <ConfirmDialog
+          title="반복 신청 반려"
+          description={`${rejectTarget.applicantName}님의 매주 반복 신청을 반려합니다. 첫 날짜 예약은 그대로 남아요.`}
+          confirmLabel="반려"
+          destructive
+          pending={busy}
+          onCancel={() => {
+            if (!busy) setRejectTarget(null);
+          }}
+          onConfirm={() => void review(rejectTarget.id, false)}
+        />
       )}
     </section>
   );

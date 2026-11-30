@@ -42,7 +42,9 @@ export function GongangCancelDialog({
       description={
         reservation.recurring
           ? `${subject} 반복 예약을 ${fullDateLabel(date)}부터 종료합니다.`
-          : `${subject} 예약을 취소합니다.`
+          : reservation.repeatRequestStatus === "pending"
+            ? `${subject} 예약을 취소합니다. 매주 반복 신청도 함께 취소돼요.`
+            : `${subject} 예약을 취소합니다.`
       }
       confirmLabel="예약 취소"
       destructive
