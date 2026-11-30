@@ -38,6 +38,15 @@ import { UtilityWeekStrip } from "./utility-week-strip";
 import { Button } from "~/shared/ui/button";
 import { Spinner } from "~/shared/ui/spinner";
 
+const REPEAT_REQUEST_LABELS: Record<
+  NonNullable<UtilityReservation["repeatRequestStatus"]>,
+  string
+> = {
+  pending: "매주 반복 승인 대기 중",
+  approved: "매주 반복 승인됨",
+  rejected: "매주 반복 반려됨",
+};
+
 export function GongangBookingScreen() {
   const { profile } = useAppShell();
   const today = useKoreaToday();
@@ -63,6 +72,8 @@ export function GongangBookingScreen() {
     profile.role === "admin" ||
     managers.some((manager) => manager.profileId === profile.id);
   const needsApproval = pick.recurring && !canManage;
+  // 명단이 오기 전에는 반복을 막는다. 그대로 보내면 관리자의 반복이 승인 요청으로 바뀐다.
+  const rosterPending = profile.role !== "admin" && !managersLoaded;
 
   const past = date < today;
   const entries = gongangEntries(date, reservations, schedules, profile.id);
@@ -193,12 +204,12 @@ export function GongangBookingScreen() {
         >
           <RecurringCheckbox
             checked={pick.recurring}
-            disabled={busy}
+            disabled={busy || rosterPending}
             onChange={pick.setRecurring}
           />
           {needsApproval && (
             <p className="text-sm text-muted-foreground">
-              첫날은 바로 예약, 반복은 마스터 승인 후.
+              첫날은 바로 예약, 반복은 공강 관리자 승인 후.
             </p>
           )}
         </UtilityBookingDialog>
@@ -263,9 +274,3 @@ export function GongangBookingScreen() {
     </div>
   );
 }
-
-const REPEAT_REQUEST_LABELS = {
-  pending: "매주 반복 승인 대기 중",
-  approved: "매주 반복 승인됨",
-  rejected: "매주 반복 반려됨",
-};

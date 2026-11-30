@@ -41,20 +41,32 @@ export function reservationCreateErrorMessage(
   return "예약하지 못했습니다. 잠시 후 다시 시도해 주세요.";
 }
 
-export function gongangRepeatReviewErrorMessage(error: unknown) {
+export function gongangRepeatReviewErrorMessage(error: unknown): {
+  message: string;
+  alreadyReviewed: boolean;
+} {
   const { code, text } = readError(error);
-  const alreadyReviewed =
-    code === "22023" && text.includes("no longer pending");
-  let message = "신청을 처리하지 못했어요. 잠시 후 다시 시도해 주세요.";
-  if (alreadyReviewed) message = "이미 처리됐거나 취소된 신청이에요.";
-  else if (code === "23505")
-    message = reservationCreateErrorMessage(error, true);
-  else if (code === "42501")
-    message = text.includes("accepted profile")
+  if (code === "22023" && text.includes("no longer pending")) {
+    return {
+      message: "이미 처리됐거나 취소된 신청이에요.",
+      alreadyReviewed: true,
+    };
+  }
+  return {
+    message: repeatReviewFailure(error, code, text),
+    alreadyReviewed: false,
+  };
+}
+
+function repeatReviewFailure(error: unknown, code: unknown, text: string) {
+  if (code === "23505") return reservationCreateErrorMessage(error, true);
+  if (code === "42501") {
+    return text.includes("accepted profile")
       ? "신청자가 현재 예약할 수 없는 상태예요."
       : "반복 신청을 처리할 권한이 없어요.";
-  else if (isNetworkError(error)) message = NETWORK_MESSAGE;
-  return { message, alreadyReviewed };
+  }
+  if (isNetworkError(error)) return NETWORK_MESSAGE;
+  return "신청을 처리하지 못했어요. 잠시 후 다시 시도해 주세요.";
 }
 
 /**

@@ -443,6 +443,9 @@ ALTER TABLE public.gongang_repeat_requests OWNER TO postgres;
 ALTER TABLE public.gongang_repeat_requests ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.utility_reservations ADD CONSTRAINT utility_reservations_repeat_request_id_fkey
   FOREIGN KEY (repeat_request_id) REFERENCES public.gongang_repeat_requests(reservation_id) ON DELETE SET NULL;
+-- The SET NULL above runs whenever a request row goes, so the lookup needs its own index.
+CREATE INDEX utility_reservations_repeat_request_idx ON public.utility_reservations (repeat_request_id)
+  WHERE repeat_request_id IS NOT NULL;
 
 CREATE POLICY gongang_repeat_requests_select ON public.gongang_repeat_requests FOR SELECT TO authenticated
 USING ((SELECT private.can_manage_gongang()) OR EXISTS (

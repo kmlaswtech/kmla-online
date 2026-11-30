@@ -53,7 +53,6 @@ export function GongangRepeatRequests({
       setRequests(
         (current) => current?.filter((request) => request.id !== id) ?? [],
       );
-      reload();
       toast.success(
         approve ? "반복 신청을 승인했어요." : "반복 신청을 반려했어요.",
       );
@@ -71,13 +70,15 @@ export function GongangRepeatRequests({
   return (
     <section aria-label="매주 반복 신청" className="space-y-2 border-b pb-4">
       <h2 className="text-base font-semibold">매주 반복 신청</h2>
-      {loadFailed ? (
+      {/* 뒤에서 다시 읽다 실패해도 이미 받은 목록은 남긴다. */}
+      {loadFailed && (
         <ReservationLoadError
           message="반복 신청을 불러오지 못했어요."
           onRetry={reload}
         />
-      ) : !requests ? (
-        <Spinner aria-label="반복 신청 불러오는 중" />
+      )}
+      {!requests ? (
+        !loadFailed && <Spinner aria-label="반복 신청 불러오는 중" />
       ) : requests.length === 0 ? (
         <p className="text-sm text-muted-foreground">
           대기 중인 신청이 없어요.
