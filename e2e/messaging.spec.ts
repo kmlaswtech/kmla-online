@@ -86,7 +86,7 @@ test("채팅 목록 옆 좁은 대화 영역에서도 답장 인용은 버블 �
 
 /**
  * 메시지가 `count`개인 대화를 흉내 낸다. 실제 첫 응답의 행을 본떠 만들고 커서에 따라 앞선 페이지를
- * 돌려준다. 가장 최근 메시지는 `target`번 메시지에 단 답장이다.
+ * 돌려준다. 가장 최근 메시지는 `target`번 메시지에 단 답장이고, 고정 메시지도 `target`번이다.
  */
 async function mockLongConversation(page: Page, count: number, target: number) {
   const id = (n: number) =>
@@ -95,6 +95,22 @@ async function mockLongConversation(page: Page, count: number, target: number) {
     new Date(Date.UTC(2026, 8, 1) + n * 600_000).toISOString();
   let template: Record<string, unknown> | undefined;
 
+  // 대화방은 메시지와 고정 메시지를 함께 요청하므로, 본뜰 행은 여기서 따로 받지 않고 기다린다.
+  await page.route("**/rest/v1/rpc/list_pinned_messages", async (route) => {
+    await expect.poll(() => template).toBeDefined();
+    await route.fulfill({
+      json: [
+        {
+          ...template,
+          id: id(target),
+          body: `고정한 메시지 ${target}`,
+          sent_at: sentAt(target),
+          changed_at: sentAt(target),
+          pinned: true,
+        },
+      ],
+    });
+  });
   await page.route("**/rest/v1/rpc/list_messages", async (route) => {
     if (route.request().method() !== "POST") return route.fallback();
     const body = route.request().postDataJSON() as {
@@ -186,3 +202,47 @@ test("불러온 구간의 맨 위로 이동하면 도착한 뒤 앞선 페이지
   await expect(original).toBeInViewport();
   await expect(quote).not.toBeInViewport();
 });
+
+test("이미 불러온 구간의 맨 위로 이동하는 동안 앞선 페이지가 붙어도 그 메시지에 머문다", async ({
+  page,
+}) => {
+  await loginAsAcceptedStudent(page);
+  const { message } = await mockLongConversation(page, 300, 252);
+  await page.goto(`/messenger/${GROUP}`);
+
+  const quote = page.getByRole("button", { name: /원문 메시지 보기$/ });
+  await expect(quote).toBeInViewport();
+  const original = message(252);
+  await expect(original).toBeAttached();
+  await quote.click();
+
+  await expect(message(201)).toBeAttached();
+  await waitForScrollToSettle(original);
+  await expect(original).toBeInViewport();
+});
+
+for (const width of [390, 1000]) {
+  test(`채팅 정보에서 연 고정 메시지를 누르면 채팅으로 돌아와 그 메시지로 이동한다 (${width}px)`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width, height: 800 });
+    await loginAsAcceptedStudent(page);
+    const { message } = await mockLongConversation(page, 300, 265);
+    await page.goto(`/messenger/${GROUP}`);
+    const original = message(265);
+    await expect(original).toBeAttached();
+    await expect(original).not.toBeInViewport();
+
+    await page.getByRole("button", { name: "채팅 정보 열기" }).click();
+    await page
+      .getByRole("complementary", { name: "채팅 상세" })
+      .getByRole("button", { name: /고정된 메시지/ })
+      .click();
+    await page.getByRole("dialog").getByText("고정한 메시지 265").click();
+
+    await expect(page.getByRole("dialog")).toBeHidden();
+    await expect(original).toBeInViewport();
+    await waitForScrollToSettle(original);
+    await expect(original).toBeInViewport();
+  });
+}
