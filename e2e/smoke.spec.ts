@@ -1,4 +1,4 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Page } from "./fixtures";
 
 async function loginAsAcceptedStudent(page: Page) {
   await page.goto("/login");
@@ -314,11 +314,23 @@ test("데스크톱 홈 사이드바는 생일·급식·오늘 시간표를 제�
   await expect(
     sidebar.getByRole("heading", { name: "생일", exact: true }),
   ).toBeVisible();
+  // 터치 전용 기기(Pixel 7, iPhone 15)에는 `@media (hover: hover)` 스타일이 적용되지 않는다.
+  const canHover = await page.evaluate(
+    () => matchMedia("(hover: hover)").matches,
+  );
   const background = await timetable.evaluate(
     (element) => getComputedStyle(element).backgroundColor,
   );
   await timetable.hover();
-  await expect(timetable).not.toHaveCSS("background-color", background);
+  await expect
+    .poll(() =>
+      timetable.evaluate(
+        (element, before) =>
+          getComputedStyle(element).backgroundColor !== before,
+        background,
+      ),
+    )
+    .toBe(canHover);
   for (const [name, path] of [
     ["생일 보기", "/menu/birthdays"],
     ["급식 보기", "/menu/meal"],
