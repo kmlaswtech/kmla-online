@@ -636,6 +636,13 @@ test("정보를 모두 입력한 뒤 마지막 단계에서 OTP로 가입을 마
 }, testInfo) => {
   const email = `e2e-${testInfo.project.name}-${Date.now()}@example.com`;
 
+  // 모바일에서는 5초 뒤 PWA 설치 안내가 떠서 입력이 느리면 버튼을 가린다.
+  await page.addInitScript(() => {
+    localStorage.setItem(
+      "kmla-online:pwa-install-preference",
+      JSON.stringify({ dismissCount: 0, installed: false, neverShow: true }),
+    );
+  });
   await page.goto("/signup");
   await page.getByLabel("이메일").fill(email);
   await page.getByLabel("비밀번호", { exact: true }).fill("password123");
