@@ -716,7 +716,7 @@ describe("RoomScreen", () => {
     // 대화 영역만 움직인다. `scrollIntoView`는 바깥 틀까지 밀어 화면 전체가 밀린다.
     await waitFor(() =>
       expect(scrollTo).toHaveBeenCalledWith(
-        expect.objectContaining({ behavior: "smooth" }),
+        expect.objectContaining({ behavior: "instant" }),
       ),
     );
     expect(scrollIntoView).not.toHaveBeenCalled();
