@@ -84,5 +84,15 @@ select lives_ok(format('select public.cancel_utility_reservation(%s, %L)',
 select is((select recurring_until from public.utility_reservations where repeat_request_id = current_setting('test.gongang_repeat_id')::bigint),
   current_setting('test.gongang_repeat_today')::date + 14, 'manager cancellation preserves earlier occurrences');
 
+select public.cancel_utility_reservation(
+  (select id from public.utility_reservations where repeat_request_id = current_setting('test.gongang_repeat_id')::bigint),
+  current_setting('test.gongang_repeat_today')::date + 7);
+select public.cancel_utility_reservation(current_setting('test.gongang_repeat_id')::bigint);
+select lives_ok(format($sql$insert into public.utility_reservations
+  (profile_id,mode,reservation_date,slot,location,detail,applicant_name,recurring)
+  values(0,'gongang',%L,'study-1','floor_2','대체 반복 예약','',true)$sql$,
+  current_setting('test.gongang_repeat_today')),
+  'an approved repeat cancelled before its first occurrence does not block another repeat');
+
 select * from finish();
 rollback;

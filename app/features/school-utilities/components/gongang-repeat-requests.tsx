@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { toast } from "sonner";
 import { Button } from "~/shared/ui/button";
 import { Spinner } from "~/shared/ui/spinner";
@@ -22,6 +22,15 @@ export function GongangRepeatRequests({
   const [loadFailed, setLoadFailed] = useState(false);
   const [attempt, setAttempt] = useState(0);
   const [busy, setBusy] = useState(false);
+  const reload = useCallback(() => {
+    setLoadFailed(false);
+    setAttempt((value) => value + 1);
+  }, []);
+
+  useEffect(() => {
+    window.addEventListener("focus", reload);
+    return () => window.removeEventListener("focus", reload);
+  }, [reload]);
 
   useEffect(() => {
     let active = true;
@@ -37,11 +46,6 @@ export function GongangRepeatRequests({
     };
   }, [attempt]);
 
-  function reload() {
-    setLoadFailed(false);
-    setAttempt((value) => value + 1);
-  }
-
   async function review(id: number, approve: boolean) {
     setBusy(true);
     try {
@@ -49,6 +53,7 @@ export function GongangRepeatRequests({
       setRequests(
         (current) => current?.filter((request) => request.id !== id) ?? [],
       );
+      reload();
       toast.success(
         approve ? "반복 신청을 승인했어요." : "반복 신청을 반려했어요.",
       );

@@ -431,9 +431,30 @@ describe("gongang booking flow", () => {
       screen.queryByRole("button", { name: /^10월 \d+일/ }),
     ).not.toBeInTheDocument();
   });
+  it("shows a new pending repeat when the management screen regains focus", async () => {
+    data.canManageGongang.mockResolvedValue(true);
+    renderRoute(GongangScheduleManager);
+    expect(await screen.findByText("대기 중인 신청이 없어요.")).toBeVisible();
+    data.loadPendingGongangRepeats.mockResolvedValue([
+      {
+        id: 18,
+        reservation_date: "2026-10-14",
+        slot: "dinner",
+        location: "floor_2",
+        detail: "스터디",
+        applicant_name: "홍길동",
+      },
+    ]);
+    await act(() => {
+      window.dispatchEvent(new Event("focus"));
+      return Promise.resolve();
+    });
+    expect(await screen.findByText("홍길동")).toBeVisible();
+  });
+
   it("allows a delegated gongang manager to approve a pending repeat", async () => {
     data.canManageGongang.mockResolvedValue(true);
-    data.loadPendingGongangRepeats.mockResolvedValue([
+    data.loadPendingGongangRepeats.mockResolvedValueOnce([
       {
         id: 18,
         reservation_date: "2026-10-14",

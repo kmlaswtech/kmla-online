@@ -294,7 +294,7 @@ begin
           and extract(dow from reservation.reservation_date)
             = extract(dow from new.reservation_date)
           and coalesce(reservation.recurring_until, 'infinity'::date)
-            > new.reservation_date
+            > greatest(new.reservation_date, reservation.reservation_date)
           and coalesce(new.recurring_until, 'infinity'::date)
             > reservation.reservation_date
         )
