@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test";
+import { expect, test } from "./fixtures";
 
 test("피드 본문은 미디어 서명을 기다리지 않고 이미지 공간을 유지한다", async ({
   page,

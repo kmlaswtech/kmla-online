@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test";
+import { expect, test } from "./fixtures";
 import type { Database } from "../app/shared/supabase/database.types";
 
 type PostRow =
