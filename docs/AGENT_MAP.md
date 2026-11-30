@@ -5,7 +5,7 @@ Generated lookup tables. Rules live in `AGENTS.md`, product behavior in
 `grep -n list_feed_posts docs/AGENT_MAP.md` — rather than reading it through.
 
 Every table below is derived from the code and checked by `scripts/check-agent-map.mjs` during
-`npm run check` and `npm run check:static`; neither edits this file.
+`pnpm run check` and `pnpm run check:static`; neither edits this file.
 `node scripts/check-agent-map.mjs --print` prints route URL/module, RPC, and direct-table rows for updates.
 A failure names the exact row to fix. The following columns are hand-written and **not** checked:
 the **Spec** and **Features** columns of the route table, and the **Owns** column of the feature

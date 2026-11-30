@@ -10,7 +10,7 @@
 //  - og-image.png     : 카카오톡·디스코드 링크 카드. 1.91:1 밖은 잘리므로 마크를 가운데
 //                       두고 여백을 넉넉히 준다.
 //
-// 원본 로고를 갈아끼웠다면 `npm run brand:assets`로 둘 다 다시 만든다.
+// 원본 로고를 갈아끼웠다면 `pnpm run brand:assets`로 둘 다 다시 만든다.
 
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";

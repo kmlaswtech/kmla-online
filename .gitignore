@@ -2,6 +2,8 @@
 /node_modules/
 **/node_modules/
 /deno.lock
+# pnpm only: npm ignores pnpm-workspace.yaml overrides, so its lockfile must never be committed.
+/package-lock.json
 
 # Env
 .env

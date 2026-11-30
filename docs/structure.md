@@ -149,7 +149,7 @@ RLS와 DB 불변조건은 실제 DB role로 table API와 RPC를 호출하는 통
 - 동시성 또는 원자성이 필요한 RPC
 - `private.*` grant와 definer 반환 타입
 
-DB 테스트는 `supabase/tests/*.sql`에 두고 `npm run test:db`로 실행한다. CI는 migration과 seed를 reset한
+DB 테스트는 `supabase/tests/*.sql`에 두고 `pnpm run test:db`로 실행한다. CI는 migration과 seed를 reset한
 로컬 Supabase에서 이 테스트를 실행한다.
 
 ## Realtime과 Storage
