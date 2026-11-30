@@ -5,14 +5,12 @@ import { useAppShell } from "~/features/app-shell";
 import { requestGongangRepeat } from "../data/gongang-repeat-requests";
 import {
   createUtilityReservations,
-  deleteUtilityReservation,
   type UtilityReservation,
 } from "../data/reservations";
 import { useGongangManagers } from "../hooks/use-gongang-managers";
 import { useGongangPick } from "../hooks/use-gongang-pick";
 import { useGongangWeek } from "../hooks/use-gongang-week";
 import {
-  reservationCancelErrorMessage,
   reservationCreateErrorMessage,
   SLOT_TAKEN_MESSAGE,
 } from "../model/reservation-error";
@@ -28,6 +26,7 @@ import {
   parseGongangKey,
 } from "../model/gongang-slots";
 import { GongangBoard, type GongangBoardEntry } from "./gongang-board";
+import { GongangCancelDialog } from "./gongang-cancel-dialog";
 import { GongangEntryDialog } from "./gongang-entry-dialog";
 import { GongangManagers } from "./gongang-managers";
 import { ReservationLoadError } from "./reservation-load-error";
@@ -38,7 +37,6 @@ import {
 import { UtilityWeekStrip } from "./utility-week-strip";
 import { Button } from "~/shared/ui/button";
 import { Spinner } from "~/shared/ui/spinner";
-import { ConfirmDialog } from "~/shared/components/confirm-dialog";
 
 export function GongangBookingScreen() {
   const { profile } = useAppShell();
@@ -115,24 +113,6 @@ export function GongangBookingScreen() {
       refresh();
     }
   }
-  async function cancel() {
-    if (!cancelTarget || busy) return;
-    setBusy(true);
-    try {
-      await deleteUtilityReservation(
-        cancelTarget.id,
-        cancelTarget.recurring ? date : undefined,
-      );
-    } catch (e) {
-      setError(reservationCancelErrorMessage(e));
-    } finally {
-      setCancelTarget(null);
-      setInspected(null);
-      setBusy(false);
-      refresh();
-    }
-  }
-
   return (
     <div className="mt-4 space-y-4">
       {/* 명단이 오기 전에도 줄 높이를 잡아 두어 아래 날짜줄과 표가 밀리지 않게 한다. */}
@@ -241,11 +221,12 @@ export function GongangBookingScreen() {
             )
           }
           actions={
-            inspected.state === "mine" &&
             inspectedReservation &&
+            (inspected.state === "mine" || canManage) &&
             !past && (
               <Button
                 variant="destructive"
+                disabled={busy || loadFailed}
                 onClick={() => setCancelTarget(inspectedReservation)}
               >
                 예약 취소
@@ -266,18 +247,17 @@ export function GongangBookingScreen() {
         </GongangEntryDialog>
       )}
       {cancelTarget && (
-        <ConfirmDialog
-          title="예약 취소"
-          description={
-            cancelTarget.recurring
-              ? "이 날짜부터 매주 반복 예약을 종료합니다."
-              : "선택한 예약을 취소합니다."
-          }
-          confirmLabel="예약 취소"
-          destructive
-          pending={busy}
-          onCancel={() => setCancelTarget(null)}
-          onConfirm={() => void cancel()}
+        <GongangCancelDialog
+          date={date}
+          reservation={cancelTarget}
+          isOwn={cancelTarget.profileId === profile.id}
+          onClose={() => setCancelTarget(null)}
+          onComplete={(message) => {
+            setError(message);
+            setCancelTarget(null);
+            setInspected(null);
+            refresh();
+          }}
         />
       )}
     </div>

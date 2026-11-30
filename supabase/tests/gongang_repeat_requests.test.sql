@@ -73,5 +73,16 @@ select throws_ok(format('select public.review_gongang_repeat(%s,true)', current_
 select is((select status from public.gongang_repeat_requests where reservation_id = current_setting('test.gongang_conflict_id')::bigint), 'pending',
   'a failed approval leaves the request pending');
 
+select lives_ok(format('select public.cancel_utility_reservation(%s)', current_setting('test.gongang_conflict_id')),
+  'a delegated manager can cancel another student’s one-time gongang reservation');
+select is((select count(*) from public.gongang_repeat_requests where reservation_id = current_setting('test.gongang_conflict_id')::bigint),
+  0::bigint, 'cancelling the first booking also clears its pending request');
+select lives_ok(format('select public.cancel_utility_reservation(%s, %L)',
+  (select id from public.utility_reservations where repeat_request_id = current_setting('test.gongang_repeat_id')::bigint),
+  current_setting('test.gongang_repeat_today')::date + 14),
+  'a delegated manager can end another student’s repeat from a selected occurrence');
+select is((select recurring_until from public.utility_reservations where repeat_request_id = current_setting('test.gongang_repeat_id')::bigint),
+  current_setting('test.gongang_repeat_today')::date + 14, 'manager cancellation preserves earlier occurrences');
+
 select * from finish();
 rollback;

@@ -7,6 +7,7 @@ import {
   saveGongangSchedule,
   type GongangScheduleEntry,
 } from "../data/gongang-schedule";
+import type { UtilityReservation } from "../data/reservations";
 import { useGongangPick } from "../hooks/use-gongang-pick";
 import { useGongangWeek } from "../hooks/use-gongang-week";
 import {
@@ -25,6 +26,7 @@ import {
   parseGongangKey,
 } from "../model/gongang-slots";
 import { GongangBoard, type GongangBoardEntry } from "./gongang-board";
+import { GongangCancelDialog } from "./gongang-cancel-dialog";
 import { GongangEntryDialog } from "./gongang-entry-dialog";
 import { GongangRepeatRequests } from "./gongang-repeat-requests";
 import { ReservationLoadError } from "./reservation-load-error";
@@ -58,6 +60,9 @@ export function GongangScheduleManager() {
   const [inspected, setInspected] = useState<GongangBoardEntry | null>(null);
   // The prebooking a manager asked to release, waiting for confirmation.
   const [pending, setPending] = useState<GongangScheduleEntry | null>(null);
+  const [cancelTarget, setCancelTarget] = useState<UtilityReservation | null>(
+    null,
+  );
   const { reservations, schedules, loading, loadFailed, ready, refresh } =
     useGongangWeek(week, dates[6], allowed === true);
 
@@ -269,7 +274,21 @@ export function GongangScheduleManager() {
           onConfirm={() => void save([pending])}
         />
       )}
-      {inspected && (
+      {cancelTarget && (
+        <GongangCancelDialog
+          date={date}
+          reservation={cancelTarget}
+          isOwn={cancelTarget.profileId === profile.id}
+          onClose={() => setCancelTarget(null)}
+          onComplete={(message) => {
+            setError(message);
+            setCancelTarget(null);
+            setInspected(null);
+            refresh();
+          }}
+        />
+      )}
+      {inspected && !cancelTarget && (
         <GongangEntryDialog
           date={date}
           entry={inspected}
@@ -290,7 +309,7 @@ export function GongangScheduleManager() {
             inspected.state === "manager" ? (
               <Button
                 variant="destructive"
-                disabled={busy}
+                disabled={busy || loadFailed}
                 onClick={() => {
                   setInspected(null);
                   setPending({
@@ -307,16 +326,27 @@ export function GongangScheduleManager() {
                 {inspected.recurring ? "이 날짜부터 종료" : "선예약 취소"}
               </Button>
             ) : (
-              inspected.recurring && (
-                <Button
-                  disabled={busy}
-                  onClick={() => {
-                    setInspected(null);
-                    open(gongangKey(inspected.slot, inspected.location));
-                  }}
-                >
-                  선예약으로 대체
-                </Button>
+              inspectedReservation && (
+                <>
+                  <Button
+                    variant="destructive"
+                    disabled={busy || loadFailed}
+                    onClick={() => setCancelTarget(inspectedReservation)}
+                  >
+                    예약 취소
+                  </Button>
+                  {inspected.recurring && (
+                    <Button
+                      disabled={busy || loadFailed}
+                      onClick={() => {
+                        setInspected(null);
+                        open(gongangKey(inspected.slot, inspected.location));
+                      }}
+                    >
+                      선예약으로 대체
+                    </Button>
+                  )}
+                </>
               )
             )
           }

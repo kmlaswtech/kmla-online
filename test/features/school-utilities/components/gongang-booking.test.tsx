@@ -37,6 +37,7 @@ beforeEach(() => {
   data.loadGongangSchedule.mockResolvedValue([]);
   data.canManageGongang.mockResolvedValue(false);
   data.createUtilityReservations.mockResolvedValue(undefined);
+  data.deleteUtilityReservation.mockResolvedValue(undefined);
   data.saveGongangSchedule.mockResolvedValue(undefined);
   data.loadGongangManagers.mockResolvedValue([]);
   data.requestGongangRepeat.mockResolvedValue(undefined);
@@ -96,7 +97,65 @@ describe("gongang booking flow", () => {
       within(dialog).getByRole("link", { name: "홍길동" }),
     ).toHaveAttribute("href", "/profile/hong-gildong");
     expect(within(dialog).getByText("합주 연습")).toBeVisible();
+    expect(
+      within(dialog).queryByRole("button", { name: "예약 취소" }),
+    ).not.toBeInTheDocument();
   });
+
+  it.each([
+    {
+      Screen: GongangBookingScreen,
+      recurring: false,
+      effectiveDate: undefined,
+    },
+    {
+      Screen: GongangScheduleManager,
+      recurring: true,
+      effectiveDate: "2026-10-19",
+    },
+  ])(
+    "lets a delegated manager cancel another student's reservation (recurring=$recurring)",
+    async ({ Screen, recurring, effectiveDate }) => {
+      data.loadGongangManagers.mockResolvedValue([
+        { profileId: 1, label: "29기 김민준" },
+      ]);
+      data.canManageGongang.mockResolvedValue(true);
+      data.loadUtilityReservations.mockResolvedValue([
+        {
+          id: 12,
+          profileId: 2,
+          mode: "gongang",
+          reservationDate: recurring ? "2026-10-12" : "2026-10-14",
+          slot: "study-1",
+          location: "floor_b1",
+          detail: "합주 연습",
+          recurring,
+          recurringUntil: null,
+          applicantName: "홍길동",
+          applicantPubId: "hong-gildong",
+          applicantCohort: 30,
+          avatarUrl: null,
+        },
+      ]);
+      const { user } = renderRoute(Screen);
+      await user.click(
+        await screen.findByRole("button", { name: "1자습 지하 1층 홍길동" }),
+      );
+      const dialog = await screen.findByRole("dialog");
+      await user.click(
+        within(dialog).getByRole("button", { name: "예약 취소" }),
+      );
+      const confirm = await screen.findByRole("dialog", { name: "예약 취소" });
+      expect(confirm).toHaveTextContent("홍길동");
+      await user.click(
+        within(confirm).getByRole("button", { name: "예약 취소" }),
+      );
+      expect(data.deleteUtilityReservation).toHaveBeenCalledExactlyOnceWith(
+        12,
+        effectiveDate,
+      );
+    },
+  );
 
   it("books one weekend cell through its dialog", async () => {
     const { user } = renderRoute(GongangBookingScreen);

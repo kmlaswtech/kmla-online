@@ -315,19 +315,11 @@ CREATE OR REPLACE FUNCTION "public"."cancel_utility_reservation"("p_reservation_
     SET "search_path" TO ''
     AS $$
 declare
-  caller_profile_id bigint;
+  caller_profile_id bigint := private.current_profile_id();
   korea_today date;
   reservation public.utility_reservations%rowtype;
 begin
-  select profile.id
-  into caller_profile_id
-  from public.profiles as profile
-  where profile.auth_user_id = auth.uid()
-    and profile.status = 'accepted'
-    and profile.deleted_at is null
-    and not private.profile_suspended(profile.id);
-
-  if not found then
+  if caller_profile_id is null then
     raise exception 'accepted profile required'
       using errcode = '42501';
   end if;
@@ -338,7 +330,8 @@ begin
   where target.id = p_reservation_id
   for update;
 
-  if not found or reservation.profile_id <> caller_profile_id then
+  if not found or (reservation.profile_id <> caller_profile_id
+      and not (reservation.mode = 'gongang' and private.can_manage_gongang())) then
     raise exception 'reservation not found'
       using errcode = '42501';
   end if;

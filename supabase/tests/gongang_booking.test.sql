@@ -1,7 +1,7 @@
 begin;
 
 create extension if not exists pgtap with schema extensions;
-select plan(41);
+select plan(42);
 
 insert into auth.users (
   instance_id, id, aud, role, email, encrypted_password, email_confirmed_at,
@@ -455,6 +455,11 @@ select throws_ok(
   'utility reservations are limited to the current Korea week',
   'karaoke rejects next-week prebooking'
 );
+
+select set_config('request.jwt.claim.sub', '10000000-0000-0000-0000-000000000002', true);
+select throws_ok(format('select public.cancel_utility_reservation(%s)',
+  (select id from public.utility_reservations where mode = 'karaoke')),
+  '42501', 'reservation not found', 'gongang management does not allow cancelling another user’s karaoke');
 
 select * from finish();
 rollback;
