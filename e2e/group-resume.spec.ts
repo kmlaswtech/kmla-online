@@ -1,9 +1,7 @@
-import { expect, test } from "./fixtures";
+import { expect, mockedApi, test } from "./fixtures";
 import type { Database } from "../app/shared/supabase/database.types";
 
-// Linux WebKit에서는 서비스 워커가 제어하는 페이지의 요청이 `page.route`를 거치지 않고 실제 서버로
-// 간다(#392). 이 파일은 API 응답을 mock하고 서비스 워커는 검증하지 않으므로 막는다.
-test.use({ serviceWorkers: "block" });
+test.use(mockedApi);
 
 type PostRow =
   Database["public"]["Functions"]["list_group_posts"]["Returns"][number];
@@ -47,10 +45,6 @@ for (const position of ["top", "bottom"] as const) {
     await page.setViewportSize({ width: 1280, height: 800 });
     await page.addInitScript(() => {
       localStorage.setItem("kmla-online:posts-view:v1", "list");
-      localStorage.setItem(
-        "kmla-online:pwa-install-preference",
-        JSON.stringify({ dismissCount: 0, installed: false, neverShow: true }),
-      );
     });
     let postRequests = 0;
     let accessResponses = 0;

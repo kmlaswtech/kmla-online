@@ -1,8 +1,6 @@
-import { expect, test } from "./fixtures";
+import { expect, mockedApi, test } from "./fixtures";
 
-// Linux WebKit에서는 서비스 워커가 제어하는 페이지의 요청이 `page.route`를 거치지 않고 실제 서버로
-// 간다(#392). 이 파일은 API 응답을 mock하고 서비스 워커는 검증하지 않으므로 막는다.
-test.use({ serviceWorkers: "block" });
+test.use(mockedApi);
 
 test("피드 본문은 미디어 서명을 기다리지 않고 이미지 공간을 유지한다", async ({
   page,
