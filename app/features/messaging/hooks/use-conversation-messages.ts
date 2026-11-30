@@ -583,7 +583,9 @@ export function useConversationMessages(conversation: Conversation) {
       return true;
     }
     for (let page = 0; page < MAX_JUMP_PAGES; page += 1) {
-      const result = await pagesQuery.fetchNextPage();
+      // 스크롤이나 다른 이동이 읽고 있는 페이지는 취소하지 않고 함께 기다린다. 기본값이면 두 이동이
+      // 서로의 요청을 번갈아 취소한다.
+      const result = await pagesQuery.fetchNextPage({ cancelRefetch: false });
       if (result.isFetchNextPageError) return false;
       if (found(result.data)) return true;
       if (!result.hasNextPage) return false;

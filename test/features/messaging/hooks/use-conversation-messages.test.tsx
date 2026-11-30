@@ -437,6 +437,31 @@ describe("useConversationMessages", () => {
     expect(found).toBe(false);
   });
 
+  it("찾는 중에 다시 눌러도 읽던 페이지를 취소하지 않고 둘 다 찾는다", async () => {
+    const conversation = (await loadConversation("student-council", 3))!;
+    const listMessages = vi.spyOn(queries, "listMessages");
+    const { result } = renderHook(() => useConversationMessages(conversation), {
+      wrapper: ({ children }: { children: ReactNode }) => (
+        <QueryClientProvider client={new QueryClient()}>
+          {children}
+        </QueryClientProvider>
+      ),
+    });
+    listMessages.mockClear();
+
+    let found: boolean[] = [];
+    await act(async () => {
+      found = await Promise.all([
+        result.current.loadUntil("m2"),
+        result.current.loadUntil("m2"),
+      ]);
+    });
+
+    expect(found).toEqual([true, true]);
+    const cursors = listMessages.mock.calls.map(([, before]) => before?.id);
+    expect(cursors).toEqual([...new Set(cursors)]);
+  });
+
   it("파일은 파일마다 메시지 하나로 보내고, 업로드에 실패하면 다시 보낼 수 있게 남긴다", async () => {
     const attachments = await import("~/features/messaging/data/files");
     vi.mocked(attachments.uploadAttachments).mockRejectedValueOnce(

@@ -175,6 +175,8 @@ const FOLLOW_NEW_MESSAGES_THRESHOLD = 80;
 const OLDER_MESSAGES_THRESHOLD_SCREENS = 2;
 /** 대화 영역이 아주 낮아도(키보드가 떠 있을 때 등) 이만큼은 미리 읽는다. */
 const OLDER_MESSAGES_MIN_THRESHOLD = 400;
+/** 원래 메시지로 움직이던 스크롤이 이만큼 멈춰 있으면 도착한 것으로 본다. */
+const JUMP_SETTLE_MS = 200;
 /** 메시지·좋아요를 보내거나 반응을 바꾼 뒤 다음 전송까지 쉬는 시간. 도배를 막는 UI 제한이다. */
 const SEND_COOLDOWN_MS = 500;
 /**
@@ -345,6 +347,9 @@ export function RoomScreen({
   // 둔다. 붙은 뒤에 재면 새 메시지 높이만큼 이미 맨 아래에서 멀어져 있다. 내가 보내면 어디를 보던
   // 맨 아래를 따라간다. 긴 메시지는 그린 뒤에도 줄바꿈과 작성창이 줄며 높이가 다시 바뀐다.
   const followingNewMessagesRef = useRef(true);
+  const jumpRef = useRef<MessageJump | null>(null);
+  // 찾은 메시지로 움직일 차례임을 `MessageThread`에 알린다. 같은 메시지로 다시 갈 때도 바뀐다.
+  const [jumpRequest, setJumpRequest] = useState(0);
   const composingAtBottomRef = useRef(false);
   const compositionFrame = useRef<number | null>(null);
   useEffect(
@@ -437,24 +442,29 @@ export function RoomScreen({
   // 원래 메시지로 이동해 강조한다. 아직 불러오지 않은 구간이면 그 메시지까지 앞선 페이지를 이어 읽는다.
   async function viewMessage(messageId: string) {
     await roomOverlay.closeAll();
+    // 찾는 중에 다른 메시지를 누르면 마지막에 누른 메시지로만 간다.
+    const jump: MessageJump = { messageId, phase: "finding" };
+    jumpRef.current = jump;
     // 아직 불러오지 않은 구간이면 앞선 페이지를 여러 번 이어 읽는다. 그동안 멈춘 것처럼 보이지 않게
     // 대화 위쪽에 찾는 중임을 보인다.
     setFindingMessage(true);
-    const found = await loadUntil(messageId).finally(() =>
-      setFindingMessage(false),
-    );
+    const found = await loadUntil(messageId);
+    if (jumpRef.current !== jump) return;
+    setFindingMessage(false);
     if (!found) {
+      jumpRef.current = null;
       toast.error("메시지를 찾을 수 없습니다.");
       return;
     }
+    jump.phase = "found";
     setHighlightedMessageId(messageId);
-    // 지난 메시지로 가는 중이다. 맨 아래를 따라가면 붙은 페이지나 그림이 자리를 바꿀 때 다시 끌려 내려간다.
-    followingNewMessagesRef.current = false;
-    requestAnimationFrame(() => {
-      const messageThread = messageThreadRef.current;
-      const target = document.getElementById(`message-${messageId}`);
-      if (messageThread && target) centerInThread(messageThread, target);
-    });
+    setJumpRequest((request) => request + 1);
+  }
+
+  /** 맨 아래를 따라간다. 원래 메시지로 움직이던 중이면 멈춘다. 아직 찾는 중인 이동은 그대로 둔다. */
+  function followNewMessages() {
+    if (jumpRef.current?.phase !== "finding") jumpRef.current = null;
+    followingNewMessagesRef.current = true;
   }
 
   /** 보낼 수 없는 파일은 빼고, 이미 쌓아 둔 것까지 합쳐 사진 30장·파일 10개까지만 쌓는다. */
@@ -482,7 +492,7 @@ export function RoomScreen({
     const files = staged.map(({ file }) => file);
     setStaged([]);
     setReplyTarget(null);
-    followingNewMessagesRef.current = true;
+    followNewMessages();
     void sendFiles(files);
   }
 
@@ -496,7 +506,7 @@ export function RoomScreen({
     const target = replyTarget;
     const id = randomUUID();
     sentMessageId.current = id;
-    followingNewMessagesRef.current = true;
+    followNewMessages();
     setReplyTarget(null);
     const sent = await send({
       id,
@@ -677,6 +687,8 @@ export function RoomScreen({
             highlightedMessageId={highlightedMessageId}
             messageThreadRef={messageThreadRef}
             followingNewMessagesRef={followingNewMessagesRef}
+            jumpRef={jumpRef}
+            jumpRequest={jumpRequest}
             hasOlderMessages={hasOlderMessages}
             findingMessage={findingMessage}
             loadingOlderMessages={loadingOlderMessages}
@@ -787,7 +799,7 @@ export function RoomScreen({
               onSendStaged={sendStaged}
               onSendFiles={(files) => {
                 setReplyTarget(null);
-                followingNewMessagesRef.current = true;
+                followNewMessages();
                 void sendFiles(files);
               }}
               draftKey={draftKey}
@@ -922,6 +934,15 @@ export function RoomScreen({
   );
 }
 
+/**
+ * 원래 메시지로 가는 이동. `finding`은 앞선 페이지를 읽는 중, `found`는 찾은 메시지가 그려지기를
+ * 기다리는 중, `scrolling`은 그 메시지로 움직이는 중이다.
+ */
+interface MessageJump {
+  messageId: string;
+  phase: "finding" | "found" | "scrolling";
+}
+
 function MessageThread({
   canCompose,
   counterpartTyping,
@@ -933,6 +954,8 @@ function MessageThread({
   highlightedMessageId,
   messageThreadRef,
   followingNewMessagesRef,
+  jumpRef,
+  jumpRequest,
   hasOlderMessages,
   loadingOlderMessages,
   findingMessage,
@@ -959,6 +982,10 @@ function MessageThread({
   messageThreadRef: RefObject<HTMLDivElement | null>;
   /** 맨 아래를 따라가는 중인지. 보내는 쪽(`RoomScreen`)도 켠다. */
   followingNewMessagesRef: RefObject<boolean>;
+  /** 원래 메시지로 가는 중인 이동. 시작은 `RoomScreen`이, 스크롤과 끝은 이 영역이 맡는다. */
+  jumpRef: RefObject<MessageJump | null>;
+  /** 메시지를 찾아 움직일 차례가 될 때마다 바뀐다. */
+  jumpRequest: number;
   /** 입력창이 있는 대화인지. 답장과 수정은 입력창에서 이어지므로 없으면 내지 않는다. */
   canCompose: boolean;
   /** 1:1 상대가 입력 중인지(기능 명세 §13.27). */
@@ -1111,6 +1138,62 @@ function MessageThread({
     messageThread.scrollTop = messageThread.scrollHeight;
   }, [newestMessageId, messageThreadRef, followingNewMessagesRef]);
 
+  const settleJump = useEffectEvent((jump: MessageJump) => {
+    if (jumpRef.current !== jump) return;
+    jumpRef.current = null;
+    // 움직이는 동안 미뤄 둔 판단을 도착한 자리에서 한다.
+    updateScrollToBottomVisibility();
+    maybeLoadOlderMessages();
+  });
+
+  // 찾은 메시지가 실제로 그려진 뒤에 움직인다. 읽기가 끝난 시점에는 마지막 페이지가 아직 그려지지 않았을
+  // 수 있다. 움직이는 동안 메시지가 바뀌면 위의 자리 되돌리기가 스크롤을 끊을 수 있어 다시 겨눈다.
+  useLayoutEffect(() => {
+    const messageThread = messageThreadRef.current;
+    const jump = jumpRef.current;
+    if (!messageThread || !jump || jump.phase === "finding") return;
+    const target = document.getElementById(`message-${jump.messageId}`);
+    if (!target) return;
+
+    jump.phase = "scrolling";
+    followingNewMessagesRef.current = false;
+    composingAtBottomRef.current = false;
+    scrollingToBottom.current = false;
+    centerInThread(messageThread, target);
+
+    let timer = window.setTimeout(() => settleJump(jump), JUMP_SETTLE_MS);
+    const waitUntilStill = () => {
+      window.clearTimeout(timer);
+      timer = window.setTimeout(() => settleJump(jump), JUMP_SETTLE_MS);
+    };
+    // 사용자가 직접 스크롤하면 그 뒤로는 원래 메시지로 다시 끌고 가지 않는다.
+    const release = () => {
+      if (jumpRef.current === jump) jumpRef.current = null;
+    };
+    // 메시지가 아닌 영역 자체를 누르면 스크롤바를 잡은 것이다.
+    const releaseOnScrollbar = (event: PointerEvent) => {
+      if (event.target === messageThread) release();
+    };
+    const listeners = new AbortController();
+    const options = { passive: true, signal: listeners.signal };
+    messageThread.addEventListener("scroll", waitUntilStill, options);
+    messageThread.addEventListener("wheel", release, options);
+    messageThread.addEventListener("touchmove", release, options);
+    messageThread.addEventListener("keydown", release, options);
+    messageThread.addEventListener("pointerdown", releaseOnScrollbar, options);
+    return () => {
+      window.clearTimeout(timer);
+      listeners.abort();
+    };
+  }, [
+    messages,
+    jumpRequest,
+    jumpRef,
+    messageThreadRef,
+    followingNewMessagesRef,
+    composingAtBottomRef,
+  ]);
+
   function markNewestMessageSeen() {
     setSeen((previous) =>
       previous.conversationId === conversation.id &&
@@ -1128,7 +1211,12 @@ function MessageThread({
     const heightChanged =
       observedThreadHeight.current !== messageThread.clientHeight;
     observedThreadHeight.current = messageThread.clientHeight;
-    if (ios && heightChanged && !followingNewMessagesRef.current) {
+    if (
+      ios &&
+      heightChanged &&
+      !followingNewMessagesRef.current &&
+      jumpRef.current?.phase !== "scrolling"
+    ) {
       const distanceFromBottom =
         messageThread.scrollHeight -
         messageThread.clientHeight -
@@ -1168,6 +1256,9 @@ function MessageThread({
   function maybeLoadOlderMessages() {
     const messageThread = messageThreadRef.current;
     if (!messageThread) return;
+    // 원래 메시지를 찾거나 그리로 움직이는 동안 앞선 페이지를 붙이면 요청이 겹치고 스크롤이 끊긴다.
+    const jumpPhase = jumpRef.current?.phase;
+    if (jumpPhase === "finding" || jumpPhase === "scrolling") return;
     const threshold = Math.max(
       OLDER_MESSAGES_MIN_THRESHOLD,
       messageThread.clientHeight * OLDER_MESSAGES_THRESHOLD_SCREENS,
@@ -1214,6 +1305,14 @@ function MessageThread({
       messageThread.scrollHeight -
       messageThread.clientHeight -
       messageThread.scrollTop;
+    // 원래 메시지로 움직이기 시작할 때는 아직 맨 아래 가까이에 있다. 이때의 위치나 브라우저의 스크롤
+    // 보정(scroll anchoring)으로 판단하면 따라가기가 다시 켜져 맨 아래로 끌려 내려간다.
+    if (jumpRef.current?.phase === "scrolling") {
+      setShowScrollToBottom(
+        distanceFromBottom > BOTTOM_SCROLL_BUTTON_THRESHOLD,
+      );
+      return;
+    }
     // Safari may emit scroll before resize delivery when the multiline composer grows.
     // Keep the previous follow state until the observer restores the bottom position,
     // but still mark a message already visible at the bottom as seen.
@@ -1255,6 +1354,7 @@ function MessageThread({
   function scrollToBottom() {
     const messageThread = messageThreadRef.current;
     if (!messageThread) return;
+    if (jumpRef.current?.phase !== "finding") jumpRef.current = null;
     scrollingToBottom.current = true;
     previousScrollTop.current = messageThread.scrollTop;
     messageThread.scrollTo({
