@@ -42,7 +42,7 @@
 ### 개정 절차
 
 1. `legal/terms_of_service.md` 머리의 시행일과 부칙의 시행일을 새 날짜로 바꾼다.
-2. `supabase/schemas/11-identity.sql`의 `private.current_terms_version()`을 새 날짜로 바꾸고, [Database workflow](../supabase/README.md)대로 `npm run db:diff -- <name>`으로 migration을 만든다.
+2. `supabase/schemas/11-identity.sql`의 `private.current_terms_version()`을 새 날짜로 바꾸고, [Database workflow](../supabase/README.md)대로 `pnpm run db:diff <name>`으로 migration을 만든다.
 3. `TERMS_VERSION`을 새 날짜로 바꾼다. `TERMS_FIRST_EFFECTIVE_DATE`와 안내 문구 2항의 날짜는 바꾸지 않는다.
 4. Vitest와 pgTAP을 돌린다.
 

@@ -1,15 +1,8 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Page } from "./fixtures";
 
 test.describe.configure({ mode: "serial" });
 
 async function loginAsAcceptedStudent(page: Page) {
-  // 모바일 뷰포트에서는 PWA 설치 안내가 모달로 떠서 다른 다이얼로그를 가린다. 미리 꺼 둔다.
-  await page.addInitScript(() => {
-    localStorage.setItem(
-      "kmla-online:pwa-install-preference",
-      JSON.stringify({ dismissCount: 0, installed: false, neverShow: true }),
-    );
-  });
   await page.goto("/login");
   await page.getByLabel("이메일").fill("student@kmla.hs.kr");
   await page.getByLabel("비밀번호", { exact: true }).fill("password123");

@@ -337,7 +337,6 @@ function DownloadControl({
             onClick={downloadCurrent}
             render={
               // 내용은 Menu.Item이 children으로 채운다.
-              // eslint-disable-next-line jsx-a11y/anchor-has-content
               <a
                 href={image.downloadSrc}
                 download={image.name}

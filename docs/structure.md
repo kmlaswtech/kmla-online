@@ -42,7 +42,7 @@ viewport 메타의 빈 `itemProp`은 React의 메타데이터 hoisting을 끈다
 제품별 Supabase I/O는 `features/<feature>/data/**`에 둔다. 기존 공용 클라이언트 인프라,
 signed URL 배치, `QueryProvider`의 Auth 동기화는 공유 인프라 예외다.
 이 예외를 근거로 일반 route, component, hook, model에 직접 Supabase 접근을 추가하지 않는다.
-ESLint가 모든 내부 경계를 강제하지는 않으므로 이 경계는 코드 검토에서도 확인한다.
+oxlint가 모든 내부 경계를 강제하지는 않으므로 이 경계는 코드 검토에서도 확인한다.
 
 ## Feature
 
@@ -149,7 +149,7 @@ RLS와 DB 불변조건은 실제 DB role로 table API와 RPC를 호출하는 통
 - 동시성 또는 원자성이 필요한 RPC
 - `private.*` grant와 definer 반환 타입
 
-DB 테스트는 `supabase/tests/*.sql`에 두고 `npm run test:db`로 실행한다. CI는 migration과 seed를 reset한
+DB 테스트는 `supabase/tests/*.sql`에 두고 `pnpm run test:db`로 실행한다. CI는 migration과 seed를 reset한
 로컬 Supabase에서 이 테스트를 실행한다.
 
 ## Realtime과 Storage

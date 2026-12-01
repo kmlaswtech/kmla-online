@@ -28,7 +28,7 @@ export default function LinksPage() {
               className="divide-y overflow-hidden rounded-xl border bg-card"
             >
               {group.map(({ href, label, icon: Icon }) => (
-                <li key={label} aria-disabled={href ? undefined : true}>
+                <li key={label}>
                   {href ? (
                     <a
                       href={href}

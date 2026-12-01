@@ -1,4 +1,4 @@
--- Development seed data. Runs on `npm run db:reset` after every migration.
+-- Development seed data. Runs on `pnpm run db:reset` after every migration.
 -- Keep this idempotent and safe to run repeatedly; it never touches production.
 
 select vault.create_secret(
