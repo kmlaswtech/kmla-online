@@ -14,6 +14,7 @@ export interface UtilityReservation {
   detail: string;
   recurring: boolean;
   recurringUntil: string | null;
+  repeatRequestStatus?: "pending" | "approved" | "rejected";
   applicantName: string;
   applicantPubId: string;
   /** 신청자 기수. 이름은 예약 행에 복사돼 있지만 기수는 프로필에서 읽어 온다. */
@@ -32,7 +33,7 @@ interface CreateUtilityReservationInput {
 }
 
 const SELECT_COLUMNS =
-  "id, profile_id, mode, reservation_date, slot, location, detail, recurring, recurring_until, applicant_name, avatar_path, profiles(cohort, pub_id)" as const;
+  "id, profile_id, mode, reservation_date, slot, location, detail, recurring, recurring_until, applicant_name, avatar_path, profiles(cohort, pub_id), repeat_request:gongang_repeat_requests!gongang_repeat_requests_reservation_id_fkey(status)" as const;
 
 interface ReservationRow {
   id: number;
@@ -50,6 +51,7 @@ interface ReservationRow {
     cohort: number | null;
     pub_id: string;
   } | null;
+  repeat_request: { status: string } | null;
 }
 
 function toMode(value: string): UtilityMode {
@@ -73,6 +75,7 @@ function mapReservation(
   row: ReservationRow,
   avatarUrls: ReadonlyMap<string, string>,
 ): UtilityReservation {
+  const requestStatus = row.repeat_request?.status;
   return {
     id: row.id,
     profileId: row.profile_id,
@@ -83,6 +86,12 @@ function mapReservation(
     detail: row.detail,
     recurring: row.recurring,
     recurringUntil: row.recurring_until,
+    repeatRequestStatus:
+      requestStatus === "pending" ||
+      requestStatus === "approved" ||
+      requestStatus === "rejected"
+        ? requestStatus
+        : undefined,
     applicantName: row.applicant_name,
     applicantPubId: row.profiles?.pub_id ?? "",
     applicantCohort: row.profiles?.cohort ?? null,

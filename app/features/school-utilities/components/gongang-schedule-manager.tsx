@@ -7,6 +7,7 @@ import {
   saveGongangSchedule,
   type GongangScheduleEntry,
 } from "../data/gongang-schedule";
+import type { UtilityReservation } from "../data/reservations";
 import { useGongangPick } from "../hooks/use-gongang-pick";
 import { useGongangWeek } from "../hooks/use-gongang-week";
 import {
@@ -25,7 +26,9 @@ import {
   parseGongangKey,
 } from "../model/gongang-slots";
 import { GongangBoard, type GongangBoardEntry } from "./gongang-board";
+import { GongangCancelDialog } from "./gongang-cancel-dialog";
 import { GongangEntryDialog } from "./gongang-entry-dialog";
+import { GongangRepeatRequests } from "./gongang-repeat-requests";
 import { ReservationLoadError } from "./reservation-load-error";
 import {
   RecurringCheckbox,
@@ -57,6 +60,9 @@ export function GongangScheduleManager() {
   const [inspected, setInspected] = useState<GongangBoardEntry | null>(null);
   // The prebooking a manager asked to release, waiting for confirmation.
   const [pending, setPending] = useState<GongangScheduleEntry | null>(null);
+  const [cancelTarget, setCancelTarget] = useState<UtilityReservation | null>(
+    null,
+  );
   const { reservations, schedules, loading, loadFailed, ready, refresh } =
     useGongangWeek(week, dates[6], allowed === true);
 
@@ -174,7 +180,7 @@ export function GongangScheduleManager() {
     <div className="mx-auto w-full max-w-2xl space-y-4 px-3 pt-2 pb-6 sm:px-4 md:px-0 md:pt-0">
       {/* 모바일은 route의 PageHeader가 제목과 뒤로 가기를 맡는다. */}
       <div className="hidden min-h-12 items-center justify-between gap-2 md:flex">
-        <h1 className="text-lg font-semibold">다음 주 선예약</h1>
+        <h1 className="text-lg font-semibold">공강 관리</h1>
         <Link
           to="/menu/gongang"
           className="inline-flex min-h-11 items-center text-sm text-primary"
@@ -182,6 +188,8 @@ export function GongangScheduleManager() {
           공강으로 돌아가기
         </Link>
       </div>
+      {allowed === true && <GongangRepeatRequests onReviewed={refresh} />}
+      <h2 className="text-base font-semibold">다음 주 선예약</h2>
       <UtilityWeekStrip
         dates={dates}
         selected={date}
@@ -266,7 +274,21 @@ export function GongangScheduleManager() {
           onConfirm={() => void save([pending])}
         />
       )}
-      {inspected && (
+      {cancelTarget && (
+        <GongangCancelDialog
+          date={date}
+          reservation={cancelTarget}
+          isOwn={cancelTarget.profileId === profile.id}
+          onClose={() => setCancelTarget(null)}
+          onComplete={(message) => {
+            setError(message);
+            setCancelTarget(null);
+            setInspected(null);
+            refresh();
+          }}
+        />
+      )}
+      {inspected && !cancelTarget && (
         <GongangEntryDialog
           date={date}
           entry={inspected}
@@ -287,7 +309,7 @@ export function GongangScheduleManager() {
             inspected.state === "manager" ? (
               <Button
                 variant="destructive"
-                disabled={busy}
+                disabled={busy || loadFailed}
                 onClick={() => {
                   setInspected(null);
                   setPending({
@@ -304,16 +326,27 @@ export function GongangScheduleManager() {
                 {inspected.recurring ? "이 날짜부터 종료" : "선예약 취소"}
               </Button>
             ) : (
-              inspected.recurring && (
-                <Button
-                  disabled={busy}
-                  onClick={() => {
-                    setInspected(null);
-                    open(gongangKey(inspected.slot, inspected.location));
-                  }}
-                >
-                  선예약으로 대체
-                </Button>
+              inspectedReservation && (
+                <>
+                  <Button
+                    variant="destructive"
+                    disabled={busy || loadFailed}
+                    onClick={() => setCancelTarget(inspectedReservation)}
+                  >
+                    예약 취소
+                  </Button>
+                  {inspected.recurring && (
+                    <Button
+                      disabled={busy || loadFailed}
+                      onClick={() => {
+                        setInspected(null);
+                        open(gongangKey(inspected.slot, inspected.location));
+                      }}
+                    >
+                      선예약으로 대체
+                    </Button>
+                  )}
+                </>
               )
             )
           }
