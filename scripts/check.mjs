@@ -1,10 +1,10 @@
 /**
- * `npm run check`와 `npm run check:static`의 실행기.
+ * `pnpm run check`와 `pnpm run check:static`의 실행기.
  *
  * `react-router typegen`을 한 번만 돌린다. `lint`와 `typecheck`가 각각 부르던 자리라 매번
  * 5초를 두 번 쓰고 있었다. 뒤따르는 작업들은 생성된 타입을 읽기만 한다.
  *
- * 그다음 정적 검사 셋(eslint·prettier·tsc)을 동시에 띄우고, 모두 통과했을 때만 테스트를
+ * 그다음 정적 검사 셋(oxlint·prettier·tsc)을 동시에 띄우고, 모두 통과했을 때만 테스트를
  * 혼자 돌린다. 넷을 한꺼번에 돌려 봤더니 전체가 101초에서 171초로 늘었다. Vitest가 이미
  * threads 풀로 코어를 전부 쓰고 있어서, 옆에 무엇을 붙이든 서로 CPU를 빼앗고 테스트만
  * 59초에서 169초로 늘어진다. 정적 검사 셋은 서로 겹쳐도 그런 일이 없다. 정적 검사가
@@ -18,9 +18,9 @@ import { spawn } from "node:child_process";
 
 const staticOnly = process.argv.includes("--static");
 
-// `npm run`을 거치는 것은 의도적이다. 각 명령의 실제 인자는 package.json 한 곳에만 두고,
+// `pnpm run`을 거치는 것은 의도적이다. 각 명령의 실제 인자는 package.json 한 곳에만 두고,
 // 여기서는 무엇을 언제 함께 돌릴지만 정한다.
-const LINT = { name: "eslint", script: "lint:only" };
+const LINT = { name: "oxlint", script: "lint:only" };
 const TYPES = { name: "tsc", script: "typecheck:only" };
 const FORMAT = { name: "prettier", script: "format:check" };
 // `docs/AGENT_MAP.md`는 에이전트가 탐색 대신 읽는 좌표표라 틀리면 곧바로 잘못된 파일을 열게
@@ -52,7 +52,7 @@ function run({ name, script }) {
     const startedAt = Date.now();
     // 인자를 배열로 넘기면서 `shell: true`를 쓰면 Node가 DEP0190을 띄운다. 스크립트
     // 이름은 이 파일 안의 상수뿐이라 한 줄로 합쳐 넘긴다.
-    const child = spawn(`npm run --silent ${script}`, {
+    const child = spawn(`pnpm run --silent ${script}`, {
       shell: true,
       stdio: ["ignore", "pipe", "pipe"],
     });

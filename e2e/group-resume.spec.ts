@@ -1,5 +1,7 @@
-import { expect, test } from "@playwright/test";
+import { expect, mockedApi, test } from "./fixtures";
 import type { Database } from "../app/shared/supabase/database.types";
+
+test.use(mockedApi);
 
 type PostRow =
   Database["public"]["Functions"]["list_group_posts"]["Returns"][number];
@@ -43,10 +45,6 @@ for (const position of ["top", "bottom"] as const) {
     await page.setViewportSize({ width: 1280, height: 800 });
     await page.addInitScript(() => {
       localStorage.setItem("kmla-online:posts-view:v1", "list");
-      localStorage.setItem(
-        "kmla-online:pwa-install-preference",
-        JSON.stringify({ dismissCount: 0, installed: false, neverShow: true }),
-      );
     });
     let postRequests = 0;
     let accessResponses = 0;

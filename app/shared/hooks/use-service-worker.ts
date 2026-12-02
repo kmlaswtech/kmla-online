@@ -5,7 +5,7 @@ import {
   useState,
   useSyncExternalStore,
 } from "react";
-import type { Workbox } from "workbox-window";
+import { Workbox } from "workbox-window";
 
 const reloadPage = () => window.location.reload();
 const APPLY_UPDATE_TIMEOUT_MS = 5000;
@@ -66,7 +66,9 @@ export function resetAppUpdateForTests(): void {
  *
  * We drive `workbox-window` directly instead of the `virtual:pwa-register`
  * module so this hook resolves under Vitest, where no PWA Vite plugin is
- * loaded. `workbox-window` is imported lazily for the same reason.
+ * loaded. `workbox-window` is imported statically: as a lazy chunk it loads on
+ * every document, and leaving the page meanwhile cancels it, which
+ * `useStaleChunkRecovery` can mistake for a missing chunk (#494).
  *
  * The generated SW runs with `skipWaiting: false`, so a new build sits in the
  * `waiting` state until the user accepts — no reload is ever forced mid-scroll.
@@ -94,9 +96,6 @@ export function useServiceWorker(reload = reloadPage) {
     let stopUpdateChecks: (() => void) | null = null;
 
     void (async () => {
-      const { Workbox } = await import("workbox-window");
-      if (cancelled) return;
-
       const wb = new Workbox("/sw.js", {
         scope: "/",
         // Always revalidate imported Push handlers as part of an SW update.

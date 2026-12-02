@@ -53,7 +53,8 @@ describe("links route", () => {
       renderLinks();
 
       const item = screen.getByText(label).closest("li");
-      expect(item).toHaveAttribute("aria-disabled", "true");
+      // `listitem` does not support `aria-disabled`; the badge carries the state.
+      expect(item).not.toHaveAttribute("aria-disabled");
       expect(within(item!).queryByRole("link")).not.toBeInTheDocument();
       expect(within(item!).getByText("준비 중")).toBeInTheDocument();
     },

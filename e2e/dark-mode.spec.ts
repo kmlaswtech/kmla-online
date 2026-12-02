@@ -1,4 +1,4 @@
-import { expect, test, type Locator, type Page } from "@playwright/test";
+import { expect, test, type Locator, type Page } from "./fixtures";
 
 test.setTimeout(60_000);
 
@@ -53,10 +53,6 @@ test.beforeEach(async ({ page }) => {
       localStorage.setItem("theme", "dark");
     }
     localStorage.setItem("kmla-online:experimental-features:v1", "true");
-    localStorage.setItem(
-      "kmla-online:pwa-install-preference",
-      JSON.stringify({ installed: false, neverShow: true, dismissals: 0 }),
-    );
   });
   const later = page.getByRole("button", {
     name: "나중에",
