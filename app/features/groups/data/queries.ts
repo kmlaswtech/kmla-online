@@ -97,7 +97,10 @@ export async function loadGroupHome(): Promise<GroupHomeItem[]> {
       pinnedAt: membership?.pinned_at,
     });
   });
-  official.sort((a, b) => (b.pinned_at ?? "").localeCompare(a.pinned_at ?? ""));
+  // `pinned_at`은 소수 초 자릿수가 들쭉날쭉한 문자열로 오므로 시각으로 비교한다.
+  const pinTime = (item: GroupHomeItem) =>
+    item.pinned_at ? Date.parse(item.pinned_at) : 0;
+  official.sort((a, b) => pinTime(b) - pinTime(a));
 
   const mine = memberships
     .filter((membership) => membership.groups.kind === "unofficial")
