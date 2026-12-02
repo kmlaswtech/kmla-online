@@ -1,16 +1,16 @@
 import { useMemo, useState } from "react";
 import { Link } from "react-router";
+import { toast } from "sonner";
 import { useAppShell } from "~/features/app-shell";
+import { requestGongangRepeat } from "../data/gongang-repeat-requests";
 import {
   createUtilityReservations,
-  deleteUtilityReservation,
   type UtilityReservation,
 } from "../data/reservations";
 import { useGongangManagers } from "../hooks/use-gongang-managers";
 import { useGongangPick } from "../hooks/use-gongang-pick";
 import { useGongangWeek } from "../hooks/use-gongang-week";
 import {
-  reservationCancelErrorMessage,
   reservationCreateErrorMessage,
   SLOT_TAKEN_MESSAGE,
 } from "../model/reservation-error";
@@ -26,6 +26,7 @@ import {
   parseGongangKey,
 } from "../model/gongang-slots";
 import { GongangBoard, type GongangBoardEntry } from "./gongang-board";
+import { GongangCancelDialog } from "./gongang-cancel-dialog";
 import { GongangEntryDialog } from "./gongang-entry-dialog";
 import { GongangManagers } from "./gongang-managers";
 import { ReservationLoadError } from "./reservation-load-error";
@@ -36,7 +37,15 @@ import {
 import { UtilityWeekStrip } from "./utility-week-strip";
 import { Button } from "~/shared/ui/button";
 import { Spinner } from "~/shared/ui/spinner";
-import { ConfirmDialog } from "~/shared/components/confirm-dialog";
+
+const REPEAT_REQUEST_LABELS: Record<
+  NonNullable<UtilityReservation["repeatRequestStatus"]>,
+  string
+> = {
+  pending: "매주 반복 승인 대기 중",
+  approved: "매주 반복 승인됨",
+  rejected: "매주 반복 반려됨",
+};
 
 export function GongangBookingScreen() {
   const { profile } = useAppShell();
@@ -62,6 +71,9 @@ export function GongangBookingScreen() {
   const canManage =
     profile.role === "admin" ||
     managers.some((manager) => manager.profileId === profile.id);
+  const needsApproval = pick.recurring && !canManage;
+  // 명단이 오기 전에는 반복을 막는다. 그대로 보내면 관리자의 반복이 승인 요청으로 바뀐다.
+  const rosterPending = profile.role !== "admin" && !managersLoaded;
 
   const past = date < today;
   const entries = gongangEntries(date, reservations, schedules, profile.id);
@@ -91,42 +103,27 @@ export function GongangBookingScreen() {
     setBusy(true);
     setError("");
     try {
-      await createUtilityReservations([
-        {
-          ...parseGongangKey(selection),
-          profileId: profile.id,
-          mode: "gongang",
-          reservationDate: date,
-          detail,
-          recurring,
-        },
-      ]);
+      const booking = {
+        ...parseGongangKey(selection),
+        reservationDate: date,
+        detail,
+      };
+      if (needsApproval) {
+        await requestGongangRepeat(booking);
+        toast.success("첫 날짜가 예약됐어요. 매주 반복은 승인 대기 중이에요.");
+      } else {
+        await createUtilityReservations([
+          { ...booking, profileId: profile.id, mode: "gongang", recurring },
+        ]);
+      }
       pick.finish();
     } catch (e) {
-      setError(reservationCreateErrorMessage(e, recurring));
+      setError(reservationCreateErrorMessage(e, recurring && !needsApproval));
     } finally {
       setBusy(false);
       refresh();
     }
   }
-  async function cancel() {
-    if (!cancelTarget || busy) return;
-    setBusy(true);
-    try {
-      await deleteUtilityReservation(
-        cancelTarget.id,
-        cancelTarget.recurring ? date : undefined,
-      );
-    } catch (e) {
-      setError(reservationCancelErrorMessage(e));
-    } finally {
-      setCancelTarget(null);
-      setInspected(null);
-      setBusy(false);
-      refresh();
-    }
-  }
-
   return (
     <div className="mt-4 space-y-4">
       {/* 명단이 오기 전에도 줄 높이를 잡아 두어 아래 날짜줄과 표가 밀리지 않게 한다. */}
@@ -140,7 +137,7 @@ export function GongangBookingScreen() {
               size="sm"
               className="ml-auto shrink-0"
             >
-              선예약 관리
+              공강 관리
             </Button>
           )}
         </div>
@@ -197,7 +194,7 @@ export function GongangBookingScreen() {
           onDetailChange={pick.setDetail}
           error={error}
           busy={busy}
-          submitLabel="예약"
+          submitLabel={needsApproval ? "반복 신청" : "예약"}
           busyLabel="예약 중…"
           onSubmit={() => void submit()}
           onClose={() => {
@@ -207,9 +204,15 @@ export function GongangBookingScreen() {
         >
           <RecurringCheckbox
             checked={pick.recurring}
-            disabled={busy}
+            disabled={busy || rosterPending}
             onChange={pick.setRecurring}
           />
+          {needsApproval && (
+            <p className="text-sm text-muted-foreground">
+              첫 날짜는 바로 예약되고, 매주 반복은 공강 관리자가 승인하면
+              시작돼요.
+            </p>
+          )}
         </UtilityBookingDialog>
       )}
       {inspected && !cancelTarget && (
@@ -230,32 +233,43 @@ export function GongangBookingScreen() {
             )
           }
           actions={
-            inspected.state === "mine" &&
             inspectedReservation &&
+            (inspected.state === "mine" || canManage) &&
             !past && (
               <Button
                 variant="destructive"
+                disabled={busy || loadFailed}
                 onClick={() => setCancelTarget(inspectedReservation)}
               >
                 예약 취소
               </Button>
             )
           }
-        />
+        >
+          {inspected.state === "mine" &&
+            inspectedReservation?.repeatRequestStatus && (
+              <p className="text-sm text-muted-foreground">
+                {
+                  REPEAT_REQUEST_LABELS[
+                    inspectedReservation.repeatRequestStatus
+                  ]
+                }
+              </p>
+            )}
+        </GongangEntryDialog>
       )}
       {cancelTarget && (
-        <ConfirmDialog
-          title="예약 취소"
-          description={
-            cancelTarget.recurring
-              ? "이 날짜부터 매주 반복 예약을 종료합니다."
-              : "선택한 예약을 취소합니다."
-          }
-          confirmLabel="예약 취소"
-          destructive
-          pending={busy}
-          onCancel={() => setCancelTarget(null)}
-          onConfirm={() => void cancel()}
+        <GongangCancelDialog
+          date={date}
+          reservation={cancelTarget}
+          isOwn={cancelTarget.profileId === profile.id}
+          onClose={() => setCancelTarget(null)}
+          onComplete={(message) => {
+            setError(message);
+            setCancelTarget(null);
+            setInspected(null);
+            refresh();
+          }}
         />
       )}
     </div>

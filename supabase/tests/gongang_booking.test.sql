@@ -1,7 +1,7 @@
 begin;
 
 create extension if not exists pgtap with schema extensions;
-select plan(41);
+select plan(42);
 
 insert into auth.users (
   instance_id, id, aud, role, email, encrypted_password, email_confirmed_at,
@@ -36,7 +36,7 @@ where pub_id in ('kim-admin', 'hanbyeol-25', 'saebyeok-24');
 insert into public.profile_permissions (profile_id, permission_key)
 select id, 'gongang.manage'
 from public.profiles
-where pub_id = 'kim-admin';
+where pub_id = 'hanbyeol-25';
 
 select set_config(
   'test.korea_today',
@@ -93,7 +93,7 @@ select lives_ok(
     current_setting('test.korea_today'),
     current_setting('test.korea_today')
   ),
-  'every accepted user can create a current-week gongang reservation'
+  'a delegated gongang manager can create a current-week recurring reservation'
 );
 select is(
   (select profile_id from public.utility_reservations where location = 'floor_b1'),
@@ -268,6 +268,9 @@ select set_config(
 );
 
 reset role;
+delete from public.profile_permissions
+where permission_key = 'gongang.manage'
+  and profile_id = (select id from public.profiles where pub_id = 'hanbyeol-25');
 select set_config('request.jwt.claim.sub', '10000000-0000-0000-0000-000000000004', true);
 set local role authenticated;
 
@@ -297,7 +300,7 @@ select lives_ok(
     current_setting('test.cancel_reservation_id'),
     current_setting('test.korea_today')
   ),
-  'the owner can end a recurrence from the selected occurrence'
+  'an owner who is no longer a manager can still end a recurrence'
 );
 select is(
   (select recurring_until from public.utility_reservations where id = current_setting('test.cancel_reservation_id')::bigint),
@@ -306,7 +309,7 @@ select is(
 );
 
 reset role;
-select set_config('request.jwt.claim.sub', '10000000-0000-0000-0000-000000000004', true);
+select set_config('request.jwt.claim.sub', '10000000-0000-0000-0000-000000000002', true);
 set local role authenticated;
 
 select lives_ok(
@@ -316,8 +319,12 @@ select lives_ok(
       values (0, 'gongang', %L, 'honjeong-end', 'floor_10', '종료 후 새 장기', true, '')$sql$,
     current_setting('test.korea_today')
   ),
-  'an ended recurrence no longer blocks a new owner'
+  'an app administrator can create a recurring reservation where a repeat has ended'
 );
+
+reset role;
+select set_config('request.jwt.claim.sub', '10000000-0000-0000-0000-000000000004', true);
+set local role authenticated;
 
 select lives_ok(
   format(
@@ -448,6 +455,11 @@ select throws_ok(
   'utility reservations are limited to the current Korea week',
   'karaoke rejects next-week prebooking'
 );
+
+select set_config('request.jwt.claim.sub', '10000000-0000-0000-0000-000000000002', true);
+select throws_ok(format('select public.cancel_utility_reservation(%s)',
+  (select id from public.utility_reservations where mode = 'karaoke')),
+  '42501', 'reservation not found', 'gongang management does not allow cancelling another user’s karaoke');
 
 select * from finish();
 rollback;
