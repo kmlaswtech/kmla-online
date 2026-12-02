@@ -45,6 +45,18 @@ export function useStaleChunkRecovery(reload = reloadPage) {
     if (!import.meta.env.PROD) return;
 
     let recovered = false;
+    let leaving = false;
+
+    // 이동을 시작하면 WebKit과 Firefox는 받던 청크를 취소하고 같은 오류를 낸다(#494). 나가기 확인 창이
+    // 얼마나 떠 있을지 알 수 없어 시간으로 판단하지 않는다. `pagehide`는 이 오류보다 늦게 온다.
+    // iOS Safari는 `beforeunload`를 보내지 않을 수 있다.
+    const onBeforeUnload = () => {
+      leaving = true;
+    };
+    // 이동을 취소했거나 다운로드였다면 페이지에 남는다. 확인 창을 누르는 것은 페이지에 전달되지 않는다.
+    const onInteraction = () => {
+      leaving = false;
+    };
 
     const onPreloadError = (event: Event) => {
       if (recovered) return;
@@ -52,6 +64,9 @@ export function useStaleChunkRecovery(reload = reloadPage) {
       // 새 빌드에서도 같은 import가 실패하면 새로고침이 무한히 돈다. 방금 되살렸다면 `ErrorBoundary`에 넘긴다.
       const now = Date.now();
       if (now - readReloadMark() < RELOAD_COOLDOWN_MS) return;
+
+      // 여기서 새로고침하면 사용자가 하려던 이동이 취소된다.
+      if (leaving) return;
 
       // Vite는 이 이벤트가 취소되지 않으면 원래 오류를 다시 던진다. 새로고침으로
       // 처리할 것이므로 오류 화면이 스쳐 지나가지 않게 막는다.
@@ -61,8 +76,15 @@ export function useStaleChunkRecovery(reload = reloadPage) {
       reload();
     };
 
+    window.addEventListener("beforeunload", onBeforeUnload);
+    window.addEventListener("pointerdown", onInteraction, true);
+    window.addEventListener("keydown", onInteraction, true);
     window.addEventListener("vite:preloadError", onPreloadError);
-    return () =>
+    return () => {
+      window.removeEventListener("beforeunload", onBeforeUnload);
+      window.removeEventListener("pointerdown", onInteraction, true);
+      window.removeEventListener("keydown", onInteraction, true);
       window.removeEventListener("vite:preloadError", onPreloadError);
+    };
   }, [reload]);
 }

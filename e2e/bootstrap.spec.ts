@@ -1,4 +1,6 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, mockedApi, test, type Page } from "./fixtures";
+
+test.use(mockedApi);
 
 async function loginAsAcceptedStudent(page: Page) {
   await page.goto("/login");
