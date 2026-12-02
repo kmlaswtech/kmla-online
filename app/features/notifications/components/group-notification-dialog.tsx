@@ -50,39 +50,46 @@ const GROUP_LEVEL_LABEL: Record<GroupNotificationLevel, string> = {
   direct: "직접 관련",
 };
 
+/** 멤버가 고르지 않아 그룹 기본값을 따르는 상태의 선택지 값. 저장할 때는 `null`이다. */
+const DEFAULT_VALUE = "default";
+
 /**
  * 그룹 하나의 알림 수준. 설정 화면 행과 그룹 다이얼로그가 같은 컨트롤을 쓰려고 공유한다. 저장은 부르는 쪽 몫이다.
+ * `level`이 `null`이면 그룹의 알림 기본값을 따르며, 선택지에 지금 기본값을 함께 보여 준다(§7.16).
  */
 export function GroupNotificationFields({
   label,
   groupName,
   level,
+  defaultLevel,
   pending,
   onChange,
 }: {
   /** 왼쪽에 놓을 것. 설정 화면은 그룹 이름을, 다이얼로그는 항목 이름을 넘긴다. */
   label: ReactNode;
   groupName: string;
-  level: GroupNotificationLevel;
+  level: GroupNotificationLevel | null;
+  defaultLevel: GroupNotificationLevel;
   pending: boolean;
-  onChange: (level: GroupNotificationLevel) => void;
+  onChange: (level: GroupNotificationLevel | null) => void;
 }) {
+  const defaultLabel = `기본값(${GROUP_LEVEL_LABEL[defaultLevel]})`;
   return (
     <div className="flex flex-col gap-3">
       <div className="flex items-center justify-between gap-4">
         {label}
         <Select
-          value={level}
-          items={GROUP_LEVEL_LABEL}
+          value={level ?? DEFAULT_VALUE}
+          items={{ [DEFAULT_VALUE]: defaultLabel, ...GROUP_LEVEL_LABEL }}
           disabled={pending}
           onValueChange={(value) => {
-            if (value !== "direct" && value !== "all") return;
-            onChange(value);
+            if (value === DEFAULT_VALUE) onChange(null);
+            else if (value === "direct" || value === "all") onChange(value);
           }}
         >
           <SelectTrigger
             size="sm"
-            className="w-28"
+            className="w-32"
             aria-label={`${groupName} 알림 수준`}
           >
             <SelectValue />
@@ -93,6 +100,15 @@ export function GroupNotificationFields({
             className="w-auto min-w-72"
           >
             <SelectGroup>
+              <SelectItem value={DEFAULT_VALUE}>
+                <span className="flex flex-col gap-0.5 py-0.5">
+                  <span className="text-sm font-medium">{defaultLabel}</span>
+                  <span className="text-xs text-muted-foreground">
+                    그룹 운영진이 정한 기본값을 따릅니다. 기본값이 바뀌면 함께
+                    바뀝니다.
+                  </span>
+                </span>
+              </SelectItem>
               {GROUP_LEVELS.map(([value, optionLabel, description]) => (
                 <SelectItem key={value} value={value}>
                   <span className="flex flex-col gap-0.5 py-0.5">
@@ -165,7 +181,7 @@ export function GroupNotificationDialog({
   const loading = current === null;
   const preference = current?.preference ?? null;
 
-  const save = (level: GroupNotificationLevel) => {
+  const save = (level: GroupNotificationLevel | null) => {
     if (!preference) return;
     const previous = preference;
 
@@ -204,6 +220,7 @@ export function GroupNotificationDialog({
               label={<p className="text-sm font-medium">알림 수준</p>}
               groupName={groupName}
               level={preference.level}
+              defaultLevel={preference.defaultLevel}
               pending={pending}
               onChange={save}
             />

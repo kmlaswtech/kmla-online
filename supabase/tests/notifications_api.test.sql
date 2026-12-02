@@ -174,12 +174,11 @@ select is(
 );
 
 reset role;
-select throws_ok(
+select lives_ok(
   $$select public.set_my_group_notification_level(
       '20000000-0000-0000-0000-000000000003', null
     )$$,
-  '22023', null,
-  'the level must not be null'
+  'a null level returns the member to the group default'
 );
 select is(
   (

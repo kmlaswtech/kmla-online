@@ -241,16 +241,18 @@ function GroupPreferenceRow({
   const fetcher = useFetcher<SettingsActionResult>();
   const submittedLevel = fetcher.formData?.get("level");
   const level =
-    submittedLevel === "direct" || submittedLevel === "all"
-      ? submittedLevel
-      : preference.level;
+    submittedLevel === "default"
+      ? null
+      : submittedLevel === "direct" || submittedLevel === "all"
+        ? submittedLevel
+        : preference.level;
 
-  const save = (nextLevel: GroupNotificationLevel) => {
+  const save = (nextLevel: GroupNotificationLevel | null) => {
     void fetcher.submit(
       {
         intent: "group-preferences",
         groupId: preference.groupId,
-        level: nextLevel,
+        level: nextLevel ?? "default",
       },
       { method: "post" },
     );
@@ -266,6 +268,7 @@ function GroupPreferenceRow({
         }
         groupName={preference.groupName}
         level={level}
+        defaultLevel={preference.defaultLevel}
         pending={disabled || fetcher.state !== "idle"}
         onChange={save}
       />

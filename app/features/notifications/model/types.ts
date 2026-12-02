@@ -32,14 +32,14 @@ export type GroupNotificationLevel =
   Database["public"]["Enums"]["group_notification_level"];
 
 /**
- * 그룹 하나의 알림 수준(§7.16). 한 수준이 인앱과 Push를 함께 정한다. 기본값은 그룹마다 정하므로
- * 설정 화면이 "기본값과 다른 그룹"을 가려내려면 그 그룹의 알림 기본값을 함께 알아야 한다.
+ * 그룹 하나의 알림 수준(§7.16). 한 수준이 인앱과 Push를 함께 정한다. `level`이 `null`이면 멤버가
+ * 고르지 않아 그룹의 알림 기본값(`defaultLevel`)을 따른다. 기본값이 바뀌면 함께 바뀐다(§7.14).
  */
 export interface GroupNotificationPreference {
   groupId: string;
   groupName: string;
   defaultLevel: GroupNotificationLevel;
-  level: GroupNotificationLevel;
+  level: GroupNotificationLevel | null;
 }
 
 /** 차단한 알림 권한을 되돌리는 설정이 있는 곳. 기기와 설치 여부마다 다르다. */

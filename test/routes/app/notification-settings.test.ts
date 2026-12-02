@@ -99,6 +99,24 @@ describe("notification settings route", () => {
     );
   });
 
+  it("clears the member level to follow the group default", async () => {
+    await clientAction({
+      request: new Request("https://example.com/settings/noti", {
+        method: "POST",
+        body: new URLSearchParams({
+          intent: "group-preferences",
+          groupId: "11111111-1111-4111-8111-111111111111",
+          level: "default",
+        }),
+      }),
+    } as never);
+
+    expect(mocks.updateGroupNotificationLevel).toHaveBeenCalledWith(
+      "11111111-1111-4111-8111-111111111111",
+      null,
+    );
+  });
+
   it("rejects the retired none level", async () => {
     const result = await clientAction({
       request: new Request("https://example.com/settings/noti", {

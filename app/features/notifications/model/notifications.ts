@@ -42,7 +42,7 @@ export function groupNotifications(
 export function isDefaultGroupNotificationPreference(
   preference: GroupNotificationPreference,
 ): boolean {
-  return preference.level === preference.defaultLevel;
+  return preference.level === null;
 }
 
 /**

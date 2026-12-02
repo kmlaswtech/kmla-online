@@ -91,7 +91,7 @@ const SELECT_POLICY = {
   },
   notification: {
     title: "알림 기본값",
-    description: "새로 가입한 멤버의 그룹 알림 수준",
+    description: "알림 수준을 직접 고르지 않은 멤버의 그룹 알림 수준",
     icon: BellIcon,
     name: "defaultNotificationLevel",
     options: [
@@ -130,7 +130,7 @@ const ROW_NOTES: Partial<Record<PolicyKind, string>> = {
   staffRoles:
     "멤버 목록에서 운영진의 역할을 숨깁니다. 소유자와 관리자는 모든 역할을 볼 수 있습니다. 게시물의 운영진 표시는 유지됩니다.",
   notification:
-    "앞으로 가입하는 멤버부터 적용됩니다. 이미 가입한 멤버의 알림 설정은 바뀌지 않습니다.",
+    "알림 수준을 직접 고르지 않은 멤버에게 바로 적용됩니다. 직접 고른 멤버는 바뀌지 않습니다.",
 };
 
 const JOIN_METHOD_DESCRIPTIONS: Record<GroupJoinMethod, string> = {

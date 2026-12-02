@@ -616,7 +616,8 @@ export type Database = {
           group_id: string
           id: string
           joined_at: string
-          notification_level: Database["public"]["Enums"]["group_notification_level"]
+          notification_level:
+            Database["public"]["Enums"]["group_notification_level"] | null
           pinned_at: string | null
           posts_visited_at: string
           profile_id: number
@@ -627,7 +628,8 @@ export type Database = {
           group_id: string
           id?: string
           joined_at?: string
-          notification_level?: Database["public"]["Enums"]["group_notification_level"]
+          notification_level?:
+            Database["public"]["Enums"]["group_notification_level"] | null
           pinned_at?: string | null
           posts_visited_at?: string
           profile_id: number
@@ -637,7 +639,8 @@ export type Database = {
           group_id?: string
           id?: string
           joined_at?: string
-          notification_level?: Database["public"]["Enums"]["group_notification_level"]
+          notification_level?:
+            Database["public"]["Enums"]["group_notification_level"] | null
           pinned_at?: string | null
           posts_visited_at?: string
           profile_id?: number

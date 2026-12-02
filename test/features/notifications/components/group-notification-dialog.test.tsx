@@ -22,7 +22,7 @@ const preference: GroupNotificationPreference = {
   groupId: "11111111-1111-4111-8111-111111111111",
   groupName: "테스트 그룹",
   defaultLevel: "all",
-  level: "all",
+  level: null,
 };
 
 function Harness() {
@@ -96,5 +96,29 @@ describe("GroupNotificationDialog", () => {
     expect(
       await screen.findByRole("combobox", { name: "테스트 그룹 알림 수준" }),
     ).toHaveTextContent("직접 관련");
+  });
+
+  it("shows the group default and lets a member go back to it", async () => {
+    mocks.getMyGroupNotificationPreference.mockResolvedValueOnce({
+      ...preference,
+      level: "direct",
+    });
+    mocks.updateGroupNotificationLevel.mockResolvedValueOnce(undefined);
+
+    const { user } = renderRoute(Harness);
+    await user.click(
+      await screen.findByRole("combobox", { name: "테스트 그룹 알림 수준" }),
+    );
+    await user.click(
+      await screen.findByRole("option", { name: /^기본값\(전체\)/ }),
+    );
+
+    expect(mocks.updateGroupNotificationLevel).toHaveBeenCalledWith(
+      preference.groupId,
+      null,
+    );
+    expect(
+      screen.getByRole("combobox", { name: "테스트 그룹 알림 수준" }),
+    ).toHaveTextContent("기본값(전체)");
   });
 });

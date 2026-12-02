@@ -93,30 +93,22 @@ describe("notification destination safety", () => {
 });
 
 describe("group notification defaults", () => {
-  it("treats a group as default when its level matches the group's own default", () => {
-    const base = { groupId: "g", groupName: "그룹" } as const;
+  it("treats a group as default only while the member has not chosen a level", () => {
+    const base = {
+      groupId: "g",
+      groupName: "그룹",
+      defaultLevel: "all",
+    } as const;
 
+    expect(isDefaultGroupNotificationPreference({ ...base, level: null })).toBe(
+      true,
+    );
+    // 기본값과 같은 값이라도 직접 고르면 기본값을 바꿔도 따라가지 않는다.
     expect(
-      isDefaultGroupNotificationPreference({
-        ...base,
-        defaultLevel: "all",
-        level: "all",
-      }),
-    ).toBe(true);
+      isDefaultGroupNotificationPreference({ ...base, level: "all" }),
+    ).toBe(false);
     expect(
-      isDefaultGroupNotificationPreference({
-        ...base,
-        defaultLevel: "direct",
-        level: "direct",
-      }),
-    ).toBe(true);
-    // 그룹마다 기본값이 다르다. 같은 `direct`도 기본값이 `all`인 그룹에서는 손댄 것이다.
-    expect(
-      isDefaultGroupNotificationPreference({
-        ...base,
-        defaultLevel: "all",
-        level: "direct",
-      }),
+      isDefaultGroupNotificationPreference({ ...base, level: "direct" }),
     ).toBe(false);
   });
 });

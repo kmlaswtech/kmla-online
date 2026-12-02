@@ -255,7 +255,7 @@ describe("GroupSettings", () => {
     ).not.toBeInTheDocument();
   });
 
-  it("sets the notification default for new members only", async () => {
+  it("applies the notification default to members who follow it", async () => {
     const { user } = renderSettings();
 
     await user.click(screen.getByRole("button", { name: "알림 기본값 변경" }));
@@ -266,7 +266,9 @@ describe("GroupSettings", () => {
       within(select).getByRole("option", { name: "직접 관련" }),
     ).toBeInTheDocument();
     expect(
-      screen.getByText(/이미 가입한 멤버의 알림 설정은 바뀌지 않습니다/),
+      screen.getByText(
+        "알림 수준을 직접 고르지 않은 멤버에게 바로 적용됩니다. 직접 고른 멤버는 바뀌지 않습니다.",
+      ),
     ).toBeVisible();
   });
 

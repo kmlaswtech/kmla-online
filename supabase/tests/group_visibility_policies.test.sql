@@ -146,8 +146,8 @@ select is(
   (select notification_level from public.group_memberships
    where group_id = (select group_id from visibility_groups where label = 'with-teachers')
      and profile_id = private.current_profile_id()),
-  'all'::public.group_notification_level,
-  'a new member starts at the group notification default'
+  null::public.group_notification_level,
+  'a new member follows the group notification default'
 );
 
 select throws_ok(
@@ -311,9 +311,9 @@ select is(
    join public.profiles as profile on profile.id = membership.profile_id
    where membership.group_id = (select group_id from visibility_groups where label = 'with-teachers')
      and profile.pub_id = 'jung-teacher'
-     and membership.notification_level = 'all'),
+     and membership.notification_level is null),
   1::bigint,
-  'narrowing the audience and the default keeps existing members and their level'
+  'narrowing the audience keeps existing members, who keep following the default'
 );
 
 select set_config('request.jwt.claim.sub', '10000000-0000-0000-0000-000000000001', true);
@@ -395,8 +395,8 @@ select is(
   (select notification_level from public.group_memberships
    where group_id = (select group_id from visibility_groups where label = 'students-open')
      and profile_id = private.current_profile_id()),
-  'direct'::public.group_notification_level,
-  'an invited member also starts at the group notification default'
+  null::public.group_notification_level,
+  'an invited member also follows the group notification default'
 );
 
 select is(
