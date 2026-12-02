@@ -3,6 +3,7 @@ import type {
   NotificationPreferences,
 } from "~/features/notifications/model/types";
 import { getSupabase } from "~/shared/supabase/client";
+import { sqlNull } from "~/shared/supabase/rpc";
 
 export async function markAllNotificationsRead(): Promise<number> {
   const { data, error } = await getSupabase().rpc(
@@ -56,11 +57,6 @@ export async function setMessagePreviewHidden(hidden: boolean): Promise<void> {
     p_hidden: hidden,
   });
   if (error) throw error;
-}
-
-/** 생성된 RPC 인자 타입은 SQL `null`을 표현하지 못한다. `null`을 그대로 넘길 인자에만 쓴다. */
-function sqlNull<T>(value: T | null): T {
-  return value as T;
 }
 
 /**

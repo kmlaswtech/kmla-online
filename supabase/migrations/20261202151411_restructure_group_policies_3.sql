@@ -1754,3 +1754,272 @@ begin
   end if;
 end;
 $function$;
+
+CREATE OR REPLACE FUNCTION private.notify_official_group_joined()
+  RETURNS TRIGGER
+  LANGUAGE plpgsql
+  SECURITY DEFINER
+  SET search_path TO ''
+  AS $function$
+declare
+  group_record public.groups;
+begin
+  select group_data.* into group_record
+  from public.groups as group_data where group_data.id = new.group_id;
+  if group_record.kind = 'official'
+    and private.current_profile_id() is not null
+    and private.current_profile_id() is distinct from new.profile_id then
+    perform private.emit_notification(
+      -- 가입 대상에서 빠졌다 다시 들어오면 새 알림이다. 멤버십마다 새로 생기는 ID로 구분한다.
+      'official-group-joined:' || new.id::text,
+      new.profile_id, 'official_group_joined', 'normal', 'group', 'system', null,
+      group_record.name, null, '공식 그룹에 자동 가입되었습니다.', new.group_id
+    );
+  end if;
+  return new;
+end;
+$function$;
+
+CREATE OR REPLACE FUNCTION public.create_group (
+  p_kind                       public.group_kind,
+  p_name                       text,
+  p_description                text                            DEFAULT ''::text,
+  p_slug                       text                            DEFAULT NULL::text,
+  p_visibility                 public.group_visibility         DEFAULT NULL::public.group_visibility,
+  p_join_method                public.group_join_method        DEFAULT NULL::public.group_join_method,
+  p_audience_profile_types     public.profile_type[]           DEFAULT NULL::public.profile_type[],
+  p_eligibility                public.group_eligibility        DEFAULT NULL::public.group_eligibility,
+  p_eligible_profile_types     public.profile_type[]           DEFAULT NULL::public.profile_type[],
+  p_eligible_cohorts           smallint[]                      DEFAULT NULL::smallint[],
+  p_default_notification_level public.group_notification_level DEFAULT 'all'::public.group_notification_level,
+  p_identity_policy            public.group_identity_policy    DEFAULT 'optional_anonymous'::public.group_identity_policy,
+  p_posting_policy             public.group_posting_policy     DEFAULT 'members'::public.group_posting_policy,
+  p_hide_staff_roles           boolean                         DEFAULT false
+)
+  RETURNS TABLE (
+    group_id uuid,
+    slug     text
+  )
+  LANGUAGE plpgsql
+  SECURITY DEFINER
+  SET search_path TO ''
+  AS $function$
+declare
+  caller_profile public.profiles;
+  chosen_visibility public.group_visibility;
+  chosen_join_method public.group_join_method;
+  chosen_audience public.profile_type[];
+  chosen_eligibility public.group_eligibility;
+  chosen_eligible_types public.profile_type[];
+  chosen_eligible_cohorts smallint[];
+  custom_slug text := nullif(lower(btrim(p_slug)), '');
+  chosen_slug text;
+  created_group_id uuid := gen_random_uuid();
+begin
+  if auth.uid() is null then
+    raise exception 'accepted profile required' using errcode = '42501';
+  end if;
+
+  select profile.*
+  into caller_profile
+  from public.profiles as profile
+  where profile.auth_user_id = auth.uid()
+    and profile.status = 'accepted'
+    and profile.deleted_at is null
+    and not private.profile_suspended(profile.id);
+
+  if caller_profile.id is null then
+    raise exception 'accepted profile required' using errcode = '42501';
+  end if;
+  if p_kind = 'official'
+    and (caller_profile.role <> 'admin' or caller_profile.type = 'teacher') then
+    raise exception 'official group creation is not allowed' using errcode = '42501';
+  end if;
+
+  if p_kind = 'official' then
+    -- 공식 그룹은 자동 가입만 있어 공개 여부와 가입 방식을 받지 않는다(§7.1).
+    if p_visibility is not null or p_join_method is not null or p_audience_profile_types is not null then
+      raise exception 'official groups have no visibility or joining method' using errcode = '22023';
+    end if;
+    select target.eligibility, target.profile_types, target.cohorts
+    into chosen_eligibility, chosen_eligible_types, chosen_eligible_cohorts
+    -- 대상을 아무것도 넘기지 않았을 때만 재학생을 기본으로 쓴다. 유형이나 기수만 넘기면 종류가 없어
+    -- 거절한다. 조용히 재학생으로 바꾸면 의도와 다른 사람들이 자동 가입된다.
+    from private.normalize_group_eligibility(
+      case
+        when p_eligibility is null and p_eligible_profile_types is null and p_eligible_cohorts is null
+          then 'profile_types'::public.group_eligibility
+        else p_eligibility
+      end,
+      case
+        when p_eligibility is null and p_eligible_profile_types is null and p_eligible_cohorts is null
+          then array['student']::public.profile_type[]
+        else p_eligible_profile_types
+      end,
+      p_eligible_cohorts
+    ) as target;
+  else
+    if p_eligibility is not null or p_eligible_profile_types is not null or p_eligible_cohorts is not null then
+      raise exception 'unofficial groups have no eligibility target' using errcode = '22023';
+    end if;
+    chosen_visibility := coalesce(p_visibility, 'private');
+    chosen_join_method := coalesce(p_join_method, 'approval');
+    chosen_audience := private.normalize_group_audience(chosen_visibility, chosen_join_method, p_audience_profile_types);
+  end if;
+
+  -- 비공개 그룹의 임의 주소는 그룹 링크를 아는 사람만 그룹을 찾게 하는 역할도 한다(§7.7).
+  if chosen_visibility = 'private' and custom_slug is not null then
+    raise exception 'private groups cannot use a custom slug' using errcode = '22023';
+  end if;
+
+  chosen_slug := coalesce(custom_slug, encode(extensions.gen_random_bytes(7), 'hex'));
+
+  insert into public.groups (
+    id, slug, slug_is_custom, kind, name, description, visibility, join_method,
+    audience_profile_types, eligibility, eligible_profile_types, eligible_cohorts,
+    default_notification_level, identity_policy, posting_policy, hide_staff_roles, created_by
+  ) values (
+    created_group_id,
+    chosen_slug,
+    custom_slug is not null,
+    p_kind,
+    btrim(p_name),
+    btrim(coalesce(p_description, '')),
+    chosen_visibility,
+    chosen_join_method,
+    chosen_audience,
+    chosen_eligibility,
+    chosen_eligible_types,
+    chosen_eligible_cohorts,
+    coalesce(p_default_notification_level, 'all'),
+    p_identity_policy,
+    p_posting_policy,
+    p_hide_staff_roles,
+    caller_profile.id
+  );
+
+  return query select created_group_id, chosen_slug;
+end;
+$function$;
+
+CREATE OR REPLACE FUNCTION public.transfer_group_ownership (
+  p_group_id             uuid,
+  p_target_membership_id uuid
+)
+  RETURNS void
+  LANGUAGE plpgsql
+  SECURITY DEFINER
+  SET search_path TO ''
+  AS $function$
+declare
+  caller_profile_id bigint := private.current_profile_id();
+  owner_membership_id uuid;
+  target_role public.group_member_role;
+  target_profile_id bigint;
+begin
+  if auth.uid() is null or caller_profile_id is null then
+    raise exception 'group owner required' using errcode = '42501';
+  end if;
+
+  -- 공식 그룹은 이전 뒤 멤버십을 동기화한다. 동기화 잠금을 그룹 행보다 먼저 잡아 프로필 동기화와
+  -- 잠금 순서를 맞춘다.
+  if exists (select 1 from public.groups where id = p_group_id and kind = 'official') then
+    perform pg_catalog.pg_advisory_xact_lock(4815162342);
+  end if;
+
+  perform 1 from public.groups where id = p_group_id for update;
+
+  select membership.id
+  into owner_membership_id
+  from public.group_memberships as membership
+  where membership.group_id = p_group_id
+    and membership.profile_id = caller_profile_id
+    and membership.role = 'owner'
+  for update;
+
+  select membership.role, membership.profile_id
+  into target_role, target_profile_id
+  from public.group_memberships as membership
+  where membership.group_id = p_group_id
+    and membership.id = p_target_membership_id
+  for update;
+
+  if owner_membership_id is null or target_role is distinct from 'admin' then
+    raise exception 'ownership can only be transferred to an administrator'
+      using errcode = '42501';
+  end if;
+
+  update public.group_memberships
+  set role = 'admin'
+  where id = owner_membership_id;
+
+  update public.group_memberships
+  set role = 'owner'
+  where id = p_target_membership_id;
+
+  perform private.emit_notification(
+    'group-ownership:' || p_group_id::text || ':' || txid_current()::text || ':new',
+    target_profile_id, 'group_ownership_transferred', 'high', 'group', 'staff',
+    caller_profile_id, '운영진', null, '그룹 소유권을 이전받았습니다.', p_group_id
+  );
+  perform private.emit_notification(
+    'group-ownership:' || p_group_id::text || ':' || txid_current()::text || ':old',
+    caller_profile_id, 'group_ownership_transferred', 'high', 'group', 'staff',
+    target_profile_id, '운영진', null, '그룹 소유권이 이전되었습니다.', p_group_id
+  );
+
+  -- 공식 그룹에서 대상 밖에 남을 수 있는 사람은 소유자뿐이다. 소유권을 넘긴 사람이 대상 밖이면
+  -- 여기서 빠진다(§7.1).
+  if exists (select 1 from public.groups where id = p_group_id and kind = 'official') then
+    perform private.sync_official_group_members(p_group_id);
+  end if;
+end;
+$function$;
+
+CREATE OR REPLACE FUNCTION public.update_official_group_eligibility (
+  p_group_id               uuid,
+  p_eligibility            public.group_eligibility,
+  p_eligible_profile_types public.profile_type[],
+  p_eligible_cohorts       smallint[]
+)
+  RETURNS TABLE (
+    added_count   bigint,
+    removed_count bigint
+  )
+  LANGUAGE plpgsql
+  SECURITY DEFINER
+  SET search_path TO ''
+  AS $function$
+declare
+  target_group public.groups;
+begin
+  -- 가입 대상은 대량 가입·제거를 일으키므로 그룹 역할이 아니라 앱 관리자 권한으로 바꾼다(§7.14).
+  perform private.require_app_admin();
+
+  -- 프로필 동기화는 이 잠금을 먼저 잡고 멤버 수 갱신으로 그룹 행을 나중에 잠근다. 같은 순서로 잡아야
+  -- 동시에 돌 때 교착에 빠지지 않는다.
+  perform pg_catalog.pg_advisory_xact_lock(4815162342);
+
+  select group_record.* into target_group
+  from public.groups as group_record
+  where group_record.id = p_group_id
+  for update;
+  if target_group.id is null then
+    raise exception 'group not found' using errcode = 'P0002';
+  end if;
+  if target_group.kind <> 'official' then
+    raise exception 'only official groups have an eligibility target' using errcode = '55000';
+  end if;
+
+  update public.groups as group_record
+  set eligibility = target.eligibility,
+    eligible_profile_types = target.profile_types,
+    eligible_cohorts = target.cohorts
+  from private.normalize_group_eligibility(p_eligibility, p_eligible_profile_types, p_eligible_cohorts) as target
+  where group_record.id = p_group_id;
+
+  return query
+  select synced.added_count, synced.removed_count
+  from private.sync_official_group_members(p_group_id) as synced;
+end;
+$function$;

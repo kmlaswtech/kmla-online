@@ -53,6 +53,7 @@ export {
   parseCohortList,
   readCreateGroupForm,
   readGroupSettingsForm,
+  readOfficialEligibilityForm,
   readProfileTypes,
   validateCreateGroup,
 } from "~/features/groups/model/validation";

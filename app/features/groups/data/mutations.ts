@@ -11,14 +11,8 @@ import type {
 } from "~/features/groups/model/types";
 import { parseCohortList } from "~/features/groups/model/validation";
 import { uploadGroupMedia } from "~/features/groups/data/files";
-
-/**
- * 생성된 RPC 인자 타입은 SQL `null`을 표현하지 못한다. 공식 그룹의 공개 여부처럼 RPC가 `null`로
- * 받아야 하는 인자에만 쓴다.
- */
-export function sqlNull<T>(value: T | null): T {
-  return value as T;
-}
+import { eligibilityArgs } from "~/features/groups/data/rpc-args";
+import { sqlNull } from "~/shared/supabase/rpc";
 
 export async function createGroup(
   values: CreateGroupValues,
@@ -204,18 +198,6 @@ export async function updateGroupSettings(
     p_hide_staff_roles: values.hideStaffRoles,
   });
   if (error) throw error;
-}
-
-export function eligibilityArgs(values: OfficialGroupEligibilityValues) {
-  return {
-    p_eligibility: values.eligibility,
-    p_eligible_profile_types: sqlNull(
-      values.eligibility === "profile_types" ? values.profileTypes : null,
-    ),
-    p_eligible_cohorts: sqlNull(
-      values.eligibility === "cohorts" ? values.cohorts : null,
-    ),
-  };
 }
 
 /** 가입 대상을 바꾸고 멤버십을 바로 맞춘다(§7.1). 앱 관리자만 부를 수 있다. */

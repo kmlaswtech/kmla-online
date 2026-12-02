@@ -6,7 +6,7 @@ create extension if not exists pgtap with schema extensions;
 -- seed 학생의 공개 ID는 reset마다 바뀐다. 이 테스트 안에서만 읽기 쉬운 ID를 붙인다.
 update public.profiles set pub_id = 'seed-student-a' where auth_user_id = '10000000-0000-0000-0000-000000000001';
 update public.profiles set pub_id = 'seed-student-b' where auth_user_id = '10000000-0000-0000-0000-000000000100';
-select plan(26);
+select plan(29);
 
 create temporary table official_targets (
   label text primary key,
@@ -292,7 +292,37 @@ select throws_ok(
   'an unofficial group has no target'
 );
 
+select throws_ok(
+  $$select * from public.create_group(
+    p_kind => 'official', p_name => '대상 종류 없음',
+    p_eligible_profile_types => array['teacher']::public.profile_type[]
+  )$$,
+  '22023',
+  null,
+  'profile types without a target kind are rejected instead of defaulting to students'
+);
+
+-- 대상에서 빠졌다 다시 들어오면 자동 가입 알림을 다시 보낸다. seed-student-a(29기 졸업생)는 만들 때
+-- 한 번 가입하고, 30기 대상 변경으로 빠졌다가 지금 29기 대상으로 다시 들어온다.
+select lives_ok(
+  $$select * from public.update_official_group_eligibility(
+    (select group_id from official_targets where label = 'cohort-29'),
+    'cohorts', null, array[29]::smallint[]
+  )$$,
+  'the target widens back to cohort 29'
+);
+
 reset role;
+
+select is(
+  (select count(*) from public.notifications as notification
+   join public.profiles as profile on profile.id = notification.recipient_profile_id
+   where profile.pub_id = 'seed-student-a'
+     and notification.kind = 'official_group_joined'
+     and notification.group_id = (select group_id from official_targets where label = 'cohort-29')),
+  2::bigint,
+  'rejoining a group sends a new join notification'
+);
 
 select set_config('request.jwt.claim.sub', '10000000-0000-0000-0000-000000000099', true);
 set local role authenticated;

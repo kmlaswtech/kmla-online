@@ -627,9 +627,19 @@ begin
     end if;
     select target.eligibility, target.profile_types, target.cohorts
     into chosen_eligibility, chosen_eligible_types, chosen_eligible_cohorts
+    -- 대상을 아무것도 넘기지 않았을 때만 재학생을 기본으로 쓴다. 유형이나 기수만 넘기면 종류가 없어
+    -- 거절한다. 조용히 재학생으로 바꾸면 의도와 다른 사람들이 자동 가입된다.
     from private.normalize_group_eligibility(
-      coalesce(p_eligibility, 'profile_types'),
-      case when p_eligibility is null then array['student']::public.profile_type[] else p_eligible_profile_types end,
+      case
+        when p_eligibility is null and p_eligible_profile_types is null and p_eligible_cohorts is null
+          then 'profile_types'::public.group_eligibility
+        else p_eligibility
+      end,
+      case
+        when p_eligibility is null and p_eligible_profile_types is null and p_eligible_cohorts is null
+          then array['student']::public.profile_type[]
+        else p_eligible_profile_types
+      end,
       p_eligible_cohorts
     ) as target;
   else
@@ -1374,6 +1384,12 @@ begin
     raise exception 'group owner required' using errcode = '42501';
   end if;
 
+  -- 공식 그룹은 이전 뒤 멤버십을 동기화한다. 동기화 잠금을 그룹 행보다 먼저 잡아 프로필 동기화와
+  -- 잠금 순서를 맞춘다.
+  if exists (select 1 from public.groups where id = p_group_id and kind = 'official') then
+    perform pg_catalog.pg_advisory_xact_lock(4815162342);
+  end if;
+
   perform 1 from public.groups where id = p_group_id for update;
 
   select membership.id
@@ -1605,6 +1621,10 @@ declare
 begin
   -- 가입 대상은 대량 가입·제거를 일으키므로 그룹 역할이 아니라 앱 관리자 권한으로 바꾼다(§7.14).
   perform private.require_app_admin();
+
+  -- 프로필 동기화는 이 잠금을 먼저 잡고 멤버 수 갱신으로 그룹 행을 나중에 잠근다. 같은 순서로 잡아야
+  -- 동시에 돌 때 교착에 빠지지 않는다.
+  perform pg_catalog.pg_advisory_xact_lock(4815162342);
 
   select group_record.* into target_group
   from public.groups as group_record
