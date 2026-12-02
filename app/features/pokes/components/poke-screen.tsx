@@ -65,7 +65,7 @@ function useKeptList<Item extends PokePerson>(
 
 /**
  * 콕 찌르기 화면(기능 명세 §12.5). 받은 콕 찌르기와 추천을 차례로 둔다. 추천은 무한 스크롤이다.
- * 찌르기는 1초 동안 `되돌리기`로 기다렸다가 라우트 `clientAction`으로 보내고 loader 재검증으로 받은 목록을
+ * 찌르기는 0.7초 동안 `되돌리기`로 기다렸다가 라우트 `clientAction`으로 보내고 loader 재검증으로 받은 목록을
  * 고친다. 성공은 손 모션으로만 알리고 토스트는 실패에만 띄운다.
  */
 export function PokeScreen({ received }: { received: ReceivedPoke[] }) {

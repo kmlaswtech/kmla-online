@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 
 /** 누른 뒤 실제로 찌르기 전에 되돌릴 수 있는 시간. */
-export const POKE_UNDO_MS = 1000;
+export const POKE_UNDO_MS = 700;
 
 /**
  * 찌르기를 잠깐 미뤄 되돌릴 틈을 준다. 찌르면 상대에게 알림과 Push가 바로 가서 거둘 수 없으므로, 서버에서
@@ -22,8 +22,9 @@ export function usePokeUndo(send: () => void) {
     setPending(true);
     timer.current = setTimeout(() => {
       timer.current = null;
-      setPending(false);
+      // 보내기를 먼저 시작해 버튼이 `보내는 중`이 된 뒤에 기다림을 끝낸다. 순서가 바뀌면 `콕 찌르기`가 비친다.
       latest.current();
+      setPending(false);
     }, POKE_UNDO_MS);
   }, []);
 
