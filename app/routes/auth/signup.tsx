@@ -502,15 +502,7 @@ export default function SignupPage({
       footer={
         step === "credentials" ? (
           <div className="flex flex-col gap-3">
-            <p>
-              이미 계정이 있나요?{" "}
-              <Link
-                to="/login"
-                className="font-medium text-primary hover:underline"
-              >
-                로그인
-              </Link>
-            </p>
+            <LoginPrompt question="이미 계정이 있나요?" />
             <LegalLinks />
           </div>
         ) : step === "terms" || step === "profile" ? (
@@ -519,15 +511,7 @@ export default function SignupPage({
           // 다른 기기에서 가입을 마쳐도 이 탭의 초안은 남아 다시 열면 이 단계로 온다. 로그인으로 나가는
           // 길이 없으면 갇힌다.
           <div className="flex flex-col gap-3">
-            <p>
-              이미 가입을 마쳤나요?{" "}
-              <Link
-                to="/login"
-                className="font-medium text-primary hover:underline"
-              >
-                로그인
-              </Link>
-            </p>
+            <LoginPrompt question="이미 가입을 마쳤나요?" />
             <DeferredAdminContactList
               contacts={loaderData.contacts}
               prompt="인증 메일이 오지 않나요?"
@@ -771,5 +755,16 @@ export default function SignupPage({
         ) : null}
       </Form>
     </AuthCard>
+  );
+}
+
+function LoginPrompt({ question }: { question: string }) {
+  return (
+    <p>
+      {question}{" "}
+      <Link to="/login" className="font-medium text-primary hover:underline">
+        로그인
+      </Link>
+    </p>
   );
 }

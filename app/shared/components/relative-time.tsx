@@ -1,4 +1,4 @@
-import { useRef } from "react";
+import { useEffect, useRef, useState, type PointerEvent } from "react";
 
 import { useClientNow } from "~/shared/hooks/use-client-now";
 import { formatAbsoluteTime, formatRelativeTime } from "~/shared/lib/time";
@@ -16,7 +16,9 @@ const TOOLTIP_DELAY = 300;
  *
  * 그 전달을 툴팁이나 `dateTime`에 맡기지 않는다 — `dateTime`은 대부분 아예 낭독되지 않는다. 확실히
  * 동작하는 방법은 보이는 쪽을 `aria-hidden`으로 감추고 읽히는 쪽을 `sr-only`로 따로 두는 것뿐이다.
- * 툴팁은 마우스 용도다. 손가락으로 누를 때는 띄우지 않는다. 시각은 대개 링크 안에 있어 누르면 이동한다.
+ *
+ * 툴팁은 마우스로 머물 때만 붙인다. 피드의 시각마다 툴팁을 달아 두면 행마다 창 이벤트 리스너와 훅이 쌓이고,
+ * 손가락으로 누를 때는 시각이 대개 링크 안에 있어 띄울 이유가 없다.
  *
  * 값이 파싱되지 않으면 아무것도 그리지 않는다. 피드 한 행의 잘못된 타임스탬프가 "NaN일전"으로
  * 보이거나 `Intl`의 `RangeError`로 화면 전체를 죽이는 것보다 낫다.
@@ -29,27 +31,38 @@ export function RelativeTime({
   className?: string;
 }) {
   const now = useClientNow();
-  const pointerType = useRef("");
+  const [open, setOpen] = useState(false);
+  const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
+  useEffect(() => () => clearTimeout(timer.current), []);
 
   const relative = formatRelativeTime(value, now);
   const absolute = formatAbsoluteTime(value);
   if (relative === null || absolute === null) return null;
 
+  const timeProps = {
+    dateTime: value,
+    className,
+    onPointerEnter: (event: PointerEvent) => {
+      if (event.pointerType !== "mouse") return;
+      clearTimeout(timer.current);
+      timer.current = setTimeout(() => setOpen(true), TOOLTIP_DELAY);
+    },
+    onPointerLeave: () => {
+      clearTimeout(timer.current);
+      setOpen(false);
+    },
+  };
+  const label = (
+    <>
+      <span aria-hidden="true">{relative}</span>
+      <span className="sr-only">{absolute}</span>
+    </>
+  );
+  if (!open) return <time {...timeProps}>{label}</time>;
+
   return (
-    <Tooltip
-      onOpenChange={(open, details) => {
-        if (open && pointerType.current === "touch") details.cancel();
-      }}
-    >
-      <TooltipTrigger
-        delay={TOOLTIP_DELAY}
-        render={<time dateTime={value} className={className} />}
-        onPointerEnter={(event) => (pointerType.current = event.pointerType)}
-        onPointerDown={(event) => (pointerType.current = event.pointerType)}
-      >
-        <span aria-hidden="true">{relative}</span>
-        <span className="sr-only">{absolute}</span>
-      </TooltipTrigger>
+    <Tooltip open onOpenChange={(next) => !next && setOpen(false)}>
+      <TooltipTrigger render={<time {...timeProps} />}>{label}</TooltipTrigger>
       <TooltipContent>{absolute}</TooltipContent>
     </Tooltip>
   );

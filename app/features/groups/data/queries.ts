@@ -82,9 +82,21 @@ export async function loadGroupHome(): Promise<GroupHomeItem[]> {
     requestsResult.data.map((request) => request.group_id),
   );
 
-  // 공식 그룹은 `groups`에서 만든 순서로 읽으므로 고정 순서를 여기서 입힌다. 정렬은 안정적이라 고정하지 않은
-  // 그룹은 원래 순서를 지킨다.
-  const official = (officialResult.data as GroupRow[]).map((group) => {
+  // 고정한 공식 그룹은 최근 고정 순서로 정렬된 가입 행에서, 나머지는 `groups`의 만든 순서로 둔다.
+  const pinnedOfficial = memberships
+    .filter((m) => m.groups.kind === "official" && m.pinned_at)
+    .map((m) => m.groups.id);
+  const pinnedIds = new Set(pinnedOfficial);
+  const officialById = new Map(
+    (officialResult.data as GroupRow[]).map((group) => [group.id, group]),
+  );
+  const officialRows = [
+    ...pinnedOfficial.flatMap((id) => officialById.get(id) ?? []),
+    ...(officialResult.data as GroupRow[]).filter(
+      (group) => !pinnedIds.has(group.id),
+    ),
+  ];
+  const official = officialRows.map((group) => {
     const membership = membershipByGroup.get(group.id);
     return asHomeItem(group, {
       section: "official",
@@ -97,10 +109,6 @@ export async function loadGroupHome(): Promise<GroupHomeItem[]> {
       pinnedAt: membership?.pinned_at,
     });
   });
-  // `pinned_at`은 소수 초 자릿수가 들쭉날쭉한 문자열로 오므로 시각으로 비교한다.
-  const pinTime = (item: GroupHomeItem) =>
-    item.pinned_at ? Date.parse(item.pinned_at) : 0;
-  official.sort((a, b) => pinTime(b) - pinTime(a));
 
   const mine = memberships
     .filter((membership) => membership.groups.kind === "unofficial")
