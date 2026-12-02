@@ -27,21 +27,23 @@ export function usePokeUndo(send: () => void) {
     }, POKE_UNDO_MS);
   }, []);
 
-  const undo = useCallback(() => {
-    if (timer.current === null) return;
+  // 기다리던 찌르기를 거두고, 기다리던 것이 있었는지 알린다.
+  const cancel = useCallback(() => {
+    if (timer.current === null) return false;
     clearTimeout(timer.current);
     timer.current = null;
-    setPending(false);
+    return true;
   }, []);
+
+  const undo = useCallback(() => {
+    if (cancel()) setPending(false);
+  }, [cancel]);
 
   useEffect(
     () => () => {
-      if (timer.current === null) return;
-      clearTimeout(timer.current);
-      timer.current = null;
-      latest.current();
+      if (cancel()) latest.current();
     },
-    [],
+    [cancel],
   );
 
   return { pending, start, undo };

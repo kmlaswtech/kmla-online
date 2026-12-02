@@ -2,15 +2,13 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { toast } from "sonner";
 
+import { PokeUndoButton } from "~/features/pokes/components/poke-undo-button";
 import { StrongPokeBurst } from "~/features/pokes/components/strong-poke-burst";
 import { pokeKeys } from "~/features/pokes/data/cache";
 import { pokeProfile } from "~/features/pokes/data/mutations";
 import { getPokeState } from "~/features/pokes/data/queries";
 import { usePokeJab } from "~/features/pokes/hooks/use-poke-jab";
-import { usePokeUndo } from "~/features/pokes/hooks/use-poke-undo";
-import { pokeButtonLabel } from "~/features/pokes/model/label";
 import type { PokeState } from "~/features/pokes/model/types";
-import { Button } from "~/shared/ui/button";
 
 /**
  * 다른 사람 프로필의 `콕 찌르기`(기능 명세 §12.5). 상대가 되찌르기 전에는 `콕 찔렀어요`로 막는다.
@@ -36,8 +34,6 @@ export function PokeButton({
   const [burstKey, setBurstKey] = useState<number | null>(null);
   const [labelRef, jab] = usePokeJab<HTMLSpanElement>();
   const waiting = state?.waiting ?? false;
-  // 버튼이 사라진 뒤에 보내도 캐시는 고쳐지고 실패 토스트도 뜬다.
-  const undoable = usePokeUndo(() => void poke());
 
   async function poke() {
     setPoking(true);
@@ -58,22 +54,15 @@ export function PokeButton({
 
   return (
     <>
-      <Button
-        type="button"
-        variant="secondary"
-        size="sm"
+      {/* 버튼이 사라진 뒤에 보내도 캐시는 고쳐지고 실패 토스트도 뜬다. */}
+      <PokeUndoButton
+        send={() => void poke()}
+        busy={poking}
+        waiting={waiting}
+        strong={strong}
+        labelRef={labelRef}
         className={className}
-        disabled={!undoable.pending && (poking || waiting)}
-        onClick={undoable.pending ? undoable.undo : undoable.start}
-      >
-        <span ref={labelRef} className="inline-block">
-          {pokeButtonLabel({
-            pending: undoable.pending,
-            waiting,
-            strong,
-          })}
-        </span>
-      </Button>
+      />
       <StrongPokeBurst playKey={burstKey} label="푹 찔렀습니다!" />
     </>
   );

@@ -5,19 +5,17 @@ import { toast } from "sonner";
 
 // 배럴은 알림 화면 컴포넌트를 끌고 온다. 뱃지 키만 필요하다.
 import { notificationKeys } from "~/features/notifications/data/cache";
+import { PokeUndoButton } from "~/features/pokes/components/poke-undo-button";
 import { StrongPokeBurst } from "~/features/pokes/components/strong-poke-burst";
 import { pokeKeys, pokeSuggestionsQuery } from "~/features/pokes/data/cache";
 import { markMyPokesSeen } from "~/features/pokes/data/mutations";
 import { closePokeNotifications } from "~/features/pokes/data/push-cards";
 import { usePokeJab } from "~/features/pokes/hooks/use-poke-jab";
-import { usePokeUndo } from "~/features/pokes/hooks/use-poke-undo";
-import { pokeButtonLabel } from "~/features/pokes/model/label";
 import type { PokePerson, ReceivedPoke } from "~/features/pokes/model/types";
 import { RelativeTime } from "~/shared/components/relative-time";
 import { UserAvatar } from "~/shared/components/user-avatar";
 import { Badge } from "~/shared/ui/badge";
 import { useInfiniteScroll } from "~/shared/hooks/use-infinite-scroll";
-import { Button } from "~/shared/ui/button";
 import { Spinner } from "~/shared/ui/spinner";
 
 /** `clientAction`이 돌려주는 모양. 라우트 모듈의 타입을 feature가 가져오지 않도록 여기서 적는다. */
@@ -32,7 +30,7 @@ export type PokeActionData =
 function keepPoked<Item extends PokePerson>(
   previous: Item[],
   next: Item[],
-  poked: ReadonlySet<number>,
+  poked: ReadonlyMap<number, boolean>,
 ): Item[] {
   const nextIds = new Set(next.map((item) => item.profileId));
   const result = [...next];
@@ -54,7 +52,7 @@ function keepPoked<Item extends PokePerson>(
 
 function useKeptList<Item extends PokePerson>(
   items: Item[],
-  poked: ReadonlySet<number>,
+  poked: ReadonlyMap<number, boolean>,
 ): Item[] {
   const [source, setSource] = useState(items);
   const [view, setView] = useState(items);
@@ -72,10 +70,9 @@ function useKeptList<Item extends PokePerson>(
  */
 export function PokeScreen({ received }: { received: ReceivedPoke[] }) {
   const queryClient = useQueryClient();
-  const [poked, setPoked] = useState<ReadonlySet<number>>(() => new Set());
-  // 내가 방금 푹 찌른 사람. 화면에 남은 동안 `푹 찔렀어요`와 `푹` 배지로 보인다.
-  const [strongPoked, setStrongPoked] = useState<ReadonlySet<number>>(
-    () => new Set(),
+  // 방금 찌른 사람과 그 찌르기가 푹이었는지. 푹이면 화면에 남은 동안 `푹 찔렀어요`와 `푹` 배지로 보인다.
+  const [poked, setPoked] = useState<ReadonlyMap<number, boolean>>(
+    () => new Map(),
   );
   const receivedView = useKeptList(received, poked);
   const suggestionPages = useInfiniteQuery(pokeSuggestionsQuery());
@@ -135,10 +132,7 @@ export function PokeScreen({ received }: { received: ReceivedPoke[] }) {
       toast.error(data.error);
       return;
     }
-    setPoked((current) => new Set(current).add(data.profileId));
-    if (data.strong) {
-      setStrongPoked((current) => new Set(current).add(data.profileId));
-    }
+    setPoked((current) => new Map(current).set(data.profileId, data.strong));
     // 프로필 버튼 상태만 다시 읽는다. 추천은 쌓인 페이지를 전부 다시 읽게 되므로 화면이 `콕 찔렀어요`로 남긴다.
     void queryClient.invalidateQueries({ queryKey: pokeKeys.states() });
     if (data.strong) {
@@ -156,7 +150,7 @@ export function PokeScreen({ received }: { received: ReceivedPoke[] }) {
               key={poke.profileId}
               person={poke}
               waiting={poked.has(poke.profileId)}
-              strong={strongPoked.has(poke.profileId)}
+              strong={poked.get(poke.profileId) === true}
               meta={
                 <>
                   <RelativeTime value={poke.pokedAt} />
@@ -184,7 +178,7 @@ export function PokeScreen({ received }: { received: ReceivedPoke[] }) {
               key={person.profileId}
               person={person}
               waiting={poked.has(person.profileId)}
-              strong={strongPoked.has(person.profileId)}
+              strong={poked.get(person.profileId) === true}
               meta={person.cohortLabel}
               onResult={handleResult}
             />
@@ -247,15 +241,6 @@ function PokeRow({
   });
   const [labelRef, jab] = usePokeJab<HTMLSpanElement>();
   const reported = useRef<PokeActionData | undefined>(undefined);
-  const submitting = fetcher.state !== "idle";
-  // 키가 있는 fetcher는 행이 사라져도 남는다. 추천에서 받은 목록으로 옮겨 다시 그려진 행이 같은 결과를 받는다.
-  const undoable = usePokeUndo(
-    () =>
-      void fetcher.submit(
-        { intent: "poke", profileId: String(person.profileId) },
-        { method: "post", action: "/pokes" },
-      ),
-  );
 
   // 결과는 한 번만 알린다. 재검증으로 목록이 바뀌기 전에 `data`가 먼저 들어온다.
   useEffect(() => {
@@ -276,7 +261,7 @@ function PokeRow({
         <span className="flex min-w-0 flex-col">
           <span className="flex min-w-0 items-center gap-1.5">
             <span className="truncate font-medium">{person.name}</span>
-            {waiting && strong ? <StrongBadge /> : badge}
+            {strong ? <StrongBadge /> : badge}
           </span>
           {meta ? (
             <span className="flex min-w-0 items-center gap-1 truncate text-[13px] text-muted-foreground">
@@ -285,17 +270,19 @@ function PokeRow({
           ) : null}
         </span>
       </Link>
-      <Button
-        type="button"
-        variant="secondary"
-        size="sm"
-        disabled={!undoable.pending && (submitting || waiting)}
-        onClick={undoable.pending ? undoable.undo : undoable.start}
-      >
-        <span ref={labelRef} className="inline-block">
-          {pokeButtonLabel({ pending: undoable.pending, waiting, strong })}
-        </span>
-      </Button>
+      {/* 키가 있는 fetcher는 행이 사라져도 남는다. 추천에서 받은 목록으로 옮겨 다시 그려진 행이 같은 결과를 받는다. */}
+      <PokeUndoButton
+        send={() =>
+          void fetcher.submit(
+            { intent: "poke", profileId: String(person.profileId) },
+            { method: "post", action: "/pokes" },
+          )
+        }
+        busy={fetcher.state !== "idle"}
+        waiting={waiting}
+        strong={strong}
+        labelRef={labelRef}
+      />
     </li>
   );
 }
