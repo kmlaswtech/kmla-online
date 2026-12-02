@@ -76,32 +76,41 @@ describe("group roster avatars", () => {
   });
 });
 
-/** 비공개 승인 가입 그룹은 비멤버 RLS에 보이지 않아, 주소로 미리보기 RPC를 다시 묻는다(§7.5). */
+/**
+ * RLS에 가려진 비공식 그룹은 주소로 미리보기 RPC를 다시 묻는다. 비공개 그룹은 초대 미리보기 수준을,
+ * 공개 대상 밖의 공개 그룹은 공개 대상만 받는다(§7.4, §7.5).
+ */
 describe("group detail link preview", () => {
   beforeEach(() => vi.clearAllMocks());
 
-  it("falls back to the link preview when the group row is hidden", async () => {
-    const emptyQuery = {
-      select: () => emptyQuery,
-      eq: () => emptyQuery,
-      maybeSingle: () => Promise.resolve({ data: null, error: null }),
-    };
-    const maybeSingle = vi.fn().mockResolvedValue({
-      data: {
-        group_id: "group-id",
-        slug: "8f2a1c4e6b9d7a",
-        name: "필름 서클",
-        description: "설명",
-        join_policy: "request",
-        identity_policy: "optional_anonymous",
-        posting_policy: "members",
-        member_count: 3,
-        requested_at: "2026-01-02T00:00:00Z",
-      },
-      error: null,
-    });
+  const emptyQuery = {
+    select: () => emptyQuery,
+    eq: () => emptyQuery,
+    maybeSingle: () => Promise.resolve({ data: null, error: null }),
+  };
+
+  function mockPreview(data: Record<string, unknown> | null) {
+    const maybeSingle = vi.fn().mockResolvedValue({ data, error: null });
     const rpc = vi.fn().mockReturnValue({ maybeSingle });
     getSupabase.mockReturnValue({ from: () => emptyQuery, rpc });
+    return rpc;
+  }
+
+  it("falls back to the private group preview when the group row is hidden", async () => {
+    const rpc = mockPreview({
+      group_id: "group-id",
+      slug: "8f2a1c4e6b9d7a",
+      name: "필름 서클",
+      description: "설명",
+      visibility: "private",
+      join_method: "approval",
+      identity_policy: "optional_anonymous",
+      posting_policy: "members",
+      member_count: 3,
+      requested_at: "2026-01-02T00:00:00Z",
+      audience_profile_types: null,
+      audience_allowed: true,
+    });
 
     const group = await loadGroupDetail("8f2a1c4e6b9d7a");
 
@@ -109,8 +118,12 @@ describe("group detail link preview", () => {
       p_slug: "8f2a1c4e6b9d7a",
     });
     expect(group).toMatchObject({
+      access: "preview",
       group_id: "group-id",
+      name: "필름 서클",
       kind: "unofficial",
+      visibility: "private",
+      join_method: "approval",
       icon_path: null,
       cover_path: null,
       membership_state: "requested",
@@ -118,16 +131,35 @@ describe("group detail link preview", () => {
     });
   });
 
-  it("never asks for a preview of a custom address", async () => {
-    const emptyQuery = {
-      select: () => emptyQuery,
-      eq: () => emptyQuery,
-      maybeSingle: () => Promise.resolve({ data: null, error: null }),
-    };
-    const rpc = vi.fn();
-    getSupabase.mockReturnValue({ from: () => emptyQuery, rpc });
+  it("keeps only the audience of a public group outside it", async () => {
+    mockPreview({
+      group_id: "group-id",
+      slug: "makers-lab",
+      name: null,
+      description: null,
+      visibility: "public",
+      join_method: null,
+      identity_policy: null,
+      posting_policy: null,
+      member_count: null,
+      requested_at: null,
+      audience_profile_types: ["student", "alumni"],
+      audience_allowed: false,
+    });
+
+    await expect(loadGroupDetail("makers-lab")).resolves.toMatchObject({
+      access: "audience_only",
+      name: "",
+      audience_profile_types: ["student", "alumni"],
+      member_count: 0,
+      membership_state: "none",
+    });
+  });
+
+  it("asks for a custom address preview only after the row turns out hidden", async () => {
+    const rpc = mockPreview(null);
 
     await expect(loadGroupDetail("film-circle")).resolves.toBeNull();
-    expect(rpc).not.toHaveBeenCalled();
+    expect(rpc).toHaveBeenCalledOnce();
   });
 });

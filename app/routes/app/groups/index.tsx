@@ -1,6 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { PlusIcon } from "lucide-react";
-import { data, Link, type ShouldRevalidateFunctionArgs } from "react-router";
+import { data, Link } from "react-router";
 
 import { defineAppChrome, PageHeader, useAppShell } from "~/features/app-shell";
 import {
@@ -26,22 +26,6 @@ export const handle = defineAppChrome({
   bottomNav: "sticky",
   pullToRefresh: true,
 });
-
-export function shouldRevalidate({
-  currentUrl,
-  nextUrl,
-  formMethod,
-}: ShouldRevalidateFunctionArgs) {
-  if (formMethod && formMethod !== "GET") return true;
-  if (currentUrl.href === nextUrl.href) return true;
-  if (currentUrl.pathname !== nextUrl.pathname) return true;
-
-  const current = new URLSearchParams(currentUrl.searchParams);
-  const next = new URLSearchParams(nextUrl.searchParams);
-  current.delete("tab");
-  next.delete("tab");
-  return current.toString() !== next.toString();
-}
 
 /**
  * 캐시가 있으면 2분이 지났어도 기다리지 않고 그린다. 다시 읽기는 화면의 `useQuery`가 뒤에서 맡는다.

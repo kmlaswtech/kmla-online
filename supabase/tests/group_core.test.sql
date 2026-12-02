@@ -10,7 +10,8 @@ insert into public.groups (
   kind,
   name,
   description,
-  join_policy,
+  visibility,
+  join_method,
   identity_policy,
   posting_policy,
   created_by
@@ -22,7 +23,8 @@ values (
   'unofficial',
   '숨은 초대 그룹',
   '',
-  'invite_only',
+  'private',
+  'approval',
   'optional_anonymous',
   'members',
   (select id from public.profiles where pub_id = 'hanbyeol-25')
@@ -82,7 +84,7 @@ select set_config(
 );
 set local role authenticated;
 
--- 승인 가입 그룹(004, 006)은 비공개라, 멤버가 아니면 테이블로 열거되지 않는다(§7.5).
+-- 비공개 그룹(004, 006)은 멤버가 아니면 테이블로 열거되지 않는다(§7.5).
 select is(
   (select count(*) from public.groups),
   4::bigint,
@@ -90,9 +92,9 @@ select is(
 );
 
 select is(
-  (select count(*) from public.groups where join_policy = 'request'),
-  0::bigint,
-  'non-member cannot enumerate private request groups'
+  (select count(*) from public.groups where visibility = 'private'),
+  1::bigint,
+  'a student enumerates only the private group they belong to'
 );
 
 select is(
@@ -104,13 +106,13 @@ select is(
 select is(
   (select count(*) from public.get_group_link_preview('8f2a1c4e6b9d7a')),
   0::bigint,
-  'the link preview never reveals an invite-only group'
+  'the link preview is empty for a member'
 );
 
 select is(
   (select count(*) from public.get_group_link_preview('makers-lab')),
   0::bigint,
-  'the link preview is only for private request groups'
+  'a public group inside the audience needs no preview'
 );
 
 select is(
@@ -131,7 +133,7 @@ select throws_ok(
       slug_is_custom,
       kind,
       name,
-      join_policy,
+      visibility,
       identity_policy,
       posting_policy,
       created_by
@@ -140,7 +142,7 @@ select throws_ok(
       true,
       'unofficial',
       '직접 생성 우회',
-      'open',
+      'public',
       'identified',
       'members',
       private.current_profile_id()
@@ -220,12 +222,12 @@ select throws_ok(
 select throws_ok(
   $$insert into public.group_join_requests (group_id, profile_id)
     values (
-      '50000000-0000-0000-0000-000000000001',
+      '20000000-0000-0000-0000-000000000001',
       private.current_profile_id()
     )$$,
   '55000',
   'group does not accept join requests',
-  'an invite-only group does not take join requests'
+  'an official group does not take join requests'
 );
 
 select lives_ok(
@@ -319,13 +321,11 @@ select throws_ok(
 
 select throws_ok(
   $$select * from public.create_group(
-    'official',
-    '권한 없는 공식 그룹',
-    '',
-    'unauth-official',
-    'open',
-    'identified',
-    'staff'
+    p_kind => 'official',
+    p_name => '권한 없는 공식 그룹',
+    p_slug => 'unauth-official',
+    p_identity_policy => 'identified',
+    p_posting_policy => 'staff'
   )$$,
   '42501',
   'official group creation is not allowed',
@@ -340,14 +340,12 @@ set local role authenticated;
 
 select lives_ok(
   $$select * from public.create_group(
-    'official',
-    'DB 공식 그룹',
-    '',
-    'db-official',
-    'open',
-    'identified',
-    'staff',
-    true
+    p_kind => 'official',
+    p_name => 'DB 공식 그룹',
+    p_slug => 'db-official',
+    p_identity_policy => 'identified',
+    p_posting_policy => 'staff',
+    p_hide_staff_roles => true
   )$$,
   'student app admin can create an official group'
 );
@@ -360,17 +358,18 @@ select is(
 
 select throws_ok(
   $$select * from public.create_group(
-    'official', 'DB 승인 공식 그룹', '', null, 'request', 'identified', 'staff'
+    p_kind => 'official', p_name => 'DB 승인 공식 그룹', p_visibility => 'private',
+    p_join_method => 'approval', p_identity_policy => 'identified', p_posting_policy => 'staff'
   )$$,
   '22023',
-  'official groups must be open',
-  'an official group cannot use a private policy'
+  'official groups have no visibility or joining method',
+  'an official group cannot take a visibility or joining method'
 );
 
 select throws_ok(
   $$select * from public.create_group(
-    'unofficial', 'DB 주소 승인 그룹', '', 'db-request', 'request',
-    'optional_anonymous', 'members'
+    p_kind => 'unofficial', p_name => 'DB 주소 승인 그룹', p_slug => 'db-request',
+    p_visibility => 'private', p_join_method => 'approval'
   )$$,
   '22023',
   'private groups cannot use a custom slug',
@@ -379,8 +378,8 @@ select throws_ok(
 
 select lives_ok(
   $$select * from public.create_group(
-    'unofficial', 'DB 승인 그룹', '', null, 'request',
-    'optional_anonymous', 'members'
+    p_kind => 'unofficial', p_name => 'DB 승인 그룹',
+    p_visibility => 'private', p_join_method => 'approval'
   )$$,
   'a private request group gets a generated slug'
 );
@@ -388,35 +387,38 @@ select lives_ok(
 select lives_ok(
   $$select * from public.update_group_settings(
     (select id from public.groups where name = 'DB 승인 그룹'),
-    'DB 승인 그룹', '', 'invite_only', 'optional_anonymous', 'members', false
+    'DB 승인 그룹', '', 'private', 'approval', null, 'all', 'optional_anonymous', 'members', false
   )$$,
-  'a request group can become invite-only'
-);
-
-select lives_ok(
-  $$select * from public.update_group_settings(
-    (select id from public.groups where name = 'DB 승인 그룹'),
-    'DB 승인 그룹', '', 'request', 'optional_anonymous', 'members', false
-  )$$,
-  'an invite-only group can become a request group'
-);
-
-select lives_ok(
-  $$select * from public.update_group_settings(
-    (select id from public.groups where name = 'DB 승인 그룹'),
-    'DB 승인 그룹', '', 'open', 'optional_anonymous', 'members', false
-  )$$,
-  'a private request group can become public'
+  'a private group keeps approval joining'
 );
 
 select throws_ok(
   $$select * from public.update_group_settings(
     (select id from public.groups where name = 'DB 승인 그룹'),
-    'DB 승인 그룹', '', 'request', 'optional_anonymous', 'members', false
+    'DB 승인 그룹', '', 'private', 'open', null, 'all', 'optional_anonymous', 'members', false
+  )$$,
+  '22023',
+  'private groups require approval',
+  'a private group cannot switch to free joining'
+);
+
+select lives_ok(
+  $$select * from public.update_group_settings(
+    (select id from public.groups where name = 'DB 승인 그룹'),
+    'DB 승인 그룹', '', 'public', 'open', array['student', 'alumni']::public.profile_type[], 'all',
+    'optional_anonymous', 'members', false
+  )$$,
+  'a private approval group can become public'
+);
+
+select throws_ok(
+  $$select * from public.update_group_settings(
+    (select id from public.groups where name = 'DB 승인 그룹'),
+    'DB 승인 그룹', '', 'private', 'approval', null, 'all', 'optional_anonymous', 'members', false
   )$$,
   '55000',
   'public groups cannot become private',
-  'a public group cannot go back to approval joining'
+  'a public group cannot go back to private'
 );
 
 select is(
@@ -465,8 +467,8 @@ where pub_id = 'pending-student';
 
 select is(
   (select member_count from public.groups where slug = 'db-official'),
-  5::bigint,
-  'a graduating student keeps existing official memberships'
+  4::bigint,
+  'a graduating student leaves student-targeted official groups'
 );
 
 update public.profiles
@@ -547,17 +549,11 @@ select is(
 
 select throws_ok(
   $$update public.profiles
-    set
-      type = 'teacher',
-      student_number = null,
-      cohort = null,
-      gender = null,
-      academic_track = null,
-      birthday = null
+    set status = 'withdrawn'
     where auth_user_id = '10000000-0000-0000-0000-000000000001'$$,
   '23514',
   'official group owner must transfer ownership before losing eligibility',
-  'an official owner must transfer ownership before becoming ineligible'
+  'an official owner must transfer ownership before losing their account'
 );
 
 update public.group_memberships
@@ -602,15 +598,14 @@ select is(
   'teacher app admin can see official groups'
 );
 
-select throws_ok(
-  $$select * from public.discover_groups(
+select is(
+  (select count(*) from public.discover_groups(
     p_query => '',
-    p_include_joined => false,
+    p_include_joined => true,
     p_limit => 24
-  )$$,
-  '42501',
-  'group discovery is not allowed',
-  'teacher cannot discover groups'
+  )),
+  0::bigint,
+  'a teacher discovers only groups open to teachers'
 );
 
 select throws_ok(
@@ -621,35 +616,31 @@ select throws_ok(
     )$$,
   '42501',
   null,
-  'teacher cannot directly join an open group'
-);
-
-select throws_ok(
-  $$insert into public.group_join_requests (group_id, profile_id)
-    values (
-      '20000000-0000-0000-0000-000000000006',
-      private.current_profile_id()
-    )$$,
-  '42501',
-  null,
-  'teacher cannot request a private request group'
+  'a teacher outside the audience cannot join an open group'
 );
 
 select is(
   (select name from public.get_group_link_preview('b41f6d2e8a0c97')),
   '필름 서클',
-  'teacher with the address sees the preview without a way to request'
+  'a teacher with the address sees the private group preview'
+);
+
+select lives_ok(
+  $$insert into public.group_join_requests (group_id, profile_id)
+    values (
+      '20000000-0000-0000-0000-000000000006',
+      private.current_profile_id()
+    )$$,
+  'a teacher requests to join a private group'
 );
 
 select throws_ok(
   $$select * from public.create_group(
-    'official',
-    '교사 공식 그룹',
-    '',
-    't-official',
-    'open',
-    'identified',
-    'staff'
+    p_kind => 'official',
+    p_name => '교사 공식 그룹',
+    p_slug => 't-official',
+    p_identity_policy => 'identified',
+    p_posting_policy => 'staff'
   )$$,
   '42501',
   'official group creation is not allowed',

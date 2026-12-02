@@ -1,7 +1,6 @@
 import { describe, expect, it } from "vitest";
 
 import {
-  getDefaultGroupNotificationLevel,
   getNotificationCursor,
   groupNotifications,
   isDefaultGroupNotificationPreference,
@@ -94,59 +93,29 @@ describe("notification destination safety", () => {
 });
 
 describe("group notification defaults", () => {
-  it("uses all for official groups and direct for unofficial groups", () => {
-    expect(getDefaultGroupNotificationLevel("official")).toBe("all");
-    expect(getDefaultGroupNotificationLevel("unofficial")).toBe("direct");
-  });
-
-  it("treats a group as default only when both fields match", () => {
+  it("treats a group as default when its level matches the group's own default", () => {
     const base = { groupId: "g", groupName: "그룹" } as const;
 
     expect(
       isDefaultGroupNotificationPreference({
         ...base,
-        groupKind: "official",
+        defaultLevel: "all",
         level: "all",
-        contentPushEnabled: true,
-        newPostPushEnabled: false,
       }),
     ).toBe(true);
     expect(
       isDefaultGroupNotificationPreference({
         ...base,
-        groupKind: "unofficial",
+        defaultLevel: "direct",
         level: "direct",
-        contentPushEnabled: true,
-        newPostPushEnabled: false,
       }),
     ).toBe(true);
-
-    // 수준은 기본값이어도 새 게시물 Push를 켰다면 사용자가 손댄 그룹이다.
+    // 그룹마다 기본값이 다르다. 같은 `direct`도 기본값이 `all`인 그룹에서는 손댄 것이다.
     expect(
       isDefaultGroupNotificationPreference({
         ...base,
-        groupKind: "official",
-        level: "all",
-        contentPushEnabled: true,
-        newPostPushEnabled: true,
-      }),
-    ).toBe(false);
-    expect(
-      isDefaultGroupNotificationPreference({
-        ...base,
-        groupKind: "unofficial",
-        level: "none",
-        contentPushEnabled: false,
-        newPostPushEnabled: false,
-      }),
-    ).toBe(false);
-    expect(
-      isDefaultGroupNotificationPreference({
-        ...base,
-        groupKind: "unofficial",
+        defaultLevel: "all",
         level: "direct",
-        contentPushEnabled: false,
-        newPostPushEnabled: false,
       }),
     ).toBe(false);
   });

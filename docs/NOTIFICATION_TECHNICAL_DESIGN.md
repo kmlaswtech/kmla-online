@@ -11,7 +11,7 @@
 - 댓글, 답글, 게시물·댓글 반응, 그룹 게시물·댓글 멘션
 - 타임라인 게시물 작성과 타임라인 당사자의 삭제
 - 새 그룹 게시물
-- 가입 요청, 승인, 거절, 역할, 소유권, 공식 그룹 자동 가입, 그룹 정책, 그룹 삭제
+- 가입 요청, 승인, 거절, 역할, 소유권, 공식 그룹 자동 가입·가입 대상 이탈, 그룹 정책, 그룹 삭제
 - 운영자의 게시물·댓글 삭제
 - 익명 활동 제한과 제한 사유·만료 시각의 인앱 표시
 - 가입 승인·차단·해제, 앱 관리자와 공강 관리자 권한 변경
@@ -76,14 +76,19 @@ badge, 목록 구분과 30일 보존은 `last_activity_at`을 기준으로 한�
 
 ### 3.3 그룹 설정
 
-`public.group_memberships`에 앱 알림함 범위를 정하는 `notification_level`, 직접 관련 활동의 Web Push를
-정하는 `content_push_enabled`, 새 게시물 Web Push를 정하는 `new_post_push_enabled`를 둔다. 공식 그룹은
-`all`, 비공식 그룹은 `direct`가 기본값이며 직접 관련 활동 Push는 기본 활성화한다. 새 게시물 Push는
-낮음 중요도이므로 별도로 켠 경우에만 보낸다.
+`public.group_memberships.notification_level`(`direct`, `all`) 하나가 그룹 콘텐츠의 인앱 알림과
+Web Push를 함께 정한다. 그룹별로 Push만 켜고 끄는 열은 두지 않는다. 새 멤버십은
+`prepare_group_notification_preferences` 트리거가 그 그룹의 `groups.default_notification_level`로
+채운다. 가입 경로(직접 가입, 승인, 초대, 공식 그룹 자동 가입)와 관계없다.
 
-Web Push는 인앱 알림에서 파생되는 보조 채널이므로 Push만 단독으로 받는 조합은 만들지 않는다.
-`notification_level = none`이면 두 그룹 Push 설정을 끄고, `direct`이면 새 게시물 Push를 끈다. 이 규칙은
-공개 RPC와 데이터베이스 제약조건에서 함께 강제한다.
+`notification_push_allowed`는 새 그룹 게시물(`group_posted`)을 수준이 `all`인 멤버에게만 Push로
+보낸다. 직접 관련 활동은 두 수준 모두에서 인앱과 Push로 가고, 유형별 설정(`content_push_enabled` 등
+`notification_preferences` 열)과 Web Push 전체 설정이 그보다 우선한다. 그룹 콘텐츠를 모두 끄는
+수준은 없다(기능 명세 §7.16). 공개 RPC는 `set_my_group_notification_level`이다.
+
+공식 그룹 가입 대상에서 벗어나 멤버십이 지워지면 `notify_official_groups_left`가 보통 중요도의
+`official_group_left` 알림을 보낸다. 프로필 한 번의 변경으로 여러 그룹에서 빠지면 하나로 묶고,
+더는 열 수 없는 그룹이라 `group_id` 대신 그룹 이름을 표시 이름에 싣는다.
 
 ### 3.4 기기별 Push 구독
 

@@ -1,10 +1,18 @@
 import { redirect, useNavigationType } from "react-router";
-import { describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+const previewEligibility = vi.hoisted(() => vi.fn());
+vi.mock("~/features/groups/data/mutations", async (importOriginal) => ({
+  ...(await importOriginal<object>()),
+  previewOfficialGroupEligibility: previewEligibility,
+}));
 
 import { GroupCreateForm } from "~/features/groups/components/group-create-form";
 import { renderRoute, screen, within } from "../../../router";
 
 describe("GroupCreateForm", () => {
+  beforeEach(() => previewEligibility.mockReset());
+
   // 만든 뒤 뒤로가기가 생성 화면을 다시 열지 않게, 새 그룹이 생성 화면 자리를 차지한다.
   it("replaces itself with the new group after creating it", async () => {
     function Group() {
@@ -64,7 +72,13 @@ describe("GroupCreateForm", () => {
           name: "",
           description: "",
           slug: "",
-          joinPolicy: "open",
+          visibility: "public",
+          joinMethod: "open",
+          audienceProfileTypes: ["student", "alumni"],
+          eligibility: "profile_types",
+          eligibleProfileTypes: ["student"],
+          eligibleCohorts: "",
+          defaultNotificationLevel: "all",
           identityPolicy: "optional_anonymous",
           postingPolicy: "members",
           hideStaffRoles: false,
@@ -88,8 +102,16 @@ describe("GroupCreateForm", () => {
       <GroupCreateForm canCreateOfficial={false} pending={false} />
     ));
 
-    expect(screen.getByRole("combobox", { name: "가입 방식" })).toHaveValue(
-      "invite_only",
+    expect(screen.getByRole("combobox", { name: "공개 여부" })).toHaveValue(
+      "private",
+    );
+    const joinMethod = screen.getByRole("combobox", { name: "가입 방식" });
+    expect(joinMethod).toHaveValue("approval");
+    expect(
+      within(joinMethod).queryByRole("option", { name: "자유 가입" }),
+    ).not.toBeInTheDocument();
+    expect(screen.getByRole("combobox", { name: "알림 기본값" })).toHaveValue(
+      "all",
     );
     expect(
       screen.getByText("소유자·관리자·매니저만 게시물을 작성할 수 있습니다."),
@@ -108,6 +130,37 @@ describe("GroupCreateForm", () => {
     expect(
       within(identity).getByRole("option", { name: "작성할 때 선택" }),
     ).toBeVisible();
+  });
+
+  it("asks a public group for its audience and allows free joining", async () => {
+    const { user } = renderRoute(() => (
+      <GroupCreateForm canCreateOfficial={false} pending={false} />
+    ));
+
+    expect(
+      screen.queryByRole("group", { name: "공개 대상" }),
+    ).not.toBeInTheDocument();
+    await user.selectOptions(
+      screen.getByRole("combobox", { name: "공개 여부" }),
+      "public",
+    );
+
+    const audience = screen.getByRole("group", { name: "공개 대상" });
+    expect(
+      within(audience).getByRole("checkbox", { name: "재학생" }),
+    ).toBeChecked();
+    expect(
+      within(audience).getByRole("checkbox", { name: "졸업생" }),
+    ).toBeChecked();
+    expect(
+      within(audience).getByRole("checkbox", { name: "교사" }),
+    ).not.toBeChecked();
+    expect(
+      within(screen.getByRole("combobox", { name: "가입 방식" })).getByRole(
+        "option",
+        { name: "자유 가입" },
+      ),
+    ).toBeInTheDocument();
   });
 
   it("uses independent checkboxes for staff-only posting and role hiding", async () => {
@@ -140,10 +193,22 @@ describe("GroupCreateForm", () => {
       <GroupCreateForm canCreateOfficial pending={false} />
     ));
 
+    previewEligibility.mockResolvedValue({ addedCount: 120, removedCount: 0 });
     await user.selectOptions(
       screen.getByRole("combobox", { name: "그룹 종류" }),
       "official",
     );
+    expect(
+      screen.queryByRole("combobox", { name: "공개 여부" }),
+    ).not.toBeInTheDocument();
+    expect(screen.getByRole("combobox", { name: "가입 대상" })).toHaveValue(
+      "profile_types",
+    );
+    await user.selectOptions(
+      screen.getByRole("combobox", { name: "가입 대상" }),
+      "cohorts",
+    );
+    await user.type(screen.getByRole("textbox", { name: "기수" }), "30 29");
     await user.type(
       screen.getByRole("textbox", { name: "그룹 이름" }),
       "공식 확인 그룹",
@@ -156,9 +221,14 @@ describe("GroupCreateForm", () => {
       within(firstConfirmation).getByRole("button", { name: "만들기" }),
     );
 
-    const officialConfirmation = screen.getByRole("dialog");
+    expect(previewEligibility).toHaveBeenCalledWith(null, {
+      eligibility: "cohorts",
+      profileTypes: [],
+      cohorts: [29, 30],
+    });
+    const officialConfirmation = await screen.findByRole("dialog");
     expect(officialConfirmation).toHaveTextContent(
-      "승인된 모든 재학생이 자동으로 가입합니다.",
+      "가입 대상(29·30기) 120명이 자동으로 가입합니다.",
     );
     expect(officialConfirmation).toHaveTextContent(
       "공식 그룹은 앱 관리자만 삭제할 수 있습니다.",

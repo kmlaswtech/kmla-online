@@ -4,17 +4,27 @@ import { Form, Link } from "react-router";
 
 import { useBackLinkClick } from "~/features/app-shell";
 import { GroupConfirmDialog } from "~/features/groups/components/group-confirm-dialog";
+import { ProfileTypeCheckboxes } from "~/features/groups/components/group-policy-settings";
+import { previewOfficialGroupEligibility } from "~/features/groups/data/mutations";
 import {
-  getGroupJoinPolicyLabel,
+  formatOfficialGroupEligibility,
+  getGroupJoinMethodLabel,
   getGroupKindLabel,
-  isPrivateJoinPolicy,
+  getGroupVisibilityLabel,
 } from "~/features/groups/model/format";
 import type {
   CreateGroupErrors,
   CreateGroupValues,
-  GroupJoinPolicy,
+  GroupEligibility,
+  GroupJoinMethod,
   GroupKind,
+  GroupVisibility,
 } from "~/features/groups/model/types";
+import {
+  canUseCustomGroupSlug,
+  parseCohortList,
+  readCreateGroupForm,
+} from "~/features/groups/model/validation";
 import { cn } from "~/shared/lib/utils";
 import { Button } from "~/shared/ui/button";
 import { Card, CardContent } from "~/shared/ui/card";
@@ -40,7 +50,13 @@ const DEFAULT_VALUES: CreateGroupValues = {
   name: "",
   description: "",
   slug: "",
-  joinPolicy: "invite_only",
+  visibility: "private",
+  joinMethod: "approval",
+  audienceProfileTypes: ["student", "alumni"],
+  eligibility: "profile_types",
+  eligibleProfileTypes: ["student"],
+  eligibleCohorts: "",
+  defaultNotificationLevel: "all",
   identityPolicy: "optional_anonymous",
   postingPolicy: "members",
   hideStaffRoles: false,
@@ -59,11 +75,17 @@ export function GroupCreateForm({
 }) {
   const onBackClick = useBackLinkClick("/groups");
   const [kind, setKind] = useState<GroupKind>(values.kind);
-  const [joinPolicy, setJoinPolicy] = useState<GroupJoinPolicy>(
-    values.joinPolicy,
+  const [visibility, setVisibility] = useState<GroupVisibility>(
+    values.visibility,
   );
-  // 공개 그룹만 주소를 직접 정한다. 비공개 그룹의 임의 주소는 승인 가입 링크의 열쇠이기도 하다.
-  const customSlugAllowed = !isPrivateJoinPolicy(joinPolicy);
+  const [joinMethod, setJoinMethod] = useState<GroupJoinMethod>(
+    values.joinMethod,
+  );
+  const [eligibility, setEligibility] = useState<GroupEligibility>(
+    values.eligibility,
+  );
+  // 공식 그룹과 공개 그룹만 주소를 직접 정한다. 비공개 그룹의 임의 주소는 그룹 링크의 열쇠이기도 하다.
+  const customSlugAllowed = canUseCustomGroupSlug(kind, visibility);
   // 주소는 거의 모든 그룹이 임의 주소로 두는 선택 항목이다. 접어 두면 폼을 위에서
   // 아래로 읽는 사람이 굳이 판단하지 않고 지나간다. 값이나 오류가 있으면 펴 둔다.
   const [slugOpen, setSlugOpen] = useState(
@@ -73,6 +95,11 @@ export function GroupCreateForm({
   const confirmedRef = useRef(false);
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [officialConfirmOpen, setOfficialConfirmOpen] = useState(false);
+  const [officialTarget, setOfficialTarget] = useState<{
+    label: string;
+    count: number | null;
+  } | null>(null);
+  const [previewPending, setPreviewPending] = useState(false);
   const [confirmName, setConfirmName] = useState("");
 
   /**
@@ -91,14 +118,48 @@ export function GroupCreateForm({
     setConfirmOpen(true);
   }
 
+  /**
+   * 공식 그룹은 가입 대상의 자동 가입 인원을 세어 한 번 더 확인받는다(§7.7). 기수를 잘못 적었으면
+   * 셀 수 없으니 그대로 제출해 서버 검증이 입력란에 오류를 붙이게 한다.
+   */
   function confirmCreate() {
     setConfirmOpen(false);
-    if (kind === "official") {
-      setOfficialConfirmOpen(true);
+    if (kind !== "official" || !formRef.current) {
+      submitCreate();
       return;
     }
 
-    submitCreate();
+    const form = readCreateGroupForm(new FormData(formRef.current));
+    const cohorts = parseCohortList(form.eligibleCohorts);
+    if (
+      cohorts === null ||
+      (form.eligibility === "cohorts" && cohorts.length === 0) ||
+      (form.eligibility === "profile_types" &&
+        form.eligibleProfileTypes.length === 0)
+    ) {
+      submitCreate();
+      return;
+    }
+    const target = {
+      eligibility: form.eligibility,
+      profileTypes:
+        form.eligibility === "profile_types" ? form.eligibleProfileTypes : [],
+      cohorts: form.eligibility === "cohorts" ? cohorts : [],
+    };
+    const label = formatOfficialGroupEligibility({
+      eligibility: target.eligibility,
+      eligible_profile_types: target.profileTypes,
+      eligible_cohorts: target.cohorts,
+    });
+    setPreviewPending(true);
+    previewOfficialGroupEligibility(null, target)
+      .then(({ addedCount }) => setOfficialTarget({ label, count: addedCount }))
+      // 인원을 세지 못해도 만들 수는 있다. 확인 문구에서 인원만 뺀다.
+      .catch(() => setOfficialTarget({ label, count: null }))
+      .finally(() => {
+        setPreviewPending(false);
+        setOfficialConfirmOpen(true);
+      });
   }
 
   function submitCreate() {
@@ -106,10 +167,10 @@ export function GroupCreateForm({
     formRef.current?.requestSubmit();
   }
 
-  function changeKind(nextKind: GroupKind) {
-    setKind(nextKind);
-    // 공식 그룹은 공개 그룹이라 즉시 가입만 있다(§7.5).
-    if (nextKind === "official") setJoinPolicy("open");
+  function changeVisibility(next: GroupVisibility) {
+    setVisibility(next);
+    // 비공개 그룹에는 자유 가입이 없다(§7.5).
+    if (next === "private") setJoinMethod("approval");
   }
 
   return (
@@ -144,9 +205,7 @@ export function GroupCreateForm({
                   id="group-kind"
                   name="kind"
                   value={kind}
-                  onChange={(event) =>
-                    changeKind(event.target.value as GroupKind)
-                  }
+                  onChange={(event) => setKind(event.target.value as GroupKind)}
                   disabled={pending}
                   aria-invalid={Boolean(errors.kind)}
                 >
@@ -158,7 +217,7 @@ export function GroupCreateForm({
                   </NativeSelectOption>
                 </NativeSelect>
                 <FieldDescription>
-                  공식 그룹은 승인된 재학생이 자동으로 가입합니다.
+                  공식 그룹은 가입 대상이 자동으로 가입하고 나갈 수 없습니다.
                 </FieldDescription>
                 <FieldError>{errors.kind}</FieldError>
               </Field>
@@ -211,32 +270,139 @@ export function GroupCreateForm({
           <FieldSet>
             <FieldLegend>참여 방식</FieldLegend>
             <FieldGroup>
-              <Field data-invalid={Boolean(errors.joinPolicy)}>
-                <FieldLabel htmlFor="join-policy">가입 방식</FieldLabel>
-                <NativeSelect
-                  id="join-policy"
-                  name="joinPolicy"
-                  value={joinPolicy}
-                  onChange={(event) =>
-                    setJoinPolicy(event.target.value as GroupJoinPolicy)
-                  }
-                  disabled={pending}
-                  aria-invalid={Boolean(errors.joinPolicy)}
-                >
-                  {kind === "official" ? null : (
-                    <>
-                      <NativeSelectOption value="invite_only">
-                        비공개 · 초대 전용
+              {kind === "official" ? (
+                <>
+                  <Field data-invalid={Boolean(errors.eligibility)}>
+                    <FieldLabel htmlFor="group-eligibility">
+                      가입 대상
+                    </FieldLabel>
+                    <NativeSelect
+                      id="group-eligibility"
+                      name="eligibility"
+                      value={eligibility}
+                      onChange={(event) =>
+                        setEligibility(event.target.value as GroupEligibility)
+                      }
+                      disabled={pending}
+                      aria-invalid={Boolean(errors.eligibility)}
+                    >
+                      <NativeSelectOption value="everyone">
+                        전체
                       </NativeSelectOption>
-                      <NativeSelectOption value="request">
-                        비공개 · 승인 가입
+                      <NativeSelectOption value="profile_types">
+                        사용자 유형
                       </NativeSelectOption>
-                    </>
-                  )}
-                  <NativeSelectOption value="open">공개</NativeSelectOption>
-                </NativeSelect>
-                <FieldError>{errors.joinPolicy}</FieldError>
-              </Field>
+                      <NativeSelectOption value="cohorts">
+                        기수
+                      </NativeSelectOption>
+                    </NativeSelect>
+                    <FieldDescription>
+                      가입 대상은 자동으로 가입하고, 대상에서 벗어나면 그룹에서
+                      빠집니다.
+                    </FieldDescription>
+                    <FieldError>{errors.eligibility}</FieldError>
+                  </Field>
+                  {eligibility === "profile_types" ? (
+                    <ProfileTypeCheckboxes
+                      legend="사용자 유형"
+                      name="eligibleProfileTypes"
+                      defaultValue={values.eligibleProfileTypes}
+                      idPrefix="create-eligible-type"
+                      error={errors.eligibleProfileTypes}
+                    />
+                  ) : eligibility === "cohorts" ? (
+                    <Field data-invalid={Boolean(errors.eligibleCohorts)}>
+                      <FieldLabel htmlFor="group-eligible-cohorts">
+                        기수
+                      </FieldLabel>
+                      <TextField
+                        id="group-eligible-cohorts"
+                        name="eligibleCohorts"
+                        defaultValue={values.eligibleCohorts}
+                        placeholder="예: 29, 30"
+                        disabled={pending}
+                        aria-invalid={Boolean(errors.eligibleCohorts)}
+                        autoComplete="off"
+                      />
+                      <FieldDescription>
+                        쉼표나 띄어쓰기로 여러 기수를 입력합니다. 복학생은 원래
+                        기수와 함께 생활하는 기수에 모두 속합니다.
+                      </FieldDescription>
+                      <FieldError>{errors.eligibleCohorts}</FieldError>
+                    </Field>
+                  ) : null}
+                </>
+              ) : (
+                <>
+                  <Field data-invalid={Boolean(errors.visibility)}>
+                    <FieldLabel htmlFor="group-visibility">
+                      공개 여부
+                    </FieldLabel>
+                    <NativeSelect
+                      id="group-visibility"
+                      name="visibility"
+                      value={visibility}
+                      onChange={(event) =>
+                        changeVisibility(event.target.value as GroupVisibility)
+                      }
+                      disabled={pending}
+                      aria-invalid={Boolean(errors.visibility)}
+                    >
+                      <NativeSelectOption value="private">
+                        비공개
+                      </NativeSelectOption>
+                      <NativeSelectOption value="public">
+                        공개
+                      </NativeSelectOption>
+                    </NativeSelect>
+                    <FieldDescription>
+                      {visibility === "public"
+                        ? "공개 대상의 그룹 찾기에 보입니다. 공개한 그룹은 비공개로 바꿀 수 없습니다."
+                        : "그룹 찾기에 나오지 않습니다. 그룹 링크를 받은 사람이 가입을 요청합니다."}
+                    </FieldDescription>
+                    <FieldError>{errors.visibility}</FieldError>
+                  </Field>
+                  <Field data-invalid={Boolean(errors.joinMethod)}>
+                    <FieldLabel htmlFor="group-join-method">
+                      가입 방식
+                    </FieldLabel>
+                    <NativeSelect
+                      id="group-join-method"
+                      name="joinMethod"
+                      value={joinMethod}
+                      onChange={(event) =>
+                        setJoinMethod(event.target.value as GroupJoinMethod)
+                      }
+                      disabled={pending}
+                      aria-invalid={Boolean(errors.joinMethod)}
+                    >
+                      {visibility === "public" ? (
+                        <NativeSelectOption value="open">
+                          자유 가입
+                        </NativeSelectOption>
+                      ) : null}
+                      <NativeSelectOption value="approval">
+                        승인 가입
+                      </NativeSelectOption>
+                    </NativeSelect>
+                    <FieldDescription>
+                      초대 링크를 받은 사람은 가입 방식과 관계없이 바로
+                      가입합니다.
+                    </FieldDescription>
+                    <FieldError>{errors.joinMethod}</FieldError>
+                  </Field>
+                  {visibility === "public" ? (
+                    <ProfileTypeCheckboxes
+                      legend="공개 대상"
+                      description="그룹 찾기에 보여 주고 가입할 수 있게 할 사용자 유형입니다."
+                      name="audienceProfileTypes"
+                      defaultValue={values.audienceProfileTypes}
+                      idPrefix="create-audience"
+                      error={errors.audienceProfileTypes}
+                    />
+                  ) : null}
+                </>
+              )}
 
               {customSlugAllowed ? (
                 <div className="flex flex-col gap-4">
@@ -305,6 +471,31 @@ export function GroupCreateForm({
           <FieldSet>
             <FieldLegend>활동 정책</FieldLegend>
             <FieldGroup className="grid gap-5 sm:grid-cols-2">
+              <Field
+                className="sm:col-span-2"
+                data-invalid={Boolean(errors.defaultNotificationLevel)}
+              >
+                <FieldLabel htmlFor="default-notification-level">
+                  알림 기본값
+                </FieldLabel>
+                <NativeSelect
+                  id="default-notification-level"
+                  name="defaultNotificationLevel"
+                  defaultValue={values.defaultNotificationLevel}
+                  disabled={pending}
+                  aria-invalid={Boolean(errors.defaultNotificationLevel)}
+                >
+                  <NativeSelectOption value="all">전체</NativeSelectOption>
+                  <NativeSelectOption value="direct">
+                    직접 관련
+                  </NativeSelectOption>
+                </NativeSelect>
+                <FieldDescription>
+                  새로 가입한 멤버가 처음 받는 그룹 알림 수준입니다. 멤버마다
+                  바꿀 수 있습니다.
+                </FieldDescription>
+                <FieldError>{errors.defaultNotificationLevel}</FieldError>
+              </Field>
               <Field data-invalid={Boolean(errors.identityPolicy)}>
                 <FieldLabel htmlFor="identity-policy">
                   실명·익명 설정
@@ -386,8 +577,10 @@ export function GroupCreateForm({
             >
               취소
             </Button>
-            <Button type="submit" disabled={pending}>
-              {pending ? <Spinner data-icon="inline-start" /> : null}
+            <Button type="submit" disabled={pending || previewPending}>
+              {pending || previewPending ? (
+                <Spinner data-icon="inline-start" />
+              ) : null}
               그룹 만들기
             </Button>
           </div>
@@ -399,19 +592,25 @@ export function GroupCreateForm({
         onOpenChange={setConfirmOpen}
         title={`'${confirmName}' 그룹을 만들까요?`}
         description={
-          customSlugAllowed
-            ? "그룹 주소는 후에 수정할 수 없습니다. 공개 그룹은 만든 뒤 비공개로 변경할 수 없습니다."
-            : null
+          kind === "official"
+            ? "그룹 종류와 그룹 주소는 후에 수정할 수 없습니다."
+            : customSlugAllowed
+              ? "그룹 주소는 후에 수정할 수 없습니다. 공개 그룹은 만든 뒤 비공개로 변경할 수 없습니다."
+              : null
         }
         details={
           <dl className="flex flex-col gap-1 text-sm">
             {canCreateOfficial ? (
               <SummaryRow label="종류">{getGroupKindLabel(kind)}</SummaryRow>
             ) : null}
-            <SummaryRow label="가입 방식">
-              {isPrivateJoinPolicy(joinPolicy) ? "비공개" : "공개"} ·{" "}
-              {getGroupJoinPolicyLabel(joinPolicy)}
-            </SummaryRow>
+            {kind === "official" ? (
+              <SummaryRow label="가입 방식">자동 가입</SummaryRow>
+            ) : (
+              <SummaryRow label="가입 방식">
+                {getGroupVisibilityLabel(visibility)} ·{" "}
+                {getGroupJoinMethodLabel(joinMethod)}
+              </SummaryRow>
+            )}
           </dl>
         }
         confirmLabel="만들기"
@@ -422,7 +621,11 @@ export function GroupCreateForm({
         open={officialConfirmOpen}
         onOpenChange={setOfficialConfirmOpen}
         title={`'${confirmName}' 공식 그룹을 만들까요?`}
-        description="승인된 모든 재학생이 자동으로 가입합니다. 공식 그룹은 앱 관리자만 삭제할 수 있습니다."
+        description={`${
+          officialTarget?.count != null
+            ? `가입 대상(${officialTarget.label}) ${officialTarget.count.toLocaleString("ko-KR")}명이 자동으로 가입합니다.`
+            : `가입 대상(${officialTarget?.label ?? ""})이 자동으로 가입합니다.`
+        } 공식 그룹은 앱 관리자만 삭제할 수 있습니다. 그룹 종류는 바꿀 수 없습니다.`}
         confirmLabel="공식 그룹 만들기"
         pending={pending}
         onConfirm={() => {

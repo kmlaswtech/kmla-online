@@ -1,5 +1,11 @@
-import { describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { type createRoutesStub, data } from "react-router";
+
+const previewEligibility = vi.hoisted(() => vi.fn());
+vi.mock("~/features/groups/data/mutations", async (importOriginal) => ({
+  ...(await importOriginal<object>()),
+  previewOfficialGroupEligibility: previewEligibility,
+}));
 
 import { GroupSettings } from "~/features/groups/components/group-settings";
 import type { GroupDetail } from "~/features/groups/model/types";
@@ -12,7 +18,15 @@ const group: GroupDetail = {
   name: "테스트 그룹",
   description: "설명",
   kind: "unofficial",
-  join_policy: "request",
+  access: "full",
+  visibility: "private",
+  join_method: "approval",
+  audience_profile_types: null,
+  eligibility: null,
+  eligible_profile_types: null,
+  eligible_cohorts: null,
+  default_notification_level: "all",
+  last_posted_at: null,
   identity_policy: "identified",
   posting_policy: "members",
   hide_staff_roles: false,
@@ -23,6 +37,16 @@ const group: GroupDetail = {
   member_role: "owner",
   requested_at: null,
   pinned_at: null,
+};
+
+const officialGroup: Partial<GroupDetail> = {
+  kind: "official",
+  visibility: null,
+  join_method: null,
+  audience_profile_types: null,
+  eligibility: "profile_types",
+  eligible_profile_types: ["student"],
+  eligible_cohorts: null,
 };
 
 const DELETION_PHRASE = `group/${group.name}`;
@@ -78,6 +102,8 @@ async function fillPhrase(user: User, phrase: string) {
 }
 
 describe("GroupSettings", () => {
+  beforeEach(() => previewEligibility.mockReset());
+
   it.each([
     ["그룹 아이콘", "현재 그룹 아이콘을 삭제할까요?"],
     ["커버 이미지", "현재 커버 이미지를 삭제할까요?"],
@@ -101,12 +127,17 @@ describe("GroupSettings", () => {
     await user.click(screen.getByRole("button", { name: "기본 정보 편집" }));
     expect(screen.getByLabelText("그룹 이름")).toHaveValue("테스트 그룹");
 
-    await user.click(screen.getByRole("button", { name: "가입 방식 변경" }));
-    const joinPolicy = screen.getByRole("combobox", { name: "가입 방식" });
-    expect(joinPolicy).toHaveValue("request");
-    // 이미 공개된 그룹은 되돌릴 수 없으므로 비공개는 선택지에 없다.
+    await user.click(
+      screen.getByRole("button", { name: "공개 범위와 가입 방식 변경" }),
+    );
+    expect(screen.getByRole("combobox", { name: "공개 여부" })).toHaveValue(
+      "private",
+    );
+    // 비공개 그룹에는 자유 가입이 없다(§7.5).
+    const joinMethod = screen.getByRole("combobox", { name: "가입 방식" });
+    expect(joinMethod).toHaveValue("approval");
     expect(
-      within(joinPolicy).queryByRole("option", { name: "비공개" }),
+      within(joinMethod).queryByRole("option", { name: "자유 가입" }),
     ).not.toBeInTheDocument();
 
     expect(screen.getAllByRole("button", { name: "저장" })).toHaveLength(2);
@@ -169,35 +200,141 @@ describe("GroupSettings", () => {
     expect(select).toHaveValue("true");
   });
 
-  it("warns when making a private group public", async () => {
-    const { user } = renderSettings({ join_policy: "invite_only" });
+  it("asks for an audience and warns when making a private group public", async () => {
+    const { user } = renderSettings();
 
-    await user.click(screen.getByRole("button", { name: "가입 방식 변경" }));
-    await user.selectOptions(
-      screen.getByRole("combobox", { name: "가입 방식" }),
-      "open",
+    await user.click(
+      screen.getByRole("button", { name: "공개 범위와 가입 방식 변경" }),
     );
-    await user.click(screen.getByRole("button", { name: "저장" }));
+    expect(
+      screen.queryByRole("group", { name: "공개 대상" }),
+    ).not.toBeInTheDocument();
+    await user.selectOptions(
+      screen.getByRole("combobox", { name: "공개 여부" }),
+      "public",
+    );
 
+    const audience = screen.getByRole("group", { name: "공개 대상" });
+    expect(
+      within(audience).getByRole("checkbox", { name: "재학생" }),
+    ).toBeChecked();
+    expect(
+      within(audience).getByRole("checkbox", { name: "졸업생" }),
+    ).toBeChecked();
+    expect(
+      within(audience).getByRole("checkbox", { name: "교사" }),
+    ).not.toBeChecked();
+    expect(
+      within(screen.getByRole("combobox", { name: "가입 방식" })).getByRole(
+        "option",
+        { name: "자유 가입" },
+      ),
+    ).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "저장" }));
     expect(screen.getByRole("dialog")).toHaveTextContent(
       "다시 비공개로 변경할 수 없습니다",
     );
   });
 
-  it("lets official groups change policies but hides deletion from their owner", () => {
-    // 그룹 종류로 정책을 잠그지는 않는다. 남는 제약은 지금 그룹의 상태에서만 나온다.
-    // 삭제만 다르다 — 공식 그룹은 앱 관리자만 지운다.
-    renderSettings({ kind: "official" });
+  it("keeps a public group public", async () => {
+    const { user } = renderSettings({
+      visibility: "public",
+      join_method: "open",
+      audience_profile_types: ["student", "teacher"],
+    });
+
+    expect(screen.getByText("공개 대상: 재학생·교사")).toBeVisible();
+    await user.click(
+      screen.getByRole("button", { name: "공개 범위와 가입 방식 변경" }),
+    );
+    expect(
+      within(screen.getByRole("combobox", { name: "공개 여부" })).queryByRole(
+        "option",
+        { name: "비공개" },
+      ),
+    ).not.toBeInTheDocument();
+  });
+
+  it("sets the notification default for new members only", async () => {
+    const { user } = renderSettings();
+
+    await user.click(screen.getByRole("button", { name: "알림 기본값 변경" }));
+    const select = screen.getByRole("combobox", { name: "알림 기본값" });
+
+    expect(select).toHaveValue("all");
+    expect(
+      within(select).getByRole("option", { name: "직접 관련" }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText(/이미 가입한 멤버의 알림 설정은 바뀌지 않습니다/),
+    ).toBeVisible();
+  });
+
+  it("gives official groups no access row and hides deletion from their owner", () => {
+    // 공식 그룹은 자동 가입이라 공개 여부·가입 방식이 없다(§7.1). 삭제는 앱 관리자만 한다.
+    renderSettings(officialGroup);
 
     expect(
-      screen.getByRole("button", { name: "가입 방식 변경" }),
-    ).toBeVisible();
+      screen.queryByRole("button", { name: "공개 범위와 가입 방식 변경" }),
+    ).not.toBeInTheDocument();
     expect(
       screen.getByRole("button", { name: "활동 신원 변경" }),
     ).toBeVisible();
+    expect(screen.getByText("가입 대상: 재학생")).toBeVisible();
+    // 가입 대상은 앱 관리자만 바꾼다(§7.14).
+    expect(
+      screen.queryByRole("button", { name: "가입 대상 변경" }),
+    ).not.toBeInTheDocument();
     expect(
       screen.queryByRole("button", { name: "그룹 삭제" }),
     ).not.toBeInTheDocument();
+  });
+
+  it("shows an app admin how many members a new target adds and removes", async () => {
+    previewEligibility.mockResolvedValue({ addedCount: 3, removedCount: 2 });
+    const { user } = renderSettings(
+      { ...officialGroup, member_role: "member" },
+      { canDeleteOfficial: true },
+    );
+
+    await user.click(screen.getByRole("button", { name: "가입 대상 변경" }));
+    await user.selectOptions(
+      screen.getByRole("combobox", { name: "가입 대상" }),
+      "cohorts",
+    );
+    await user.type(screen.getByRole("textbox", { name: "기수" }), "29, 30");
+    await user.click(screen.getByRole("button", { name: "저장" }));
+
+    expect(previewEligibility).toHaveBeenCalledWith("group-1", {
+      eligibility: "cohorts",
+      profileTypes: [],
+      cohorts: [29, 30],
+    });
+    const dialog = await screen.findByRole("dialog");
+    expect(dialog).toHaveTextContent(
+      "3명이 새로 가입하고 2명이 그룹에서 빠집니다.",
+    );
+  });
+
+  it("checks cohort input before asking for counts", async () => {
+    const { user } = renderSettings(
+      { ...officialGroup, member_role: "member" },
+      { canDeleteOfficial: true },
+    );
+
+    await user.click(screen.getByRole("button", { name: "가입 대상 변경" }));
+    await user.selectOptions(
+      screen.getByRole("combobox", { name: "가입 대상" }),
+      "cohorts",
+    );
+    await user.type(screen.getByRole("textbox", { name: "기수" }), "29기");
+    await user.click(screen.getByRole("button", { name: "저장" }));
+
+    expect(previewEligibility).not.toHaveBeenCalled();
+    expect(screen.getByRole("alert")).toHaveTextContent(
+      "기수는 1부터 100 사이의 숫자로 입력해 주세요.",
+    );
   });
 
   it("keeps group deletion out of reach for everyone but the owner", () => {
@@ -212,7 +349,7 @@ describe("GroupSettings", () => {
 
   it("requires a second confirmation before deleting an official group", async () => {
     const { user } = renderSettings(
-      { kind: "official", member_role: "member" },
+      { ...officialGroup, member_role: "member" },
       { canDeleteOfficial: true },
     );
 

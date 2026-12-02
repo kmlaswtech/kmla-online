@@ -4,7 +4,7 @@ const mocks = vi.hoisted(() => ({
   getNotificationPreferences: vi.fn(),
   getPushSupport: vi.fn(),
   listMyGroupNotificationPreferences: vi.fn(),
-  updateGroupNotificationPreferences: vi.fn(),
+  updateGroupNotificationLevel: vi.fn(),
   updateNotificationPreferences: vi.fn(),
 }));
 
@@ -81,48 +81,38 @@ describe("notification settings route", () => {
     });
   });
 
-  it("writes one complete group preference snapshot", async () => {
+  it("writes the group notification level", async () => {
     await clientAction({
       request: new Request("https://example.com/settings/noti", {
         method: "POST",
         body: new URLSearchParams({
           intent: "group-preferences",
           groupId: "11111111-1111-4111-8111-111111111111",
-          level: "all",
-          contentPushEnabled: "false",
-          newPostPushEnabled: "true",
+          level: "direct",
         }),
       }),
     } as never);
 
-    expect(mocks.updateGroupNotificationPreferences).toHaveBeenCalledWith(
+    expect(mocks.updateGroupNotificationLevel).toHaveBeenCalledWith(
       "11111111-1111-4111-8111-111111111111",
-      "all",
-      false,
-      true,
+      "direct",
     );
   });
 
-  it("turns group Push off when the inbox level is none", async () => {
-    await clientAction({
+  it("rejects the retired none level", async () => {
+    const result = await clientAction({
       request: new Request("https://example.com/settings/noti", {
         method: "POST",
         body: new URLSearchParams({
           intent: "group-preferences",
           groupId: "11111111-1111-4111-8111-111111111111",
           level: "none",
-          contentPushEnabled: "true",
-          newPostPushEnabled: "true",
         }),
       }),
     } as never);
 
-    expect(mocks.updateGroupNotificationPreferences).toHaveBeenCalledWith(
-      "11111111-1111-4111-8111-111111111111",
-      "none",
-      false,
-      false,
-    );
+    expect(result).toMatchObject({ init: { status: 400 } });
+    expect(mocks.updateGroupNotificationLevel).not.toHaveBeenCalled();
   });
 
   it("returns a recoverable error when a preference update fails", async () => {

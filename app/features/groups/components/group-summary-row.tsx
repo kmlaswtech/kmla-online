@@ -1,4 +1,4 @@
-import { PinIcon } from "lucide-react";
+import { BadgeCheckIcon, PinIcon } from "lucide-react";
 import {
   useEffect,
   useRef,
@@ -108,6 +108,13 @@ export function GroupSummaryRow({
                 {group.name}
               </Link>
             </h3>
+            {group.kind === "official" ? (
+              <BadgeCheckIcon
+                role="img"
+                aria-label="공식 그룹"
+                className="size-4 shrink-0 text-primary"
+              />
+            ) : null}
           </div>
           <p className="flex items-center gap-1.5 text-xs text-muted-foreground">
             {group.pinned_at ? (

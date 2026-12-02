@@ -1,29 +1,71 @@
 import type {
   CreateGroupErrors,
   CreateGroupValues,
+  GroupEligibility,
   GroupIdentityPolicy,
-  GroupJoinPolicy,
+  GroupJoinMethod,
   GroupKind,
+  GroupNotificationLevel,
   GroupPostingPolicy,
+  GroupProfileType,
+  GroupVisibility,
+  UpdateGroupSettingsValues,
 } from "~/features/groups/model/types";
 
 const GROUP_SLUG_PATTERN = /^[a-z0-9][a-z0-9-]{2,13}[a-z0-9]$/;
 const RESERVED_GROUP_SLUGS = new Set(["create", "discover"]);
 const GROUP_KINDS = new Set<GroupKind>(["official", "unofficial"]);
-const JOIN_POLICIES = new Set<GroupJoinPolicy>([
-  "open",
-  "request",
-  "invite_only",
+const VISIBILITIES = new Set<GroupVisibility>(["public", "private"]);
+const JOIN_METHODS = new Set<GroupJoinMethod>(["open", "approval"]);
+const ELIGIBILITIES = new Set<GroupEligibility>([
+  "everyone",
+  "profile_types",
+  "cohorts",
 ]);
+const NOTIFICATION_LEVELS = new Set<GroupNotificationLevel>(["all", "direct"]);
 const IDENTITY_POLICIES = new Set<GroupIdentityPolicy>([
   "identified",
   "optional_anonymous",
 ]);
 const POSTING_POLICIES = new Set<GroupPostingPolicy>(["members", "staff"]);
+/** 정렬 순서는 DB enum과 같다. 서버도 같은 순서로 정규화한다. */
+export const GROUP_PROFILE_TYPES: readonly GroupProfileType[] = [
+  "student",
+  "alumni",
+  "teacher",
+];
+const COHORT_PATTERN = /^\d{1,3}$/;
+const MIN_COHORT = 1;
+const MAX_COHORT = 100;
 
 function formText(formData: FormData, key: string): string {
   const value = formData.get(key);
   return typeof value === "string" ? value.trim() : "";
+}
+
+/** 체크박스 목록을 DB enum 순서로 정리한다. 모르는 값은 버린다. */
+export function readProfileTypes(
+  formData: FormData,
+  key: string,
+): GroupProfileType[] {
+  const selected = new Set(formData.getAll(key));
+  return GROUP_PROFILE_TYPES.filter((type) => selected.has(type));
+}
+
+/**
+ * 쉼표나 공백으로 나눈 기수 목록을 오름차순으로 읽는다. 하나라도 기수가 아니면 `null`이다.
+ * 잘못 친 기수를 조용히 버리면 의도와 다른 사람들이 자동 가입되기 때문이다(§7.1).
+ */
+export function parseCohortList(value: string): number[] | null {
+  const cohorts = new Set<number>();
+  for (const token of value.split(/[\s,]+/)) {
+    if (!token) continue;
+    if (!COHORT_PATTERN.test(token)) return null;
+    const cohort = Number(token);
+    if (cohort < MIN_COHORT || cohort > MAX_COHORT) return null;
+    cohorts.add(cohort);
+  }
+  return [...cohorts].sort((left, right) => left - right);
 }
 
 export function readCreateGroupForm(formData: FormData): CreateGroupValues {
@@ -32,12 +74,71 @@ export function readCreateGroupForm(formData: FormData): CreateGroupValues {
     name: formText(formData, "name"),
     description: formText(formData, "description"),
     slug: formText(formData, "slug").toLowerCase(),
-    joinPolicy: formText(formData, "joinPolicy") as GroupJoinPolicy,
+    visibility: (formText(formData, "visibility") ||
+      "private") as GroupVisibility,
+    joinMethod: (formText(formData, "joinMethod") ||
+      "approval") as GroupJoinMethod,
+    audienceProfileTypes: readProfileTypes(formData, "audienceProfileTypes"),
+    eligibility: (formText(formData, "eligibility") ||
+      "profile_types") as GroupEligibility,
+    eligibleProfileTypes: readProfileTypes(formData, "eligibleProfileTypes"),
+    eligibleCohorts: formText(formData, "eligibleCohorts"),
+    defaultNotificationLevel: (formText(formData, "defaultNotificationLevel") ||
+      "all") as GroupNotificationLevel,
     identityPolicy: formText(formData, "identityPolicy") as GroupIdentityPolicy,
     postingPolicy: (formText(formData, "postingPolicy") ||
       "members") as GroupPostingPolicy,
     hideStaffRoles: formData.get("hideStaffRoles") === "true",
   };
+}
+
+/** 사용자 지정 주소는 공식 그룹과 공개 비공식 그룹만 쓴다(§7.7). */
+export function canUseCustomGroupSlug(
+  kind: GroupKind,
+  visibility: GroupVisibility,
+): boolean {
+  return kind === "official" || visibility === "public";
+}
+
+function validateOfficialTarget(
+  values: CreateGroupValues,
+  errors: CreateGroupErrors,
+): void {
+  if (!ELIGIBILITIES.has(values.eligibility)) {
+    errors.eligibility = "가입 대상을 선택해 주세요.";
+  } else if (
+    values.eligibility === "profile_types" &&
+    values.eligibleProfileTypes.length === 0
+  ) {
+    errors.eligibleProfileTypes = "사용자 유형을 하나 이상 선택해 주세요.";
+  } else if (values.eligibility === "cohorts") {
+    const cohorts = parseCohortList(values.eligibleCohorts);
+    if (cohorts === null) {
+      errors.eligibleCohorts = "기수는 1부터 100 사이의 숫자로 입력해 주세요.";
+    } else if (cohorts.length === 0) {
+      errors.eligibleCohorts = "기수를 하나 이상 입력해 주세요.";
+    }
+  }
+}
+
+function validateUnofficialAccess(
+  values: CreateGroupValues,
+  errors: CreateGroupErrors,
+): void {
+  if (!VISIBILITIES.has(values.visibility)) {
+    errors.visibility = "공개 여부를 선택해 주세요.";
+  }
+  if (!JOIN_METHODS.has(values.joinMethod)) {
+    errors.joinMethod = "가입 방식을 선택해 주세요.";
+  } else if (values.visibility === "private" && values.joinMethod === "open") {
+    errors.joinMethod = "비공개 그룹은 승인 가입만 쓸 수 있습니다.";
+  }
+  if (
+    values.visibility === "public" &&
+    values.audienceProfileTypes.length === 0
+  ) {
+    errors.audienceProfileTypes = "공개 대상을 하나 이상 선택해 주세요.";
+  }
 }
 
 export function validateCreateGroup(
@@ -52,10 +153,13 @@ export function validateCreateGroup(
   if (values.description.length > 2000) {
     errors.description = "그룹 설명은 2,000자 이하로 입력해 주세요.";
   }
-  if (!JOIN_POLICIES.has(values.joinPolicy)) {
-    errors.joinPolicy = "가입 방식을 선택해 주세요.";
-  } else if (values.kind === "official" && values.joinPolicy !== "open") {
-    errors.joinPolicy = "공식 그룹은 공개 그룹입니다.";
+  if (values.kind === "official") {
+    validateOfficialTarget(values, errors);
+  } else {
+    validateUnofficialAccess(values, errors);
+  }
+  if (!NOTIFICATION_LEVELS.has(values.defaultNotificationLevel)) {
+    errors.defaultNotificationLevel = "알림 기본값을 선택해 주세요.";
   }
   if (!IDENTITY_POLICIES.has(values.identityPolicy)) {
     errors.identityPolicy = "실명·익명 설정을 선택해 주세요.";
@@ -64,7 +168,7 @@ export function validateCreateGroup(
     errors.postingPolicy = "글쓰기 정책을 선택해 주세요.";
   }
 
-  if (values.joinPolicy !== "open" && values.slug) {
+  if (values.slug && !canUseCustomGroupSlug(values.kind, values.visibility)) {
     errors.slug = "비공개 그룹의 주소는 안전한 임의 주소로 생성됩니다.";
   } else if (
     values.slug &&
@@ -79,4 +183,111 @@ export function validateCreateGroup(
 
 export function hasGroupFormErrors(errors: CreateGroupErrors): boolean {
   return Object.keys(errors).length > 0;
+}
+
+/** 그룹 설정 화면의 행. 각 행은 자기 값만 바꾸고 나머지는 숨은 입력으로 그대로 보낸다. */
+export type GroupSettingsSection =
+  "basic" | "access" | "identity" | "posting" | "staffRoles" | "notification";
+
+const SETTINGS_SECTIONS = new Set<string>([
+  "basic",
+  "access",
+  "identity",
+  "posting",
+  "staffRoles",
+  "notification",
+]);
+const INVALID_SETTINGS = { error: "그룹 설정을 다시 확인해 주세요." } as const;
+
+function optionalEnum<T extends string>(
+  value: FormDataEntryValue | null,
+  allowed: ReadonlySet<T>,
+): T | null | undefined {
+  if (value === null || value === "") return null;
+  return typeof value === "string" && allowed.has(value as T)
+    ? (value as T)
+    : undefined;
+}
+
+/**
+ * 그룹 설정 제출을 읽는다(§7.14). 공식 그룹은 공개 여부·가입 방식·공개 대상을 비워 보낸다.
+ * 체크박스는 해제하면 값이 오지 않으므로, 그 행에서 보낸 것일 때만 꺼진 것으로 읽는다.
+ */
+export function readGroupSettingsForm(
+  formData: FormData,
+): { values: UpdateGroupSettingsValues } | { error: string } {
+  const section = formData.get("settingsSection");
+  const rawName = formData.get("name");
+  const description = formData.get("description");
+  const visibility = optionalEnum(formData.get("visibility"), VISIBILITIES);
+  const joinMethod = optionalEnum(formData.get("joinMethod"), JOIN_METHODS);
+  const level = formData.get("defaultNotificationLevel");
+  const identityPolicy = formData.get("identityPolicy");
+  const rawPosting = formData.get("postingPolicy");
+  const postingPolicy =
+    rawPosting === "staff"
+      ? "staff"
+      : rawPosting === "members" ||
+          (rawPosting === null && section === "posting")
+        ? "members"
+        : null;
+  const rawHide = formData.get("hideStaffRoles");
+  const hideStaffRoles =
+    rawHide === "true"
+      ? true
+      : rawHide === "false" || (rawHide === null && section === "staffRoles")
+        ? false
+        : null;
+
+  if (
+    typeof section !== "string" ||
+    !SETTINGS_SECTIONS.has(section) ||
+    typeof rawName !== "string" ||
+    typeof description !== "string" ||
+    visibility === undefined ||
+    joinMethod === undefined ||
+    (visibility === null) !== (joinMethod === null) ||
+    !NOTIFICATION_LEVELS.has(level as GroupNotificationLevel) ||
+    !IDENTITY_POLICIES.has(identityPolicy as GroupIdentityPolicy) ||
+    postingPolicy === null ||
+    hideStaffRoles === null
+  ) {
+    return INVALID_SETTINGS;
+  }
+
+  const name = rawName.trim();
+  if (
+    !name ||
+    Array.from(name).length > 50 ||
+    Array.from(description).length > 2000
+  ) {
+    return {
+      error:
+        "그룹 이름은 1자 이상 50자 이하, 설명은 2,000자 이하로 입력해 주세요.",
+    };
+  }
+  if (visibility === "private" && joinMethod === "open") {
+    return { error: "비공개 그룹은 승인 가입만 쓸 수 있습니다." };
+  }
+  const audienceProfileTypes =
+    visibility === "public"
+      ? readProfileTypes(formData, "audienceProfileTypes")
+      : null;
+  if (audienceProfileTypes?.length === 0) {
+    return { error: "공개 대상을 하나 이상 선택해 주세요." };
+  }
+
+  return {
+    values: {
+      name,
+      description,
+      visibility,
+      joinMethod,
+      audienceProfileTypes,
+      defaultNotificationLevel: level as GroupNotificationLevel,
+      identityPolicy: identityPolicy as GroupIdentityPolicy,
+      postingPolicy,
+      hideStaffRoles,
+    },
+  };
 }
