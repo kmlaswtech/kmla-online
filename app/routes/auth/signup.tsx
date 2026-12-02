@@ -516,10 +516,23 @@ export default function SignupPage({
         ) : step === "terms" || step === "profile" ? (
           <LegalLinks />
         ) : step === "verify" ? (
-          <DeferredAdminContactList
-            contacts={loaderData.contacts}
-            prompt="인증 메일이 오지 않나요?"
-          />
+          // 다른 기기에서 가입을 마쳐도 이 탭의 초안은 남아 다시 열면 이 단계로 온다. 로그인으로 나가는
+          // 길이 없으면 갇힌다.
+          <div className="flex flex-col gap-3">
+            <p>
+              이미 가입을 마쳤나요?{" "}
+              <Link
+                to="/login"
+                className="font-medium text-primary hover:underline"
+              >
+                로그인
+              </Link>
+            </p>
+            <DeferredAdminContactList
+              contacts={loaderData.contacts}
+              prompt="인증 메일이 오지 않나요?"
+            />
+          </div>
         ) : undefined
       }
     >

@@ -82,6 +82,8 @@ export async function loadGroupHome(): Promise<GroupHomeItem[]> {
     requestsResult.data.map((request) => request.group_id),
   );
 
+  // 공식 그룹은 `groups`에서 만든 순서로 읽으므로 고정 순서를 여기서 입힌다. 정렬은 안정적이라 고정하지 않은
+  // 그룹은 원래 순서를 지킨다.
   const official = (officialResult.data as GroupRow[]).map((group) => {
     const membership = membershipByGroup.get(group.id);
     return asHomeItem(group, {
@@ -95,6 +97,7 @@ export async function loadGroupHome(): Promise<GroupHomeItem[]> {
       pinnedAt: membership?.pinned_at,
     });
   });
+  official.sort((a, b) => (b.pinned_at ?? "").localeCompare(a.pinned_at ?? ""));
 
   const mine = memberships
     .filter((membership) => membership.groups.kind === "unofficial")

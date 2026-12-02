@@ -1,10 +1,13 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-const { createProfileMediaUrls, getSupabase } = vi.hoisted(() => ({
-  createProfileMediaUrls: vi.fn(),
-  getSupabase: vi.fn(),
-}));
+const { createGroupMediaUrls, createProfileMediaUrls, getSupabase } =
+  vi.hoisted(() => ({
+    createGroupMediaUrls: vi.fn(),
+    createProfileMediaUrls: vi.fn(),
+    getSupabase: vi.fn(),
+  }));
 
+vi.mock("~/features/groups/data/files", () => ({ createGroupMediaUrls }));
 vi.mock("~/features/profiles/data/media", () => ({ createProfileMediaUrls }));
 vi.mock("~/shared/supabase/client", () => ({ getSupabase }));
 
@@ -12,6 +15,7 @@ import {
   listGroupJoinRequests,
   listGroupMembers,
   loadGroupDetail,
+  loadGroupHome,
 } from "~/features/groups/data/queries";
 
 /**
@@ -73,6 +77,78 @@ describe("group roster avatars", () => {
     const [request] = await listGroupJoinRequests("group-id");
 
     expect(request?.avatar_url).toBeNull();
+  });
+});
+
+/** 고정한 그룹은 최근 고정한 순서로 위에 오고, 나머지는 원래 순서를 지킨다(§7.3). 공식 탭도 같다. */
+describe("group home pins", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    createGroupMediaUrls.mockResolvedValue(new Map());
+  });
+
+  function group(id: string, kind: "official" | "unofficial") {
+    return {
+      id,
+      slug: id,
+      name: id,
+      description: null,
+      kind,
+      join_policy: "open",
+      identity_policy: "real_name",
+      posting_policy: "members",
+      icon_path: null,
+      cover_path: null,
+      member_count: 1,
+    };
+  }
+
+  function supabaseWith(tables: Record<string, unknown[]>) {
+    return {
+      from: (table: string) => {
+        const query = {
+          select: () => query,
+          eq: () => query,
+          order: () => query,
+          then: (resolve: (value: unknown) => unknown) =>
+            resolve({ data: tables[table] ?? [], error: null }),
+        };
+        return query;
+      },
+    };
+  }
+
+  it("lifts pinned official groups above the rest, latest pin first", async () => {
+    // 공식 그룹은 만든 순서(최신 먼저)로 온다.
+    const official = ["a", "b", "c", "d"].map((id) => group(id, "official"));
+    getSupabase.mockReturnValue(
+      supabaseWith({
+        groups: official,
+        group_memberships: [
+          {
+            role: "member",
+            pinned_at: "2026-02-02T00:00:00Z",
+            groups: official[3],
+          },
+          {
+            role: "member",
+            pinned_at: "2026-02-01T00:00:00Z",
+            groups: official[2],
+          },
+          { role: "member", pinned_at: null, groups: official[0] },
+          { role: "member", pinned_at: null, groups: official[1] },
+        ],
+        group_join_requests: [],
+      }),
+    );
+
+    const items = await loadGroupHome();
+
+    expect(
+      items
+        .filter((item) => item.section === "official")
+        .map((item) => item.group_id),
+    ).toEqual(["d", "c", "a", "b"]);
   });
 });
 
