@@ -1,5 +1,4 @@
-import type { Ref } from "react";
-
+import { usePokeJab } from "~/features/pokes/hooks/use-poke-jab";
 import { usePokeUndo } from "~/features/pokes/hooks/use-poke-undo";
 import { Button } from "~/shared/ui/button";
 
@@ -15,14 +14,15 @@ function pokeButtonLabel(pending: boolean, sent: boolean, strong: boolean) {
 
 /**
  * 프로필과 콕 찌르기 화면이 함께 쓰는 찌르기 버튼. 누르면 0.7초 동안 `되돌리기`가 되고, 그동안은 상태를 읽는 중이거나
- * 이미 기다리는 중이어도 되돌릴 수 있도록 누를 수 있다. `labelRef`는 성공 모션을 줄 글자다.
+ * 이미 기다리는 중이어도 되돌릴 수 있도록 누를 수 있다. 글자는 누른 순간 콕콕 찌르는 모션으로 반응한다.
+ * 0.7초 뒤 보낼 때 움직이면 손에서 반응이 늦고, 글자가 `찔렀어요`로 바뀌는 순간과 겹쳐 무엇이 일어났는지
+ * 흐려진다.
  */
 export function PokeUndoButton({
   send,
   busy,
   waiting,
   strong,
-  labelRef,
   className,
 }: {
   send: () => void;
@@ -30,10 +30,10 @@ export function PokeUndoButton({
   waiting: boolean;
   /** 내가 방금 푹 찔렀다. 서버 상태에는 없어 부르는 쪽이 찌른 결과로 기억한다. */
   strong: boolean;
-  labelRef: Ref<HTMLSpanElement>;
   className?: string;
 }) {
   const undoable = usePokeUndo(send);
+  const [labelRef, jab] = usePokeJab<HTMLSpanElement>();
   return (
     <Button
       type="button"
@@ -41,7 +41,14 @@ export function PokeUndoButton({
       size="sm"
       className={className}
       disabled={!undoable.pending && (busy || waiting)}
-      onClick={undoable.pending ? undoable.undo : undoable.start}
+      onClick={() => {
+        if (undoable.pending) {
+          undoable.undo();
+          return;
+        }
+        undoable.start();
+        jab();
+      }}
     >
       <span ref={labelRef} className="inline-block">
         {pokeButtonLabel(undoable.pending, busy || waiting, strong)}

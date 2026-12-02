@@ -10,7 +10,6 @@ import { StrongPokeBurst } from "~/features/pokes/components/strong-poke-burst";
 import { pokeKeys, pokeSuggestionsQuery } from "~/features/pokes/data/cache";
 import { markMyPokesSeen } from "~/features/pokes/data/mutations";
 import { closePokeNotifications } from "~/features/pokes/data/push-cards";
-import { usePokeJab } from "~/features/pokes/hooks/use-poke-jab";
 import type { PokePerson, ReceivedPoke } from "~/features/pokes/model/types";
 import { RelativeTime } from "~/shared/components/relative-time";
 import { UserAvatar } from "~/shared/components/user-avatar";
@@ -66,7 +65,7 @@ function useKeptList<Item extends PokePerson>(
 /**
  * 콕 찌르기 화면(기능 명세 §12.5). 받은 콕 찌르기와 추천을 차례로 둔다. 추천은 무한 스크롤이다.
  * 찌르기는 0.7초 동안 `되돌리기`로 기다렸다가 라우트 `clientAction`으로 보내고 loader 재검증으로 받은 목록을
- * 고친다. 성공은 손 모션으로만 알리고 토스트는 실패에만 띄운다.
+ * 고친다. 누르면 글자가 콕콕 찌르는 모션으로 반응하고 토스트는 실패에만 띄운다.
  */
 export function PokeScreen({ received }: { received: ReceivedPoke[] }) {
   const queryClient = useQueryClient();
@@ -239,7 +238,6 @@ function PokeRow({
   const fetcher = useFetcher<PokeActionData>({
     key: `poke:${person.profileId}`,
   });
-  const [labelRef, jab] = usePokeJab<HTMLSpanElement>();
   const reported = useRef<PokeActionData | undefined>(undefined);
 
   // 결과는 한 번만 알린다. 재검증으로 목록이 바뀌기 전에 `data`가 먼저 들어온다.
@@ -247,9 +245,8 @@ function PokeRow({
     const result = fetcher.data;
     if (!result || result === reported.current) return;
     reported.current = result;
-    if ("poked" in result && result.poked) jab();
     onResult(result);
-  }, [fetcher.data, jab, onResult]);
+  }, [fetcher.data, onResult]);
 
   return (
     <li className="flex items-center gap-3 rounded-lg px-1 py-2">
@@ -281,7 +278,6 @@ function PokeRow({
         busy={fetcher.state !== "idle"}
         waiting={waiting}
         strong={strong}
-        labelRef={labelRef}
       />
     </li>
   );
