@@ -75,8 +75,12 @@ export async function loadGroupHome(): Promise<GroupHomeItem[]> {
   if (requestsResult.error) throw requestsResult.error;
 
   const memberships = membershipsResult.data as MembershipWithGroup[];
+  const unpinnedOrder = memberships.length;
   const membershipByGroup = new Map(
-    memberships.map((membership) => [membership.groups.id, membership]),
+    memberships.map((membership, index) => [
+      membership.groups.id,
+      { ...membership, pinOrder: membership.pinned_at ? index : unpinnedOrder },
+    ]),
   );
   const requestedGroups = new Set(
     requestsResult.data.map((request) => request.group_id),
@@ -95,6 +99,11 @@ export async function loadGroupHome(): Promise<GroupHomeItem[]> {
       pinnedAt: membership?.pinned_at,
     });
   });
+  official.sort(
+    (a, b) =>
+      (membershipByGroup.get(a.group_id)?.pinOrder ?? unpinnedOrder) -
+      (membershipByGroup.get(b.group_id)?.pinOrder ?? unpinnedOrder),
+  );
 
   const mine = memberships
     .filter((membership) => membership.groups.kind === "unofficial")

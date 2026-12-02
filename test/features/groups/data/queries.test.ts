@@ -12,7 +12,62 @@ import {
   listGroupJoinRequests,
   listGroupMembers,
   loadGroupDetail,
+  loadGroupHome,
 } from "~/features/groups/data/queries";
+
+it("shows most recently pinned official groups first and restores normal order on unpin", async () => {
+  const [newest, previousPin, latestPin, oldest] = [
+    "newest",
+    "previous-pin",
+    "latest-pin",
+    "oldest",
+  ].map((id) => ({
+    id,
+    kind: "official",
+    icon_path: null,
+  }));
+  const response = (data: unknown) => ({ data, error: null });
+  const official = Promise.resolve(
+    response([newest, previousPin, latestPin, oldest]),
+  );
+  const previousMembership = {
+    groups: previousPin,
+    role: "member",
+    pinned_at: "2026-12-02T00:00:00+00:00",
+  };
+  const latestMembership = {
+    groups: latestPin,
+    role: "member",
+    pinned_at: "2026-12-02T00:00:00.001+00:00",
+  };
+  const order = vi
+    .fn()
+    .mockResolvedValueOnce(response([latestMembership, previousMembership]))
+    .mockResolvedValueOnce(
+      response([previousMembership, { ...latestMembership, pinned_at: null }]),
+    );
+  getSupabase.mockReturnValue({
+    from: (table: string) => {
+      if (table === "groups")
+        return { select: () => ({ eq: () => ({ order: () => official }) }) };
+      if (table === "group_memberships") return { select: () => ({ order }) };
+      return { select: () => Promise.resolve(response([])) };
+    },
+  });
+
+  expect((await loadGroupHome()).map(({ id }) => id)).toEqual([
+    "latest-pin",
+    "previous-pin",
+    "newest",
+    "oldest",
+  ]);
+  expect((await loadGroupHome()).map(({ id }) => id)).toEqual([
+    "previous-pin",
+    "newest",
+    "latest-pin",
+    "oldest",
+  ]);
+});
 
 /**
  * 명부와 가입 신청 목록은 `profiles.avatar_path`를 그대로 받는다. 서명하지 않으면 화면이
