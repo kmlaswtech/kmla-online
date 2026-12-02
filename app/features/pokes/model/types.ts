@@ -36,4 +36,6 @@ export interface PokeResult {
 
 export interface PokeState {
   waiting: boolean;
+  /** 방금 내가 푹 찔렀다. 서버는 돌려주지 않고 찌른 결과로만 채운다. */
+  strong?: boolean;
 }
