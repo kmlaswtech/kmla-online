@@ -22,8 +22,7 @@ import type {
 } from "~/features/groups/model/types";
 import {
   canUseCustomGroupSlug,
-  parseCohortList,
-  readCreateGroupForm,
+  readOfficialEligibilityForm,
 } from "~/features/groups/model/validation";
 import { cn } from "~/shared/lib/utils";
 import { Button } from "~/shared/ui/button";
@@ -129,23 +128,12 @@ export function GroupCreateForm({
       return;
     }
 
-    const form = readCreateGroupForm(new FormData(formRef.current));
-    const cohorts = parseCohortList(form.eligibleCohorts);
-    if (
-      cohorts === null ||
-      (form.eligibility === "cohorts" && cohorts.length === 0) ||
-      (form.eligibility === "profile_types" &&
-        form.eligibleProfileTypes.length === 0)
-    ) {
+    const read = readOfficialEligibilityForm(new FormData(formRef.current));
+    if ("error" in read) {
       submitCreate();
       return;
     }
-    const target = {
-      eligibility: form.eligibility,
-      profileTypes:
-        form.eligibility === "profile_types" ? form.eligibleProfileTypes : [],
-      cohorts: form.eligibility === "cohorts" ? cohorts : [],
-    };
+    const target = read.values;
     const label = formatOfficialGroupEligibility({
       eligibility: target.eligibility,
       eligible_profile_types: target.profileTypes,

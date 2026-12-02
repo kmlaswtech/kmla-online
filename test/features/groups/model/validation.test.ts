@@ -6,6 +6,7 @@ import {
   parseCohortList,
   readCreateGroupForm,
   readGroupSettingsForm,
+  readOfficialEligibility,
   validateCreateGroup,
 } from "~/features/groups/model/validation";
 
@@ -318,5 +319,58 @@ describe("group settings form", () => {
     expect(readGroupSettingsForm(missingLevel)).toEqual({
       error: "그룹 설정을 다시 확인해 주세요.",
     });
+  });
+});
+
+describe("official group eligibility input", () => {
+  it("keeps only the list the chosen target uses", () => {
+    expect(
+      readOfficialEligibility({
+        eligibility: "cohorts",
+        profileTypes: ["student"],
+        cohorts: "30 29",
+      }),
+    ).toEqual({
+      values: { eligibility: "cohorts", profileTypes: [], cohorts: [29, 30] },
+    });
+    expect(
+      readOfficialEligibility({
+        eligibility: "everyone",
+        profileTypes: ["student"],
+        cohorts: "29",
+      }),
+    ).toEqual({
+      values: { eligibility: "everyone", profileTypes: [], cohorts: [] },
+    });
+  });
+
+  it("names the field and reason when the target names no one", () => {
+    expect(
+      readOfficialEligibility({
+        eligibility: "profile_types",
+        profileTypes: [],
+        cohorts: "",
+      }),
+    ).toEqual({
+      field: "eligibleProfileTypes",
+      error: "사용자 유형을 하나 이상 선택해 주세요.",
+    });
+    expect(
+      readOfficialEligibility({
+        eligibility: "cohorts",
+        profileTypes: [],
+        cohorts: "29기",
+      }),
+    ).toEqual({
+      field: "eligibleCohorts",
+      error: "기수는 1부터 100 사이의 숫자로 입력해 주세요.",
+    });
+    expect(
+      readOfficialEligibility({
+        eligibility: "" as never,
+        profileTypes: [],
+        cohorts: "",
+      }),
+    ).toEqual({ field: "eligibility", error: "가입 대상을 선택해 주세요." });
   });
 });

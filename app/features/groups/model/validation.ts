@@ -9,6 +9,7 @@ import type {
   GroupPostingPolicy,
   GroupProfileType,
   GroupVisibility,
+  OfficialGroupEligibilityValues,
   UpdateGroupSettingsValues,
 } from "~/features/groups/model/types";
 
@@ -100,25 +101,76 @@ export function canUseCustomGroupSlug(
   return kind === "official" || visibility === "public";
 }
 
+/**
+ * 공식 그룹 가입 대상 입력을 RPC 값으로 읽는다(§7.1). 고른 종류가 쓰는 목록만 남기고, 아무도 가리키지
+ * 않으면 어느 입력란이 왜 틀렸는지 돌려준다. 생성 폼, 설정 카드, 상세 route가 함께 쓴다.
+ */
+export function readOfficialEligibility(input: {
+  eligibility: GroupEligibility;
+  profileTypes: readonly GroupProfileType[];
+  cohorts: string;
+}):
+  | { values: OfficialGroupEligibilityValues }
+  | {
+      field: "eligibility" | "eligibleProfileTypes" | "eligibleCohorts";
+      error: string;
+    } {
+  if (!ELIGIBILITIES.has(input.eligibility)) {
+    return { field: "eligibility", error: "가입 대상을 선택해 주세요." };
+  }
+  if (input.eligibility === "profile_types") {
+    if (input.profileTypes.length === 0) {
+      return {
+        field: "eligibleProfileTypes",
+        error: "사용자 유형을 하나 이상 선택해 주세요.",
+      };
+    }
+    return {
+      values: {
+        eligibility: "profile_types",
+        profileTypes: [...input.profileTypes],
+        cohorts: [],
+      },
+    };
+  }
+  if (input.eligibility === "cohorts") {
+    const cohorts = parseCohortList(input.cohorts);
+    if (cohorts === null) {
+      return {
+        field: "eligibleCohorts",
+        error: "기수는 1부터 100 사이의 숫자로 입력해 주세요.",
+      };
+    }
+    if (cohorts.length === 0) {
+      return {
+        field: "eligibleCohorts",
+        error: "기수를 하나 이상 입력해 주세요.",
+      };
+    }
+    return { values: { eligibility: "cohorts", profileTypes: [], cohorts } };
+  }
+  return { values: { eligibility: "everyone", profileTypes: [], cohorts: [] } };
+}
+
+/** `eligibility`, `eligibleProfileTypes`, `eligibleCohorts` 필드를 가진 폼을 읽는다. */
+export function readOfficialEligibilityForm(formData: FormData) {
+  return readOfficialEligibility({
+    eligibility: formText(formData, "eligibility") as GroupEligibility,
+    profileTypes: readProfileTypes(formData, "eligibleProfileTypes"),
+    cohorts: formText(formData, "eligibleCohorts"),
+  });
+}
+
 function validateOfficialTarget(
   values: CreateGroupValues,
   errors: CreateGroupErrors,
 ): void {
-  if (!ELIGIBILITIES.has(values.eligibility)) {
-    errors.eligibility = "가입 대상을 선택해 주세요.";
-  } else if (
-    values.eligibility === "profile_types" &&
-    values.eligibleProfileTypes.length === 0
-  ) {
-    errors.eligibleProfileTypes = "사용자 유형을 하나 이상 선택해 주세요.";
-  } else if (values.eligibility === "cohorts") {
-    const cohorts = parseCohortList(values.eligibleCohorts);
-    if (cohorts === null) {
-      errors.eligibleCohorts = "기수는 1부터 100 사이의 숫자로 입력해 주세요.";
-    } else if (cohorts.length === 0) {
-      errors.eligibleCohorts = "기수를 하나 이상 입력해 주세요.";
-    }
-  }
+  const target = readOfficialEligibility({
+    eligibility: values.eligibility,
+    profileTypes: values.eligibleProfileTypes,
+    cohorts: values.eligibleCohorts,
+  });
+  if ("error" in target) errors[target.field] = target.error;
 }
 
 function validateUnofficialAccess(

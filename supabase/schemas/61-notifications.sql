@@ -2050,7 +2050,8 @@ begin
     and private.current_profile_id() is not null
     and private.current_profile_id() is distinct from new.profile_id then
     perform private.emit_notification(
-      'official-group-joined:' || new.group_id::text || ':' || new.profile_id::text,
+      -- 가입 대상에서 빠졌다 다시 들어오면 새 알림이다. 멤버십마다 새로 생기는 ID로 구분한다.
+      'official-group-joined:' || new.id::text,
       new.profile_id, 'official_group_joined', 'normal', 'group', 'system', null,
       group_record.name, null, '공식 그룹에 자동 가입되었습니다.', new.group_id
     );

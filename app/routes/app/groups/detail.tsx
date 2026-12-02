@@ -32,9 +32,8 @@ import {
   setGroupPinned,
   setGroupMemberRole,
   transferGroupOwnership,
-  parseCohortList,
   readGroupSettingsForm,
-  readProfileTypes,
+  readOfficialEligibilityForm,
   updateGroupSettings,
   updateOfficialGroupEligibility,
 } from "~/features/groups";
@@ -384,29 +383,12 @@ export async function clientAction({
         return data({ error: settings.error }, { status: 400 });
       await updateGroupSettings(groupId, settings.values);
     } else if (intent === "update-eligibility") {
-      const eligibility = formData.get("eligibility");
-      const rawCohorts = formData.get("eligibleCohorts");
-      const cohorts = parseCohortList(
-        typeof rawCohorts === "string" ? rawCohorts : "",
-      );
-      const profileTypes = readProfileTypes(formData, "eligibleProfileTypes");
-      if (
-        typeof groupId !== "string" ||
-        (eligibility !== "everyone" &&
-          eligibility !== "profile_types" &&
-          eligibility !== "cohorts") ||
-        (eligibility === "profile_types" && profileTypes.length === 0) ||
-        (eligibility === "cohorts" && !cohorts?.length)
-      )
-        return data(
-          { error: "가입 대상을 다시 확인해 주세요." },
-          { status: 400 },
-        );
-      await updateOfficialGroupEligibility(groupId, {
-        eligibility,
-        profileTypes,
-        cohorts: cohorts ?? [],
-      });
+      if (typeof groupId !== "string")
+        return data({ error: "그룹을 찾을 수 없습니다." }, { status: 400 });
+      const target = readOfficialEligibilityForm(formData);
+      if ("error" in target)
+        return data({ error: target.error }, { status: 400 });
+      await updateOfficialGroupEligibility(groupId, target.values);
     } else if (intent === "pin") {
       if (typeof groupId !== "string")
         return data({ error: "그룹을 찾을 수 없습니다." }, { status: 400 });

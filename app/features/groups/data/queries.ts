@@ -18,7 +18,8 @@ import type {
   OfficialGroupEligibilityValues,
 } from "~/features/groups/model/types";
 import { createGroupMediaUrls } from "~/features/groups/data/files";
-import { eligibilityArgs, sqlNull } from "~/features/groups/data/mutations";
+import { eligibilityArgs } from "~/features/groups/data/rpc-args";
+import { sqlNull } from "~/shared/supabase/rpc";
 import { createProfileMediaUrls } from "~/features/profiles/data/media";
 
 const GROUP_COLUMNS =

@@ -18,10 +18,7 @@ import type {
   OfficialGroupEligibilityChange,
   OfficialGroupEligibilityValues,
 } from "~/features/groups/model/types";
-import {
-  parseCohortList,
-  readProfileTypes,
-} from "~/features/groups/model/validation";
+import { readOfficialEligibilityForm } from "~/features/groups/model/validation";
 import { ConfirmDialog } from "~/shared/components/confirm-dialog";
 import { Button } from "~/shared/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "~/shared/ui/card";
@@ -35,11 +32,6 @@ const ELIGIBILITY_OPTIONS: readonly [GroupEligibility, string][] = [
   ["profile_types", "사용자 유형"],
   ["cohorts", "기수"],
 ];
-
-function formText(formData: FormData, key: string): string {
-  const value = formData.get(key);
-  return typeof value === "string" ? value : "";
-}
 
 function describeChange({
   addedCount,
@@ -91,29 +83,13 @@ export function EligibilitySettings({
   const readValues = (
     form: HTMLFormElement,
   ): OfficialGroupEligibilityValues | null => {
-    const formData = new FormData(form);
-    const profileTypes =
-      eligibility === "profile_types"
-        ? readProfileTypes(formData, "eligibleProfileTypes")
-        : [];
-    const cohorts =
-      eligibility === "cohorts"
-        ? parseCohortList(formText(formData, "eligibleCohorts"))
-        : [];
-    if (eligibility === "profile_types" && profileTypes.length === 0) {
-      setInputError("사용자 유형을 하나 이상 선택해 주세요.");
-      return null;
-    }
-    if (cohorts === null) {
-      setInputError("기수는 1부터 100 사이의 숫자로 입력해 주세요.");
-      return null;
-    }
-    if (eligibility === "cohorts" && cohorts.length === 0) {
-      setInputError("기수를 하나 이상 입력해 주세요.");
+    const target = readOfficialEligibilityForm(new FormData(form));
+    if ("error" in target) {
+      setInputError(target.error);
       return null;
     }
     setInputError(null);
-    return { eligibility, profileTypes, cohorts };
+    return target.values;
   };
 
   return (
@@ -171,6 +147,7 @@ export function EligibilitySettings({
                   <FieldLabel htmlFor="group-eligibility">가입 대상</FieldLabel>
                   <NativeSelect
                     id="group-eligibility"
+                    name="eligibility"
                     value={eligibility}
                     onChange={(event) =>
                       setEligibility(event.target.value as GroupEligibility)
