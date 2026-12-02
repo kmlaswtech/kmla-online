@@ -31,13 +31,13 @@ export function PokeButton({
     queryFn: () => getPokeState(profileId),
   });
   const [poking, setPoking] = useState(false);
+  // 서버 상태는 푹 여부를 돌려주지 않아 다시 읽으면 지워진다. 이 버튼에 있는 동안만 기억한다.
+  const [strong, setStrong] = useState(false);
   const [burstKey, setBurstKey] = useState<number | null>(null);
   const [labelRef, jab] = usePokeJab<HTMLSpanElement>();
   const waiting = state?.waiting ?? false;
-  const undoable = usePokeUndo({
-    send: () => void poke(),
-    sendOnLeave: () => void pokeProfile(profileId).catch(() => undefined),
-  });
+  // 버튼이 사라진 뒤에 보내도 캐시는 고쳐지고 실패 토스트도 뜬다.
+  const undoable = usePokeUndo(() => void poke());
 
   async function poke() {
     setPoking(true);
@@ -45,8 +45,8 @@ export function PokeButton({
       const result = await pokeProfile(profileId);
       queryClient.setQueryData<PokeState>(pokeKeys.state(profileId), {
         waiting: true,
-        strong: result.strong,
       });
+      setStrong(result.strong);
       if (result.poked) jab();
       if (result.strong) setBurstKey(Date.now());
     } catch {
@@ -63,14 +63,14 @@ export function PokeButton({
         variant="secondary"
         size="sm"
         className={className}
-        disabled={poking || waiting}
+        disabled={!undoable.pending && (poking || waiting)}
         onClick={undoable.pending ? undoable.undo : undoable.start}
       >
         <span ref={labelRef} className="inline-block">
           {pokeButtonLabel({
             pending: undoable.pending,
             waiting,
-            strong: state?.strong ?? false,
+            strong,
           })}
         </span>
       </Button>

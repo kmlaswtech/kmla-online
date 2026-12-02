@@ -7,7 +7,7 @@ import { toast } from "sonner";
 import { notificationKeys } from "~/features/notifications/data/cache";
 import { StrongPokeBurst } from "~/features/pokes/components/strong-poke-burst";
 import { pokeKeys, pokeSuggestionsQuery } from "~/features/pokes/data/cache";
-import { markMyPokesSeen, pokeProfile } from "~/features/pokes/data/mutations";
+import { markMyPokesSeen } from "~/features/pokes/data/mutations";
 import { closePokeNotifications } from "~/features/pokes/data/push-cards";
 import { usePokeJab } from "~/features/pokes/hooks/use-poke-jab";
 import { usePokeUndo } from "~/features/pokes/hooks/use-poke-undo";
@@ -248,15 +248,14 @@ function PokeRow({
   const [labelRef, jab] = usePokeJab<HTMLSpanElement>();
   const reported = useRef<PokeActionData | undefined>(undefined);
   const submitting = fetcher.state !== "idle";
-  const undoable = usePokeUndo({
-    send: () =>
+  // 키가 있는 fetcher는 행이 사라져도 남는다. 추천에서 받은 목록으로 옮겨 다시 그려진 행이 같은 결과를 받는다.
+  const undoable = usePokeUndo(
+    () =>
       void fetcher.submit(
         { intent: "poke", profileId: String(person.profileId) },
         { method: "post", action: "/pokes" },
       ),
-    sendOnLeave: () =>
-      void pokeProfile(person.profileId).catch(() => undefined),
-  });
+  );
 
   // 결과는 한 번만 알린다. 재검증으로 목록이 바뀌기 전에 `data`가 먼저 들어온다.
   useEffect(() => {
@@ -290,7 +289,7 @@ function PokeRow({
         type="button"
         variant="secondary"
         size="sm"
-        disabled={submitting || waiting}
+        disabled={!undoable.pending && (submitting || waiting)}
         onClick={undoable.pending ? undoable.undo : undoable.start}
       >
         <span ref={labelRef} className="inline-block">
