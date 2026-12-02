@@ -69,9 +69,6 @@ ALTER TABLE "public"."groups"
 ALTER TABLE "public"."groups"
   ADD COLUMN "eligible_cohorts" smallint[];
 
-ALTER TABLE "public"."groups"
-  ADD COLUMN "last_posted_at" timestamp WITH time zone;
-
 -- 기존 공식 그룹은 재학생 대상이다. 공개 그룹은 지금까지 찾고 가입하던 재학생·졸업생에게 공개하고,
 -- 승인 가입과 초대 전용은 비공개 승인 가입이 된다.
 UPDATE public.groups
@@ -103,16 +100,6 @@ WHERE membership.group_id = group_record.id
     AND profile.status = 'accepted'
     AND profile.deleted_at IS NULL
   );
-
-UPDATE public.groups AS group_record
-SET last_posted_at = latest.published_at
-FROM (
-  SELECT post.group_id, max(post.published_at) AS published_at
-  FROM public.posts AS post
-  WHERE post.kind = 'group' AND post.published_at IS NOT NULL
-  GROUP BY post.group_id
-) AS latest
-WHERE latest.group_id = group_record.id;
 
 -- 알림 수준 `none`은 `direct`로 옮긴다. 그룹별 Push 설정은 이전하지 않는다(§7.16).
 UPDATE public.group_memberships

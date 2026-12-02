@@ -639,26 +639,6 @@ begin
 end;
 $function$;
 
-CREATE OR REPLACE FUNCTION private.touch_group_last_posted_at()
-  RETURNS TRIGGER
-  LANGUAGE plpgsql
-  SECURITY DEFINER
-  SET search_path TO ''
-  AS $function$
-begin
-  -- 그룹 목록은 각 묶음 안에서 최근 게시물 활동 순서로 놓는다(§7.3). 발행 시각만 본다.
-  if new.kind = 'group'
-    and new.published_at is not null
-    and (tg_op = 'INSERT' or old.published_at is null) then
-    update public.groups as group_record
-    set last_posted_at = new.published_at
-    where group_record.id = new.group_id
-      and (group_record.last_posted_at is null or group_record.last_posted_at < new.published_at);
-  end if;
-  return new;
-end;
-$function$;
-
 CREATE OR REPLACE FUNCTION public.approve_group_join_request (
   p_group_id   uuid,
   p_request_id uuid
@@ -1443,11 +1423,6 @@ CREATE TRIGGER groups_notify_changed
   FOR EACH ROW
   EXECUTE FUNCTION private.notify_group_changed();
 
-CREATE TRIGGER posts_touch_group_last_posted_at
-  AFTER INSERT OR UPDATE OF published_at ON public.posts
-  FOR EACH ROW
-  EXECUTE FUNCTION private.touch_group_last_posted_at();
-
 CREATE TRIGGER profiles_sync_official_memberships
   AFTER INSERT OR UPDATE OF status, TYPE, cohort, is_returning_student, deleted_at ON public.profiles
   FOR EACH ROW
@@ -1484,8 +1459,6 @@ REVOKE ALL ON FUNCTION "private"."official_group_eligible"(public.groups, public
 REVOKE ALL ON FUNCTION "private"."sync_official_group_members"(uuid) FROM PUBLIC;
 
 REVOKE ALL ON FUNCTION "private"."sync_profile_official_memberships"() FROM PUBLIC;
-
-REVOKE ALL ON FUNCTION "private"."touch_group_last_posted_at"() FROM PUBLIC;
 
 GRANT EXECUTE
   ON FUNCTION
@@ -1626,3 +1599,43 @@ begin
   end if;
 end;
 $function$;
+
+CREATE OR REPLACE FUNCTION public.get_my_group_last_posted_at()
+  RETURNS TABLE (
+    group_id       uuid,
+    last_posted_at timestamp with time zone
+  )
+  LANGUAGE plpgsql
+  STABLE
+  SECURITY DEFINER
+  SET search_path TO ''
+  AS $function$
+declare
+  caller_id bigint := private.current_profile_id();
+begin
+  if auth.uid() is null or caller_id is null then
+    raise exception 'accepted profile required' using errcode = '42501';
+  end if;
+
+  return query
+  select membership.group_id, (
+    select post.published_at
+    from public.posts as post
+    where post.group_id = membership.group_id
+      and post.kind = 'group'
+      and post.published_at is not null
+    order by post.published_at desc
+    limit 1
+  )
+  from public.group_memberships as membership
+  where membership.profile_id = caller_id;
+end;
+$function$;
+
+REVOKE ALL ON FUNCTION "public"."get_my_group_last_posted_at"() FROM PUBLIC, "anon", "service_role";
+
+GRANT EXECUTE ON FUNCTION "public"."get_my_group_last_posted_at"() TO "authenticated";
+
+REVOKE ALL ON FUNCTION "public"."get_my_group_last_posted_at"() FROM "postgres";
+
+GRANT EXECUTE ON FUNCTION "public"."get_my_group_last_posted_at"() TO "postgres";

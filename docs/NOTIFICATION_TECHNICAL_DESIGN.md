@@ -146,7 +146,7 @@ outbox 행의 원본은 알림, 메시지, 이용 정지 중 정확히 하나다
 - `get_my_recent_unread_notification_count`
 - `get_my_notification_preferences`
 - `update_my_notification_preferences`
-- `set_my_group_notification_preferences`
+- `set_my_group_notification_level`
 - `register_my_web_push_subscription`
 - `unregister_my_web_push_subscription`
 - `get_my_web_push_status`

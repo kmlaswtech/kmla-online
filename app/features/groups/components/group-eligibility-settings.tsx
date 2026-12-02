@@ -7,7 +7,7 @@ import {
   ActionStatus,
   FormActions,
 } from "~/features/groups/components/group-settings-form";
-import { previewOfficialGroupEligibility } from "~/features/groups/data/mutations";
+import { previewOfficialGroupEligibility } from "~/features/groups/data/queries";
 import {
   formatOfficialGroupEligibility,
   getGroupErrorMessage,

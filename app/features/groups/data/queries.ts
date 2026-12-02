@@ -14,12 +14,15 @@ import type {
   GroupMemberRole,
   GroupNewPostCounts,
   GroupSummary,
+  OfficialGroupEligibilityChange,
+  OfficialGroupEligibilityValues,
 } from "~/features/groups/model/types";
 import { createGroupMediaUrls } from "~/features/groups/data/files";
+import { eligibilityArgs, sqlNull } from "~/features/groups/data/mutations";
 import { createProfileMediaUrls } from "~/features/profiles/data/media";
 
 const GROUP_COLUMNS =
-  "id, slug, name, description, kind, visibility, join_method, audience_profile_types, eligibility, eligible_profile_types, eligible_cohorts, default_notification_level, identity_policy, posting_policy, icon_path, cover_path, member_count, last_posted_at" as const;
+  "id, slug, name, description, kind, visibility, join_method, audience_profile_types, eligibility, eligible_profile_types, eligible_cohorts, default_notification_level, identity_policy, posting_policy, icon_path, cover_path, member_count" as const;
 const GROUP_DETAIL_COLUMNS = `${GROUP_COLUMNS}, hide_staff_roles` as const;
 /** `create_group`이 비공개 그룹에 붙이는 임의 주소(7바이트 hex). 사용자 지정 주소는 15자까지라 겹칠 수 있다. */
 const GENERATED_SLUG_PATTERN = /^[0-9a-f]{14}$/;
@@ -35,12 +38,24 @@ interface MembershipWithGroup {
  * 가입하지 않은 그룹은 목록에 없다. 공식 그룹도 가입 대상이면 이미 멤버다.
  */
 export async function loadGroupHome(): Promise<GroupHomeItem[]> {
-  const { data, error } = await getSupabase()
-    .from("group_memberships")
-    .select(`role, pinned_at, groups!inner(${GROUP_COLUMNS})`);
-  if (error) throw error;
+  const supabase = getSupabase();
+  const [membershipsResult, lastPostsResult] = await Promise.all([
+    supabase
+      .from("group_memberships")
+      .select(`role, pinned_at, groups!inner(${GROUP_COLUMNS})`),
+    supabase.rpc("get_my_group_last_posted_at"),
+  ]);
+  if (membershipsResult.error) throw membershipsResult.error;
+  if (lastPostsResult.error) throw lastPostsResult.error;
 
-  const memberships = data as MembershipWithGroup[];
+  const memberships = membershipsResult.data as MembershipWithGroup[];
+  // 최신 글이 없는 그룹은 `null`로 온다. 생성 타입은 `returns table` 열을 non-null로 적는다.
+  const lastPostedAt = new Map<string, string | null>(
+    (lastPostsResult.data ?? []).map((row) => [
+      row.group_id,
+      row.last_posted_at,
+    ]),
+  );
   const urls = await createGroupMediaUrls(
     memberships.map((membership) => membership.groups.icon_path),
   );
@@ -50,6 +65,7 @@ export async function loadGroupHome(): Promise<GroupHomeItem[]> {
     membership_state: "member",
     member_role: role,
     pinned_at,
+    last_posted_at: lastPostedAt.get(group.id) ?? null,
     icon_path: group.icon_path ? (urls.get(group.icon_path) ?? null) : null,
     cover_path: null,
   }));
@@ -227,7 +243,6 @@ async function loadGroupLinkPreview(slug: string): Promise<GroupDetail | null> {
     icon_path: null,
     cover_path: null,
     member_count: preview.member_count ?? 0,
-    last_posted_at: null,
     hide_staff_roles: false,
     membership_state: requestedAt ? "requested" : "none",
     member_role: null,
@@ -310,4 +325,24 @@ export async function getGroupInvitePreview(
   });
   if (error) throw error;
   return data?.[0] ?? null;
+}
+
+/**
+ * 가입 대상을 바꾸면 자동 가입·제거될 인원(§7.14). 그룹을 만들기 전이면 `groupId`를 비운다(§7.7).
+ * 앱 관리자만 부를 수 있다.
+ */
+export async function previewOfficialGroupEligibility(
+  groupId: string | null,
+  values: OfficialGroupEligibilityValues,
+): Promise<OfficialGroupEligibilityChange> {
+  const { data, error } = await getSupabase().rpc(
+    "preview_official_group_eligibility",
+    { p_group_id: sqlNull(groupId), ...eligibilityArgs(values) },
+  );
+  if (error) throw error;
+  const counts = data?.[0];
+  return {
+    addedCount: counts?.added_count ?? 0,
+    removedCount: counts?.removed_count ?? 0,
+  };
 }

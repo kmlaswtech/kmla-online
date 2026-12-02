@@ -4,7 +4,6 @@ import { data, Link } from "react-router";
 
 import { defineAppChrome, PageHeader, useAppShell } from "~/features/app-shell";
 import {
-  cancelGroupJoinRequest,
   getGroupErrorMessage,
   groupHomeQuery,
   groupKeys,
@@ -12,14 +11,11 @@ import {
   type GroupHomeItem,
   type GroupNewPostCounts,
   groupNewPostCountsQuery,
-  joinGroup,
-  requestGroupJoin,
   setGroupPinned,
 } from "~/features/groups";
 import type { Route } from "./+types/index";
 import { Button } from "~/shared/ui/button";
 import { getQueryClient } from "~/shared/lib/query-client";
-import { resetFeed } from "~/features/feed";
 
 export const handle = defineAppChrome({
   header: "sticky",
@@ -67,24 +63,15 @@ export async function clientAction({ request }: Route.ClientActionArgs) {
     return data({ error: "그룹을 찾을 수 없습니다." }, { status: 400 });
   }
 
+  // 그룹 홈에는 가입한 그룹만 있어 고정만 받는다. 가입·요청은 찾기와 상세 화면이 맡는다.
+  if (intent !== "pin") {
+    return data({ error: "지원하지 않는 요청입니다." }, { status: 400 });
+  }
+
   try {
-    if (intent === "pin") {
-      await setGroupPinned(
-        groupId,
-        profileId,
-        formData.get("pinned") === "true",
-      );
-    } else if (intent === "join") {
-      await joinGroup(groupId, profileId);
-    } else if (intent === "request") {
-      await requestGroupJoin(groupId, profileId);
-    } else if (intent === "cancel-request") {
-      await cancelGroupJoinRequest(groupId, profileId);
-    } else {
-      return data({ error: "지원하지 않는 요청입니다." }, { status: 400 });
-    }
+    await setGroupPinned(groupId, profileId, formData.get("pinned") === "true");
     const queryClient = getQueryClient();
-    const tasks = [
+    await Promise.all([
       queryClient.invalidateQueries({
         queryKey: groupKeys.home(),
         refetchType: "none",
@@ -93,21 +80,7 @@ export async function clientAction({ request }: Route.ClientActionArgs) {
         queryKey: groupKeys.details(),
         refetchType: "none",
       }),
-    ];
-    if (intent !== "pin") {
-      tasks.push(
-        queryClient.invalidateQueries({
-          queryKey: groupKeys.discoveries(),
-          refetchType: "none",
-        }),
-        queryClient.invalidateQueries({
-          queryKey: groupKeys.memberLists(groupId),
-          refetchType: "none",
-        }),
-      );
-    }
-    if (intent === "join") tasks.push(resetFeed(queryClient));
-    await Promise.all(tasks);
+    ]);
     return data({ ok: true });
   } catch (error) {
     return data({ error: getGroupErrorMessage(error) }, { status: 400 });

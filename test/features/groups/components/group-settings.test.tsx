@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { type createRoutesStub, data } from "react-router";
 
 const previewEligibility = vi.hoisted(() => vi.fn());
-vi.mock("~/features/groups/data/mutations", async (importOriginal) => ({
+vi.mock("~/features/groups/data/queries", async (importOriginal) => ({
   ...(await importOriginal<object>()),
   previewOfficialGroupEligibility: previewEligibility,
 }));
@@ -26,7 +26,6 @@ const group: GroupDetail = {
   eligible_profile_types: null,
   eligible_cohorts: null,
   default_notification_level: "all",
-  last_posted_at: null,
   identity_policy: "identified",
   posting_policy: "members",
   hide_staff_roles: false,

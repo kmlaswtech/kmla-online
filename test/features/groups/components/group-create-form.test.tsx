@@ -2,7 +2,7 @@ import { redirect, useNavigationType } from "react-router";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const previewEligibility = vi.hoisted(() => vi.fn());
-vi.mock("~/features/groups/data/mutations", async (importOriginal) => ({
+vi.mock("~/features/groups/data/queries", async (importOriginal) => ({
   ...(await importOriginal<object>()),
   previewOfficialGroupEligibility: previewEligibility,
 }));

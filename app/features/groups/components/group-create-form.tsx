@@ -5,7 +5,7 @@ import { Form, Link } from "react-router";
 import { useBackLinkClick } from "~/features/app-shell";
 import { GroupConfirmDialog } from "~/features/groups/components/group-confirm-dialog";
 import { ProfileTypeCheckboxes } from "~/features/groups/components/group-policy-settings";
-import { previewOfficialGroupEligibility } from "~/features/groups/data/mutations";
+import { previewOfficialGroupEligibility } from "~/features/groups/data/queries";
 import {
   formatOfficialGroupEligibility,
   getGroupJoinMethodLabel,

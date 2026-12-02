@@ -679,7 +679,6 @@ export type Database = {
           identity_policy: Database["public"]["Enums"]["group_identity_policy"]
           join_method: Database["public"]["Enums"]["group_join_method"] | null
           kind: Database["public"]["Enums"]["group_kind"]
-          last_posted_at: string | null
           member_count: number
           name: string
           posting_policy: Database["public"]["Enums"]["group_posting_policy"]
@@ -708,7 +707,6 @@ export type Database = {
           identity_policy: Database["public"]["Enums"]["group_identity_policy"]
           join_method?: Database["public"]["Enums"]["group_join_method"] | null
           kind: Database["public"]["Enums"]["group_kind"]
-          last_posted_at?: string | null
           member_count?: number
           name: string
           posting_policy: Database["public"]["Enums"]["group_posting_policy"]
@@ -736,7 +734,6 @@ export type Database = {
           identity_policy?: Database["public"]["Enums"]["group_identity_policy"]
           join_method?: Database["public"]["Enums"]["group_join_method"] | null
           kind?: Database["public"]["Enums"]["group_kind"]
-          last_posted_at?: string | null
           member_count?: number
           name?: string
           posting_policy?: Database["public"]["Enums"]["group_posting_policy"]
@@ -2506,6 +2503,13 @@ export type Database = {
         Returns: {
           expires_at: string
           reason: string
+        }[]
+      }
+      get_my_group_last_posted_at: {
+        Args: Record<PropertyKey, never>
+        Returns: {
+          group_id: string
+          last_posted_at: string
         }[]
       }
       get_my_group_new_post_counts: {
