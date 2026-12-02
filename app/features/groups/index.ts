@@ -23,7 +23,6 @@ export {
   issueGroupInvite,
   joinGroup,
   leaveGroup,
-  previewOfficialGroupEligibility,
   rejectGroupJoinRequest,
   requestGroupJoin,
   revokeGroupInvite,
@@ -41,6 +40,7 @@ export {
   listGroupMembers,
   loadGroupDetail,
   loadGroupHome,
+  previewOfficialGroupEligibility,
 } from "~/features/groups/data/queries";
 export {
   getGroupErrorMessage,

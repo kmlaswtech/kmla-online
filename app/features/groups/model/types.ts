@@ -40,11 +40,12 @@ export type GroupSummary = Pick<
   | "icon_path"
   | "cover_path"
   | "member_count"
-  | "last_posted_at"
 >;
 
 export type GroupHomeItem = GroupSummary & {
   group_id: GroupRow["id"];
+  /** 그룹의 최신 게시물 발행 시각. 목록 정렬에만 쓴다(§7.3). */
+  last_posted_at: string | null;
   membership_state: GroupMembershipState;
   member_role: GroupMemberRole | null;
   pinned_at: string | null;

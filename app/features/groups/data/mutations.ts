@@ -16,7 +16,7 @@ import { uploadGroupMedia } from "~/features/groups/data/files";
  * 생성된 RPC 인자 타입은 SQL `null`을 표현하지 못한다. 공식 그룹의 공개 여부처럼 RPC가 `null`로
  * 받아야 하는 인자에만 쓴다.
  */
-function sqlNull<T>(value: T | null): T {
+export function sqlNull<T>(value: T | null): T {
   return value as T;
 }
 
@@ -206,7 +206,7 @@ export async function updateGroupSettings(
   if (error) throw error;
 }
 
-function eligibilityArgs(values: OfficialGroupEligibilityValues) {
+export function eligibilityArgs(values: OfficialGroupEligibilityValues) {
   return {
     p_eligibility: values.eligibility,
     p_eligible_profile_types: sqlNull(
@@ -215,26 +215,6 @@ function eligibilityArgs(values: OfficialGroupEligibilityValues) {
     p_eligible_cohorts: sqlNull(
       values.eligibility === "cohorts" ? values.cohorts : null,
     ),
-  };
-}
-
-/**
- * 가입 대상을 바꾸면 자동 가입·제거될 인원(§7.14). 그룹을 만들기 전이면 `groupId`를 비운다(§7.7).
- * 앱 관리자만 부를 수 있다.
- */
-export async function previewOfficialGroupEligibility(
-  groupId: string | null,
-  values: OfficialGroupEligibilityValues,
-): Promise<OfficialGroupEligibilityChange> {
-  const { data, error } = await getSupabase().rpc(
-    "preview_official_group_eligibility",
-    { p_group_id: sqlNull(groupId), ...eligibilityArgs(values) },
-  );
-  if (error) throw error;
-  const counts = data?.[0];
-  return {
-    addedCount: counts?.added_count ?? 0,
-    removedCount: counts?.removed_count ?? 0,
   };
 }
 

@@ -1706,7 +1706,6 @@ CREATE TABLE IF NOT EXISTS "public"."groups" (
     "eligible_profile_types" "public"."profile_type"[],
     "eligible_cohorts" smallint[],
     "default_notification_level" "public"."group_notification_level" DEFAULT 'all'::"public"."group_notification_level" NOT NULL,
-    "last_posted_at" timestamp with time zone,
     "identity_policy" "public"."group_identity_policy" NOT NULL,
     "posting_policy" "public"."group_posting_policy" NOT NULL,
     "hide_staff_roles" boolean DEFAULT false NOT NULL,

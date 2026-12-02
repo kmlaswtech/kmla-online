@@ -20,7 +20,6 @@ const baseGroup: GroupDetail = {
   eligible_profile_types: null,
   eligible_cohorts: null,
   default_notification_level: "all",
-  last_posted_at: null,
   identity_policy: "identified",
   posting_policy: "members",
   hide_staff_roles: false,

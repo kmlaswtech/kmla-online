@@ -12,6 +12,7 @@ import {
   listGroupJoinRequests,
   listGroupMembers,
   loadGroupDetail,
+  loadGroupHome,
 } from "~/features/groups/data/queries";
 
 /**
@@ -161,5 +162,49 @@ describe("group detail link preview", () => {
 
     await expect(loadGroupDetail("film-circle")).resolves.toBeNull();
     expect(rpc).toHaveBeenCalledOnce();
+  });
+});
+
+/** 최근 게시물 활동 순서(§7.3)는 저장 열이 아니라 RPC로 읽어 그룹 홈 항목에 붙인다. */
+describe("group home last posts", () => {
+  beforeEach(() => vi.clearAllMocks());
+
+  it("attaches each group's newest post time from the RPC", async () => {
+    const membershipQuery = {
+      select: () =>
+        Promise.resolve({
+          data: [
+            {
+              role: "member",
+              pinned_at: null,
+              groups: { id: "busy", name: "활발한 모임", icon_path: null },
+            },
+            {
+              role: "owner",
+              pinned_at: null,
+              groups: { id: "quiet", name: "조용한 모임", icon_path: null },
+            },
+          ],
+          error: null,
+        }),
+    };
+    const rpc = vi.fn().mockResolvedValue({
+      data: [
+        { group_id: "busy", last_posted_at: "2026-12-02T10:00:00Z" },
+        { group_id: "quiet", last_posted_at: null },
+      ],
+      error: null,
+    });
+    getSupabase.mockReturnValue({ from: () => membershipQuery, rpc });
+
+    const groups = await loadGroupHome();
+
+    expect(rpc).toHaveBeenCalledWith("get_my_group_last_posted_at");
+    expect(
+      groups.map(({ group_id, last_posted_at }) => [group_id, last_posted_at]),
+    ).toEqual([
+      ["busy", "2026-12-02T10:00:00Z"],
+      ["quiet", null],
+    ]);
   });
 });

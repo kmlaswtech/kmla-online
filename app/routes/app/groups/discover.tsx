@@ -105,7 +105,6 @@ export default function GroupDiscoverPage({
   const { profile } = useAppShell();
   const [searchExpanded, setSearchExpanded] = useState(false);
   const searchOpen = searchExpanded || Boolean(loaderData.query);
-  if (profile.type === "teacher") return null;
 
   return (
     <>
