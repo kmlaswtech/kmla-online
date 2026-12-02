@@ -336,6 +336,7 @@ describe("GroupPostsPanel", () => {
           queryKey: groupKeys.posts("group-id", null),
           queryFn: () => listGroupPosts() as Promise<GroupPostPage>,
           initialPageParam: null,
+          getNextPageParam: (page) => page.nextCursor,
         })
         .catch(() => undefined),
     );

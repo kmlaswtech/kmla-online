@@ -7,28 +7,30 @@ React Router 8 (SPA, `ssr: false`) · Supabase · shadcn/ui (Base UI) + Tailwind
 
 ## 시작하기
 
-Node는 `.nvmrc` 버전을, 로컬 Supabase에는 Docker Desktop이 필요합니다.
+Node는 `.nvmrc` 버전을, 로컬 Supabase에는 Docker Desktop이 필요합니다. 패키지 매니저는 pnpm입니다.
+pnpm 10 이상(예: `npm install -g pnpm`)이면 `package.json`의 `packageManager`가 고정한 버전으로
+스스로 전환됩니다. pnpm 9 이하는 전환하지 않고 설치에 실패합니다.
 
 ```bash
-npm install
+pnpm install
 cp .env.example .env.local
-npm run db:start      # 출력된 API URL / publishable key를 .env.local에 채움
-npm run db:types
-npm run dev           # http://localhost:5173
+pnpm run db:start      # 출력된 API URL / publishable key를 .env.local에 채움
+pnpm run db:types
+pnpm run dev           # http://localhost:5173
 ```
 
 ## 자주 쓰는 명령
 
-| 명령                           | 설명                                         |
-| ------------------------------ | -------------------------------------------- |
-| `npm run dev`                  | 개발 서버                                    |
-| `npm run check`                | lint + format + typecheck + 문서 검사 + test |
-| `npm run verify`               | `check` + 프로덕션 빌드 (CI와 동일)          |
-| `npm run fix`                  | ESLint `--fix` + Prettier                    |
-| `npm test` / `npm run test:db` | Vitest / pgTAP                               |
-| `npm run e2e`                  | Playwright                                   |
-| `npm run db:reset`             | migration + seed 재적용                      |
-| `npm run db:diff -- <name>`    | `supabase/schemas/` 변경분 → migration       |
+| 명령                             | 설명                                         |
+| -------------------------------- | -------------------------------------------- |
+| `pnpm run dev`                   | 개발 서버                                    |
+| `pnpm run check`                 | lint + format + typecheck + 문서 검사 + test |
+| `pnpm run verify`                | `check` + 프로덕션 빌드 (CI와 동일)          |
+| `pnpm run fix`                   | oxlint `--fix` + Prettier                    |
+| `pnpm test` / `pnpm run test:db` | Vitest / pgTAP                               |
+| `pnpm run e2e`                   | Playwright                                   |
+| `pnpm run db:reset`              | migration + seed 재적용                      |
+| `pnpm run db:diff <name>`        | `supabase/schemas/` 변경분 → migration       |
 
 전체 목록은 [package.json](package.json)의 `scripts`를 보세요.
 
@@ -40,7 +42,7 @@ npm run dev           # http://localhost:5173
 | -------------------------------- | ---- | ----------------------------------------------------------- |
 | `VITE_SUPABASE_URL`              | ✓    | Supabase API URL                                            |
 | `VITE_SUPABASE_PUBLISHABLE_KEY`  | ✓    | Supabase publishable key                                    |
-| `VITE_WEB_PUSH_VAPID_PUBLIC_KEY` |      | Web Push 공개 키 (`npm run web-push:keys`로 생성)           |
+| `VITE_WEB_PUSH_VAPID_PUBLIC_KEY` |      | Web Push 공개 키 (`pnpm run web-push:keys`로 생성)          |
 | `VITE_SITE_URL`                  |      | 링크 미리보기 `og:image`용 원본. Vercel에서는 자동으로 채움 |
 
 Edge Function 시크릿은 [supabase/.env.example](supabase/.env.example), Vault 시크릿은

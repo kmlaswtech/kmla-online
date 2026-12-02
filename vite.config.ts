@@ -63,6 +63,11 @@ export default defineConfig(({ mode }) => {
     resolve: {
       tsconfigPaths: true,
     },
+    // The SPA prerender imports the root graph in Node, which resolves
+    // workbox-window to its UMD build without named exports. Bundle its ESM.
+    ssr: {
+      noExternal: ["workbox-window"],
+    },
   };
 });
 
@@ -70,4 +75,4 @@ export default defineConfig(({ mode }) => {
 // several Vite environments and writes build/client/index.html in a prerender
 // pass that finishes after every plugin's `closeBundle` hook, so vite-plugin-pwa
 // globs an empty directory (vite-pwa/vite-plugin-pwa#809). `scripts/build-sw.mjs`
-// runs workbox-build against the finished output instead — see `npm run build`.
+// runs workbox-build against the finished output instead — see `pnpm run build`.

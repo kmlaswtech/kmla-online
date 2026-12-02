@@ -2,6 +2,8 @@
 /node_modules/
 **/node_modules/
 /deno.lock
+# pnpm only: npm ignores pnpm-workspace.yaml overrides, so its lockfile must never be committed.
+/package-lock.json
 
 # Env
 .env
@@ -15,7 +17,7 @@
 # Vite / PWA dev output
 /dev-dist/
 
-# Lint and format caches (prettier's lives under node_modules/)
+# Left behind by `eslint --cache` before the oxlint migration.
 /.eslintcache
 
 # Tests

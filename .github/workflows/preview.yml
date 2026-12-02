@@ -60,14 +60,7 @@ jobs:
           body="$marker
           ### Preview 없음 — fork PR
 
-          fork에서 온 PR은 Preview를 배포하지 않습니다. 저장소 쓰기 권한이 있다면 브랜치를 이 저장소에 push해 PR을 다시 열어 주세요. 그러면 Preview가 배포됩니다. 아니면 [로컬 리뷰 안내]($guide)를 따라 확인해 주세요.
-
-          \`\`\`bash
-          gh pr checkout $PR
-          npm ci
-          npm run db:start && npm run db:reset
-          npm run dev
-          \`\`\`"
+          fork에서 온 PR은 Preview를 배포하지 않습니다. 저장소 쓰기 권한이 있다면 브랜치를 이 저장소에 push해 PR을 다시 열어 주세요. 그러면 Preview가 배포됩니다. 아니면 [로컬 리뷰 안내]($guide)를 따라 확인해 주세요."
           gh api -X POST "repos/$GITHUB_REPOSITORY/issues/$PR/comments" -f body="$body" > /dev/null
 
   gate:
@@ -205,17 +198,10 @@ jobs:
             body="$marker
           ### Preview 없음 — 로컬 리뷰 필요
 
-          ${commit}은 원격 Supabase에 배포되는 파일을 바꾸므로 Preview를 배포하지 않았습니다. 이 변경은 \`dev\`에 merge된 뒤에 dev DB에 배포되므로, 그 전의 Preview는 옛 schema에 붙습니다. vercel[bot] 코멘트에 남은 Preview는 이전 커밋이니 리뷰에 쓰지 마세요.
+          ${commit}은 원격 Supabase에 배포되는 파일을 바꾸므로 Preview를 배포하지 않았습니다. 이 변경은 \`dev\`에 merge된 뒤에 dev DB에 배포되므로, 그 전의 Preview는 옛 schema에 붙습니다.
 
           ${files}
-          [로컬 리뷰 안내]($guide)를 따라 확인해 주세요.
-
-          \`\`\`bash
-          gh pr checkout $PR
-          npm ci
-          npm run db:start && npm run db:reset
-          npm run dev
-          \`\`\`"
+          [로컬 리뷰 안내]($guide)를 따라 확인해 주세요."
           elif [[ "$DEPLOY_RESULT" == "success" ]]; then
             for id in "${ids[@]}"; do remove "$id"; done
             exit 0

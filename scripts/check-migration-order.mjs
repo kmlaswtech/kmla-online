@@ -69,7 +69,7 @@ function problems(base, head) {
     if (latest && current <= latest) {
       report(
         name,
-        `must sort after the base branch's latest migration ${latest}. Rebase and regenerate it with \`npm run db:diff\`.`,
+        `must sort after the base branch's latest migration ${latest}. Rebase and regenerate it with \`pnpm run db:diff\`.`,
       );
     }
     if (versions.has(current)) {

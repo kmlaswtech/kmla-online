@@ -1,16 +1,21 @@
 name: Set up Node project
-description: Install the Node version from .nvmrc and the locked npm dependencies.
+description: Install the Node version from .nvmrc and the locked pnpm dependencies.
 
 # A local action can only be read after checkout, so every job still checks out
 # the repository itself before using this.
 runs:
   using: composite
   steps:
+    # No `version` input: the action installs the pnpm that package.json's
+    # `packageManager` pins. It has to run before setup-node, whose pnpm cache
+    # asks pnpm for the store path.
+    - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+
     - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
       with:
         node-version-file: ".nvmrc"
-        cache: npm
+        cache: pnpm
 
     - name: Install dependencies
       shell: bash
-      run: npm ci
+      run: pnpm install --frozen-lockfile

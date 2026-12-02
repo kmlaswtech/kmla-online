@@ -9,6 +9,10 @@ import {
 } from "~/features/app-shell/model/nav-items";
 import { cn } from "~/shared/lib/utils";
 
+// Read once at module load so render stays pure; a tab left open across New Year
+// shows the old year until the next reload.
+const copyrightYear = new Date().getFullYear();
+
 /**
  * 데스크톱 사이드바. 평소엔 아이콘 레일이고 hover/focus 하면 라벨까지 펼쳐진다.
  * shadcn `Sidebar`는 자체 높이·오프셋 가정이 `h-dvh` 흐름 셸과 싸워 쓰지 않는다. 확장은 CSS만으로 한다.
@@ -95,7 +99,7 @@ export function AppSidebar({
         </ul>
 
         <p className="mt-auto overflow-hidden p-3 text-xs whitespace-nowrap text-muted-foreground opacity-0 transition-opacity duration-200 [@media(hover:hover)]:group-hover/sidebar:opacity-100">
-          © {new Date().getFullYear()} from Dept. of SW &amp; Tech
+          © {copyrightYear} from Dept. of SW &amp; Tech
         </p>
       </nav>
     </div>

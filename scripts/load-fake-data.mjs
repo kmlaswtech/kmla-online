@@ -31,7 +31,7 @@ const result = spawnSync(
 
 if (result.error) {
   console.error(
-    "docker를 실행하지 못했습니다. `npm run db:start`로 로컬 DB를 먼저 띄우세요.",
+    "docker를 실행하지 못했습니다. `pnpm run db:start`로 로컬 DB를 먼저 띄우세요.",
   );
   process.exit(1);
 }
