@@ -136,9 +136,10 @@ create table public.notification_preferences (
 );
 alter table public.notification_preferences owner to postgres;
 
--- 새 멤버십은 그룹의 알림 기본값으로 시작한다. `prepare_group_notification_preferences`가 채운다.
+-- 멤버가 고른 그룹 알림 수준(§7.16). 비어 있으면 그룹의 알림 기본값을 따르므로, 기본값을 바꾸면
+-- 고르지 않은 멤버에게 바로 적용된다(§7.14). 실제 수준은 `coalesce(멤버 값, 그룹 기본값)`이다.
 alter table public.group_memberships
-  add column notification_level public.group_notification_level not null default 'direct';
+  add column notification_level public.group_notification_level;
 
 create table private.web_push_subscriptions (
   id uuid primary key default gen_random_uuid(),
@@ -282,9 +283,10 @@ as $$
       or exists (
         select 1
         from public.group_memberships as membership
+        join public.groups as group_record on group_record.id = membership.group_id
         where membership.group_id = p_notification.group_id
           and membership.profile_id = p_notification.recipient_profile_id
-          and membership.notification_level = 'all'
+          and coalesce(membership.notification_level, group_record.default_notification_level) = 'all'
       )
     )
   from (select 1) as singleton
@@ -871,6 +873,7 @@ end;
 $$;
 alter function public.set_my_message_preview_hidden(boolean) owner to postgres;
 
+-- `p_level`이 null이면 멤버가 고른 값을 지워 그룹의 알림 기본값을 따르게 한다(§7.16).
 create or replace function public.set_my_group_notification_level(
   p_group_id uuid,
   p_level public.group_notification_level
@@ -881,9 +884,6 @@ as $$
 begin
   if auth.uid() is null or private.current_profile_id() is null then
     raise exception 'accepted profile required' using errcode = '42501';
-  end if;
-  if p_level is null then
-    raise exception 'group notification level must not be null' using errcode = '22023';
   end if;
   update public.group_memberships
   set notification_level = p_level
@@ -1555,22 +1555,6 @@ as $$
 $$;
 alter function public.next_message_delivery_at(integer) owner to postgres;
 
-create or replace function private.prepare_group_notification_preferences()
-returns trigger
-language plpgsql security definer
-set search_path = ''
-as $$
-begin
-  -- 새 멤버는 가입 경로와 관계없이 그룹의 알림 기본값으로 시작한다(§7.1, §7.16).
-  select group_record.default_notification_level
-  into new.notification_level
-  from public.groups as group_record
-  where group_record.id = new.group_id;
-  return new;
-end;
-$$;
-alter function private.prepare_group_notification_preferences() owner to postgres;
-
 -- 댓글·답글 알림에 싣는 작성자 표시명(기능 명세 §14.8). 익명 댓글은 실제 신원 대신 `익명`이다.
 create or replace function private.comment_actor_display_name(
   p_identity public.notification_actor_identity,
@@ -1989,8 +1973,9 @@ begin
     for recipient in
       select membership.profile_id
       from public.group_memberships as membership
+      join public.groups as group_record on group_record.id = membership.group_id
       where membership.group_id = new.group_id
-        and membership.notification_level = 'all'
+        and coalesce(membership.notification_level, group_record.default_notification_level) = 'all'
     loop
       perform private.emit_notification(
         'group-post:' || new.id::text || ':recipient:' || recipient.profile_id::text,
@@ -2250,9 +2235,6 @@ end;
 $$;
 alter function private.notify_group_anonymous_activity_restricted() owner to postgres;
 
-create trigger group_memberships_prepare_notification_preferences
-before insert on public.group_memberships
-for each row execute function private.prepare_group_notification_preferences();
 create trigger post_comments_notify_created
 after insert on public.post_comments
 for each row execute function private.notify_comment_created();
@@ -2328,7 +2310,6 @@ revoke all on function private.emit_notification(
 revoke all on function private.cleanup_expired_notifications() from public;
 revoke all on function private.invoke_notification_dispatcher() from public;
 revoke all on function private.invoke_notification_dispatcher_if_due() from public;
-revoke all on function private.prepare_group_notification_preferences() from public;
 revoke all on function private.comment_actor_display_name(public.notification_actor_identity, text) from public;
 revoke all on function private.comment_reply_aggregate_key(uuid) from public;
 revoke all on function private.sync_comment_reply_notification(uuid, uuid, bigint, uuid) from public;

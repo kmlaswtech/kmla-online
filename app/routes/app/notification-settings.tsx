@@ -42,7 +42,7 @@ export async function clientAction({ request }: Route.ClientActionArgs) {
     const level = formData.get("level");
     if (
       typeof groupId !== "string" ||
-      (level !== "direct" && level !== "all")
+      (level !== "default" && level !== "direct" && level !== "all")
     ) {
       return data(
         { error: "그룹 알림 설정이 올바르지 않습니다." },
@@ -50,7 +50,10 @@ export async function clientAction({ request }: Route.ClientActionArgs) {
       );
     }
     try {
-      await updateGroupNotificationLevel(groupId, level);
+      await updateGroupNotificationLevel(
+        groupId,
+        level === "default" ? null : level,
+      );
       return { saved: true };
     } catch (error) {
       console.error("Failed to update group notification preferences", error);

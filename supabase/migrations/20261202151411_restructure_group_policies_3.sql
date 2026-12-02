@@ -503,22 +503,6 @@ CREATE OR REPLACE FUNCTION private.official_group_eligible (
     );
 $function$;
 
-CREATE OR REPLACE FUNCTION private.prepare_group_notification_preferences()
-  RETURNS TRIGGER
-  LANGUAGE plpgsql
-  SECURITY DEFINER
-  SET search_path TO ''
-  AS $function$
-begin
-  -- 새 멤버는 가입 경로와 관계없이 그룹의 알림 기본값으로 시작한다(§7.1, §7.16).
-  select group_record.default_notification_level
-  into new.notification_level
-  from public.groups as group_record
-  where group_record.id = new.group_id;
-  return new;
-end;
-$function$;
-
 CREATE OR REPLACE FUNCTION private.sync_official_group_members (
   p_group_id uuid,
   OUT        added_count bigint,
@@ -1639,3 +1623,134 @@ GRANT EXECUTE ON FUNCTION "public"."get_my_group_last_posted_at"() TO "authentic
 REVOKE ALL ON FUNCTION "public"."get_my_group_last_posted_at"() FROM "postgres";
 
 GRANT EXECUTE ON FUNCTION "public"."get_my_group_last_posted_at"() TO "postgres";
+
+DROP TRIGGER "group_memberships_prepare_notification_preferences" ON "public"."group_memberships";
+
+DROP FUNCTION "private"."prepare_group_notification_preferences"();
+
+CREATE OR REPLACE FUNCTION private.notification_push_allowed (
+  p_notification                 public.notifications,
+  p_subscription_created_at      timestamp with time zone,
+  p_subscription_expiration_time timestamp with time zone
+)
+  RETURNS boolean
+  LANGUAGE sql
+  STABLE
+  SECURITY DEFINER
+  SET search_path TO ''
+  AS $function$
+  -- 집계 알림은 행이 먼저 있고 활동이 뒤에 붙는다. 구독 뒤에 새로 붙은 답글은 그 기기로 보내야
+  -- 하므로 최초 생성 시각이 아니라 마지막 활동 시각과 비교한다.
+  select p_subscription_created_at <= p_notification.last_activity_at
+    and (
+      p_subscription_expiration_time is null
+      or p_subscription_expiration_time > now()
+    )
+    and p_notification.kind not in ('post_reacted', 'comment_reacted', 'application_submitted')
+    and (
+      p_notification.category = 'moderation'
+      or case p_notification.category
+        when 'content' then coalesce(preference.content_push_enabled, true)
+        when 'timeline' then coalesce(preference.timeline_push_enabled, true)
+        when 'group' then coalesce(preference.group_push_enabled, true)
+        when 'account' then coalesce(preference.account_push_enabled, true)
+        when 'school' then coalesce(preference.school_push_enabled, true)
+        when 'poke' then coalesce(preference.poke_push_enabled, true)
+        when 'moderation' then true
+      end
+    )
+    -- 그룹 알림 수준 하나가 인앱과 Push를 함께 정한다. 새 게시물은 `all`에서만 간다(§7.16).
+    and (
+      p_notification.kind <> 'group_posted'
+      or exists (
+        select 1
+        from public.group_memberships as membership
+        join public.groups as group_record on group_record.id = membership.group_id
+        where membership.group_id = p_notification.group_id
+          and membership.profile_id = p_notification.recipient_profile_id
+          and coalesce(membership.notification_level, group_record.default_notification_level) = 'all'
+      )
+    )
+  from (select 1) as singleton
+  left join public.notification_preferences as preference
+    on preference.profile_id = p_notification.recipient_profile_id;
+$function$;
+
+CREATE OR REPLACE FUNCTION private.notify_post_published()
+  RETURNS TRIGGER
+  LANGUAGE plpgsql
+  SECURITY DEFINER
+  SET search_path TO ''
+  AS $function$
+declare
+  actor_profile_id bigint := private.current_profile_id();
+  actor_profile public.profiles;
+  actor_identity public.notification_actor_identity := new.author_identity::text::public.notification_actor_identity;
+  recipient record;
+begin
+  if new.published_at is null or (tg_op = 'UPDATE' and old.published_at is not null)
+    or (new.kind = 'profile' and new.visibility = 'private') then
+    return new;
+  end if;
+  if actor_profile_id is null then return new; end if;
+  select profile.* into actor_profile
+  from public.profiles as profile where profile.id = actor_profile_id;
+
+  if new.kind = 'group' then
+    for recipient in
+      select membership.profile_id
+      from public.group_memberships as membership
+      join public.groups as group_record on group_record.id = membership.group_id
+      where membership.group_id = new.group_id
+        and coalesce(membership.notification_level, group_record.default_notification_level) = 'all'
+    loop
+      perform private.emit_notification(
+        'group-post:' || new.id::text || ':recipient:' || recipient.profile_id::text,
+        recipient.profile_id, 'group_posted', 'low', 'group', actor_identity,
+        actor_profile_id,
+        case actor_identity
+          when 'identified' then coalesce(actor_profile.name, '탈퇴한 사용자')
+          when 'anonymous' then '익명'
+          else '운영진'
+        end,
+        case when actor_identity = 'identified' then actor_profile.avatar_path end,
+        new.title, new.group_id, new.id
+      );
+    end loop;
+    -- 초안에 멘션을 넣고 나중에 게시하면 멘션 행은 이미 있고 새 INSERT가 없어 트리거가
+    -- 돌지 않을 수 있다. 게시되는 이 순간이 그 알림의 유일한 자리다.
+    perform private.emit_post_mention_notifications(new.id);
+  elsif new.timeline_profile_id <> actor_profile_id then
+    perform private.emit_notification(
+      'timeline-post:' || new.id::text,
+      new.timeline_profile_id, 'timeline_posted', 'normal', 'timeline', 'identified',
+      actor_profile_id, coalesce(actor_profile.name, '탈퇴한 사용자'), actor_profile.avatar_path,
+      '내 타임라인에 새 게시물이 등록되었습니다.', null, new.id, null,
+      new.timeline_profile_id
+    );
+  end if;
+  return new;
+end;
+$function$;
+
+CREATE OR REPLACE FUNCTION public.set_my_group_notification_level (
+  p_group_id uuid,
+  p_level    public.group_notification_level
+)
+  RETURNS void
+  LANGUAGE plpgsql
+  SECURITY DEFINER
+  SET search_path TO ''
+  AS $function$
+begin
+  if auth.uid() is null or private.current_profile_id() is null then
+    raise exception 'accepted profile required' using errcode = '42501';
+  end if;
+  update public.group_memberships
+  set notification_level = p_level
+  where group_id = p_group_id and profile_id = private.current_profile_id();
+  if not found then
+    raise exception 'group membership required' using errcode = '42501';
+  end if;
+end;
+$function$;

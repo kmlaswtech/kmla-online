@@ -101,7 +101,22 @@ WHERE membership.group_id = group_record.id
     AND profile.deleted_at IS NULL
   );
 
--- 알림 수준 `none`은 `direct`로 옮긴다. 그룹별 Push 설정은 이전하지 않는다(§7.16).
+-- 멤버 알림 수준은 비어 있으면 그룹의 알림 기본값(모두 `all`)을 따른다(§7.16). 기존 값은 받던 알림을
+-- 지키지 않고 다음처럼 옮긴다. 본인이 확실히 고른 값만 남긴다. `none`과 공식 그룹의 `direct`(옛
+-- 기본값이 `all`이었다)는 `direct`로 남기고, 나머지는 기본값을 따르게 비운다. 그룹별 Push 설정은
+-- 이전하지 않는다.
+ALTER TABLE "public"."group_memberships"
+  ALTER COLUMN "notification_level" DROP NOT NULL;
+
+UPDATE public.group_memberships AS membership
+SET notification_level = NULL
+FROM public.groups AS group_record
+WHERE group_record.id = membership.group_id
+  AND (
+    (group_record.kind = 'official' AND membership.notification_level = 'all')
+    OR (group_record.kind = 'unofficial' AND membership.notification_level IN ('all', 'direct'))
+  );
+
 UPDATE public.group_memberships
 SET notification_level = 'direct'
 WHERE notification_level = 'none';
@@ -131,9 +146,6 @@ ALTER TABLE "public"."group_memberships"
   ALTER COLUMN "notification_level" TYPE "public"."group_notification_level" USING "notification_level"::text::"public"."group_notification_level";
 
 DROP TYPE "public"."group_notification_level__pgdelta_replaced";
-
-ALTER TABLE "public"."group_memberships"
-  ALTER COLUMN "notification_level" SET DEFAULT 'direct'::public.group_notification_level;
 
 ALTER TABLE "public"."groups"
   ADD COLUMN "default_notification_level" public.group_notification_level NOT NULL DEFAULT 'all'::public.group_notification_level;

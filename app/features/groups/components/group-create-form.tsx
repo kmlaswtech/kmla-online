@@ -491,7 +491,7 @@ export function GroupCreateForm({
                   </NativeSelectOption>
                 </NativeSelect>
                 <FieldDescription>
-                  새로 가입한 멤버가 처음 받는 그룹 알림 수준입니다. 멤버마다
+                  알림 수준을 직접 고르지 않은 멤버에게 적용됩니다. 멤버마다
                   바꿀 수 있습니다.
                 </FieldDescription>
                 <FieldError>{errors.defaultNotificationLevel}</FieldError>

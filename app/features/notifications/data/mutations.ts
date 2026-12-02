@@ -58,14 +58,22 @@ export async function setMessagePreviewHidden(hidden: boolean): Promise<void> {
   if (error) throw error;
 }
 
-/** 그룹 알림 수준을 바꾼다. 한 수준이 인앱과 Push를 함께 정한다(§7.16). */
+/** 생성된 RPC 인자 타입은 SQL `null`을 표현하지 못한다. `null`을 그대로 넘길 인자에만 쓴다. */
+function sqlNull<T>(value: T | null): T {
+  return value as T;
+}
+
+/**
+ * 그룹 알림 수준을 바꾼다. 한 수준이 인앱과 Push를 함께 정한다(§7.16). `null`이면 멤버가 고른 값을
+ * 지워 그룹의 알림 기본값을 따르게 한다.
+ */
 export async function updateGroupNotificationLevel(
   groupId: string,
-  level: GroupNotificationLevel,
+  level: GroupNotificationLevel | null,
 ): Promise<void> {
   const { error } = await getSupabase().rpc("set_my_group_notification_level", {
     p_group_id: groupId,
-    p_level: level,
+    p_level: sqlNull(level),
   });
   if (error) throw error;
 }

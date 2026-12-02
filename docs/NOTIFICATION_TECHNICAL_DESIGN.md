@@ -76,15 +76,17 @@ badge, 목록 구분과 30일 보존은 `last_activity_at`을 기준으로 한�
 
 ### 3.3 그룹 설정
 
-`public.group_memberships.notification_level`(`direct`, `all`) 하나가 그룹 콘텐츠의 인앱 알림과
-Web Push를 함께 정한다. 그룹별로 Push만 켜고 끄는 열은 두지 않는다. 새 멤버십은
-`prepare_group_notification_preferences` 트리거가 그 그룹의 `groups.default_notification_level`로
-채운다. 가입 경로(직접 가입, 승인, 초대, 공식 그룹 자동 가입)와 관계없다.
+그룹 콘텐츠의 인앱 알림과 Web Push는 실제 수준
+`coalesce(group_memberships.notification_level, groups.default_notification_level)`(`direct`, `all`)
+하나가 함께 정한다. 그룹별로 Push만 켜고 끄는 열은 두지 않는다. 멤버 값은 멤버가 직접 고른 경우에만
+채우고, 새 멤버십은 가입 경로와 관계없이 비어 있어 그룹 기본값을 따른다. 그래서 운영진이 기본값을
+바꾸면 고르지 않은 멤버에게 바로 적용되고, 설정 화면은 멤버 값이 있는 그룹만 "바꾼 그룹"으로 보여 준다.
 
-`notification_push_allowed`는 새 그룹 게시물(`group_posted`)을 수준이 `all`인 멤버에게만 Push로
-보낸다. 직접 관련 활동은 두 수준 모두에서 인앱과 Push로 가고, 유형별 설정(`content_push_enabled` 등
+`notify_post_published`는 실제 수준이 `all`인 멤버에게만 새 그룹 게시물(`group_posted`)을 만들고,
+`notification_push_allowed`는 발송 직전에 같은 실제 수준으로 Push를 다시 판단한다. 직접 관련 활동은 두 수준 모두에서 인앱과 Push로 가고, 유형별 설정(`content_push_enabled` 등
 `notification_preferences` 열)과 Web Push 전체 설정이 그보다 우선한다. 그룹 콘텐츠를 모두 끄는
-수준은 없다(기능 명세 §7.16). 공개 RPC는 `set_my_group_notification_level`이다.
+수준은 없다(기능 명세 §7.16). 공개 RPC는 `set_my_group_notification_level`이며, `null`을 넘기면 멤버
+값을 지워 기본값을 따르게 한다.
 
 공식 그룹 가입 대상에서 벗어나 멤버십이 지워지면 `notify_official_groups_left`가 보통 중요도의
 `official_group_left` 알림을 보낸다. 프로필 한 번의 변경으로 여러 그룹에서 빠지면 하나로 묶고,

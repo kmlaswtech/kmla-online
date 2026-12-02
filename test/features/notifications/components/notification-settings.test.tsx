@@ -223,13 +223,13 @@ describe("NotificationSettings", () => {
             groupId: "11111111-1111-4111-8111-111111111111",
             groupName: "기본값 그대로인 그룹",
             defaultLevel: "all",
-            level: "all",
+            level: null,
           },
           {
             groupId: "22222222-2222-4222-8222-222222222222",
             groupName: "직접 관련이 기본인 그룹",
             defaultLevel: "direct",
-            level: "direct",
+            level: null,
           },
           {
             groupId: "33333333-3333-4333-8333-333333333333",
