@@ -1,7 +1,11 @@
 import { useEffect, useRef, useState, type PointerEvent } from "react";
 
 import { useClientNow } from "~/shared/hooks/use-client-now";
-import { formatAbsoluteTime, formatRelativeTime } from "~/shared/lib/time";
+import {
+  formatAbsoluteTime,
+  formatExactTime,
+  formatRelativeTime,
+} from "~/shared/lib/time";
 import { Tooltip, TooltipContent, TooltipTrigger } from "~/shared/ui/tooltip";
 
 /** 목록을 훑으며 커서가 지나갈 때마다 카드가 깜빡이지 않도록 잠깐 머문 뒤에 띄운다. */
@@ -63,7 +67,7 @@ export function RelativeTime({
   return (
     <Tooltip open onOpenChange={(next) => !next && setOpen(false)}>
       <TooltipTrigger render={<time {...timeProps} />}>{label}</TooltipTrigger>
-      <TooltipContent>{absolute}</TooltipContent>
+      <TooltipContent>{formatExactTime(value)}</TooltipContent>
     </Tooltip>
   );
 }
