@@ -799,6 +799,28 @@ CREATE OR REPLACE TRIGGER "group_categories_set_updated_at" BEFORE UPDATE ON "pu
 
 CREATE OR REPLACE TRIGGER "post_attachments_prevent_profile_activity" BEFORE INSERT OR UPDATE OF "post_id" ON "public"."post_attachments" FOR EACH ROW EXECUTE FUNCTION "private"."prevent_profile_activity_attachments"();
 
+CREATE OR REPLACE FUNCTION "private"."touch_group_last_posted_at"() RETURNS "trigger"
+    LANGUAGE "plpgsql" SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+begin
+  -- 그룹 목록은 각 묶음 안에서 최근 게시물 활동 순서로 놓는다(§7.3). 발행 시각만 본다.
+  if new.kind = 'group'
+    and new.published_at is not null
+    and (tg_op = 'INSERT' or old.published_at is null) then
+    update public.groups as group_record
+    set last_posted_at = new.published_at
+    where group_record.id = new.group_id
+      and (group_record.last_posted_at is null or group_record.last_posted_at < new.published_at);
+  end if;
+  return new;
+end;
+$$;
+
+ALTER FUNCTION "private"."touch_group_last_posted_at"() OWNER TO "postgres";
+
+CREATE OR REPLACE TRIGGER "posts_touch_group_last_posted_at" AFTER INSERT OR UPDATE OF "published_at" ON "public"."posts" FOR EACH ROW EXECUTE FUNCTION "private"."touch_group_last_posted_at"();
+
 CREATE OR REPLACE TRIGGER "posts_prevent_immutable_changes" BEFORE UPDATE ON "public"."posts" FOR EACH ROW EXECUTE FUNCTION "private"."prevent_post_immutable_changes"();
 
 CREATE OR REPLACE TRIGGER "posts_validate_profile_activity_path" BEFORE INSERT ON "public"."posts" FOR EACH ROW EXECUTE FUNCTION "private"."validate_profile_activity_path"();
@@ -871,6 +893,8 @@ REVOKE ALL ON FUNCTION "private"."apply_post_commit"("p_post_id" "uuid", "p_body
 REVOKE ALL ON FUNCTION "private"."can_read_post"("p_post_id" "uuid") FROM PUBLIC;
 
 REVOKE ALL ON FUNCTION "private"."purge_posts"("p_post_ids" "uuid"[]) FROM PUBLIC;
+
+REVOKE ALL ON FUNCTION "private"."touch_group_last_posted_at"() FROM PUBLIC;
 GRANT ALL ON FUNCTION "private"."can_read_post"("p_post_id" "uuid") TO "authenticated";
 
 

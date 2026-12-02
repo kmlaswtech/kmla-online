@@ -71,7 +71,7 @@ means none does, and feature-level tests live under `test/features/<feature>/`.
 | `/menu/gongang`                      | `app/routes/app/menu/gongang.tsx`           | sticky/none/5xl                | —     | school-utilities                                            | §17.1               | —                                                                                                       |
 | `/menu/gongang/manage`               | `app/routes/app/menu/gongang-manage.tsx`    | sticky/none/5xl                | —     | school-utilities                                            | §17.1, §16.6        | —                                                                                                       |
 | `/menu/karaoke`                      | `app/routes/app/menu/karaoke.tsx`           | sticky/none/5xl                | —     | school-utilities                                            | §17.2               | —                                                                                                       |
-| `/groups`                            | `app/routes/app/groups/index.tsx`           | sticky/sticky/4xl/PTR          | L A S | groups, feed                                                | §7.2, §7.3          | `test/routes/app/groups/index.test.ts`                                                                  |
+| `/groups`                            | `app/routes/app/groups/index.tsx`           | sticky/sticky/4xl/PTR          | L A   | groups, feed                                                | §7.2, §7.3          | `test/routes/app/groups/index.test.ts`                                                                  |
 | `/groups/discover`                   | `app/routes/app/groups/discover.tsx`        | sticky/sticky/4xl/PTR          | L A   | groups, feed                                                | §7.4                | —                                                                                                       |
 | `/groups/member-page`                | `app/routes/app/groups/member-page.ts`      | —                              | L     | groups                                                      | §7.9                | `test/routes/app/groups/member-page.test.ts`                                                            |
 | `/groups/report-page`                | `app/routes/app/groups/report-page.ts`      | —                              | L     | posts                                                       | §8.15               | —                                                                                                       |
@@ -257,6 +257,7 @@ Every Supabase call lives in a feature's `data/`. **Called from** is relative to
 | `prepare_message_attachments`                 | `messaging/data/files.ts`                                                       | `71-messaging.sql`            |
 | `prepare_post_attachment`                     | `posts/data/mutations.ts`                                                       | `34-content-api.sql`          |
 | `prepare_profile_media`                       | `profiles/data/media.ts`                                                        | `11-identity.sql`             |
+| `preview_official_group_eligibility`          | `groups/data/mutations.ts`                                                      | `21-groups.sql`               |
 | `publish_image_story`                         | `stories/data/files.ts`                                                         | `42-stories.sql`              |
 | `register_my_web_push_subscription`           | `notifications/data/push.ts`                                                    | `61-notifications.sql`        |
 | `reject_group_join_request`                   | `groups/data/mutations.ts`                                                      | `21-groups.sql`               |
@@ -284,7 +285,7 @@ Every Supabase call lives in a feature's `data/`. **Called from** is relative to
 | `set_group_post_pinned`                       | `posts/data/mutations.ts`                                                       | `34-content-api.sql`          |
 | `set_message_pinned`                          | `messaging/data/mutations.ts`                                                   | `71-messaging.sql`            |
 | `set_message_reaction`                        | `messaging/data/mutations.ts`                                                   | `71-messaging.sql`            |
-| `set_my_group_notification_preferences`       | `notifications/data/mutations.ts`                                               | `61-notifications.sql`        |
+| `set_my_group_notification_level`             | `notifications/data/mutations.ts`                                               | `61-notifications.sql`        |
 | `set_my_message_preview_hidden`               | `notifications/data/mutations.ts`                                               | `61-notifications.sql`        |
 | `set_post_reaction`                           | `posts/data/mutations.ts`                                                       | `34-content-api.sql`          |
 | `submit_my_profile`                           | `auth/data/mutations.ts`                                                        | `11-identity.sql`             |
@@ -296,6 +297,7 @@ Every Supabase call lives in a feature's `data/`. **Called from** is relative to
 | `update_group_settings`                       | `groups/data/mutations.ts`                                                      | `21-groups.sql`               |
 | `update_my_notification_preferences`          | `notifications/data/mutations.ts`                                               | `61-notifications.sql`        |
 | `update_my_profile`                           | `profiles/data/mutations.ts`                                                    | `11-identity.sql`             |
+| `update_official_group_eligibility`           | `groups/data/mutations.ts`                                                      | `21-groups.sql`               |
 | `update_post_comment`                         | `posts/data/mutations.ts`                                                       | `34-content-api.sql`          |
 | `withdraw_account`                            | `auth/data/mutations.ts`                                                        | `11-identity.sql`             |
 | `donation_cancel_claim`                       | `donations/data/donations.ts`                                                   | `54-donations.sql`            |

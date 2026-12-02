@@ -12,7 +12,15 @@ const baseGroup: GroupDetail = {
   name: "테스트 그룹",
   description: "그룹 설명",
   kind: "unofficial",
-  join_policy: "open",
+  access: "full",
+  visibility: "public",
+  join_method: "open",
+  audience_profile_types: ["student", "alumni"],
+  eligibility: null,
+  eligible_profile_types: null,
+  eligible_cohorts: null,
+  default_notification_level: "all",
+  last_posted_at: null,
   identity_policy: "identified",
   posting_policy: "members",
   hide_staff_roles: false,
@@ -25,13 +33,20 @@ const baseGroup: GroupDetail = {
   pinned_at: null,
 };
 
+const officialFields: Partial<GroupDetail> = {
+  kind: "official",
+  visibility: null,
+  join_method: null,
+  audience_profile_types: null,
+  eligibility: "profile_types",
+  eligible_profile_types: ["student"],
+};
+
 function DetailHarness({
   group = baseGroup,
-  isTeacher = false,
   canDeleteOfficial = false,
 }: {
   group?: GroupDetail;
-  isTeacher?: boolean;
   canDeleteOfficial?: boolean;
 }) {
   const location = useLocation();
@@ -44,7 +59,6 @@ function DetailHarness({
         profileId={1}
         viewerName="홍길동"
         viewerAvatarUrl={null}
-        isTeacher={isTeacher}
         canDeleteOfficial={canDeleteOfficial}
       />
     </>
@@ -54,7 +68,7 @@ function DetailHarness({
 describe("GroupDetailScreen", () => {
   it("does not show a separator before the only official group option", async () => {
     const { user } = renderRoute(
-      () => <DetailHarness group={{ ...baseGroup, kind: "official" }} />,
+      () => <DetailHarness group={{ ...baseGroup, ...officialFields }} />,
       {
         path: "/groups/:slug",
         initialEntries: ["/groups/test-group"],
@@ -100,41 +114,44 @@ describe("GroupDetailScreen", () => {
     ).not.toBeInTheDocument();
   });
 
-  it("uses the detail join label and prevents teachers from joining", () => {
-    const joinableGroup = {
-      ...baseGroup,
-      membership_state: "none" as const,
-      member_role: null,
-    };
-    const { unmount } = renderRoute(
-      () => <DetailHarness group={joinableGroup} />,
-      {
-        path: "/groups/:slug",
-        initialEntries: ["/groups/test-group"],
-      },
+  it("offers the detail join button to anyone the group is shown to", () => {
+    renderRoute(
+      () => (
+        <DetailHarness
+          group={{ ...baseGroup, membership_state: "none", member_role: null }}
+        />
+      ),
+      { path: "/groups/:slug", initialEntries: ["/groups/test-group"] },
     );
 
     expect(
       screen.getByRole("button", { name: "그룹 가입" }),
     ).toBeInTheDocument();
-    unmount();
-
-    renderRoute(() => <DetailHarness group={joinableGroup} isTeacher />, {
-      path: "/groups/:slug",
-      initialEntries: ["/groups/test-group"],
-    });
-
-    expect(
-      screen.queryByRole("button", { name: "그룹 가입" }),
-    ).not.toBeInTheDocument();
   });
 
   it("offers the group link only where a non-member can use it", async () => {
     const cases: [Partial<GroupDetail>, boolean][] = [
-      [{ join_policy: "open", member_role: "member" }, true],
-      [{ join_policy: "request", member_role: "member" }, false],
-      [{ join_policy: "request", member_role: "admin" }, true],
-      [{ join_policy: "invite_only", member_role: "owner" }, false],
+      [{ member_role: "member" }, true],
+      [{ join_method: "approval", member_role: "member" }, true],
+      [
+        {
+          visibility: "private",
+          join_method: "approval",
+          audience_profile_types: null,
+          member_role: "member",
+        },
+        false,
+      ],
+      [
+        {
+          visibility: "private",
+          join_method: "approval",
+          audience_profile_types: null,
+          member_role: "admin",
+        },
+        true,
+      ],
+      [{ ...officialFields, member_role: "member" }, true],
     ];
 
     for (const [overrides, visible] of cases) {
@@ -155,38 +172,77 @@ describe("GroupDetailScreen", () => {
     }
   });
 
-  it("lets a student request a private request group from its link", () => {
-    const previewGroup: GroupDetail = {
-      ...baseGroup,
-      join_policy: "request",
-      membership_state: "none",
-      member_role: null,
-    };
-    const { unmount } = renderRoute(
-      () => <DetailHarness group={previewGroup} />,
-      {
-        path: "/groups/:slug",
-        initialEntries: ["/groups/test-group"],
-      },
+  it("asks for approval on a public approval group", () => {
+    renderRoute(
+      () => (
+        <DetailHarness
+          group={{
+            ...baseGroup,
+            join_method: "approval",
+            membership_state: "none",
+            member_role: null,
+          }}
+        />
+      ),
+      { path: "/groups/:slug", initialEntries: ["/groups/test-group"] },
+    );
+
+    expect(
+      screen.getByRole("button", { name: "가입 요청" }),
+    ).toBeInTheDocument();
+    expect(screen.getAllByText(/공개 그룹|공개 · 승인 가입/)[0]).toBeVisible();
+  });
+
+  it("lets anyone with the link request a private group", () => {
+    renderRoute(
+      () => (
+        <DetailHarness
+          group={{
+            ...baseGroup,
+            access: "preview",
+            visibility: "private",
+            join_method: "approval",
+            audience_profile_types: null,
+            membership_state: "none",
+            member_role: null,
+          }}
+        />
+      ),
+      { path: "/groups/:slug", initialEntries: ["/groups/test-group"] },
     );
 
     expect(
       screen.getByRole("button", { name: "가입 요청" }),
     ).toBeInTheDocument();
     expect(screen.getByText(/비공개 그룹/)).toBeInTheDocument();
-    unmount();
+  });
 
-    renderRoute(() => <DetailHarness group={previewGroup} isTeacher />, {
-      path: "/groups/:slug",
-      initialEntries: ["/groups/test-group"],
-    });
+  it("tells a profile outside the audience only who the group is for", () => {
+    renderRoute(
+      () => (
+        <DetailHarness
+          group={{
+            ...baseGroup,
+            access: "audience_only",
+            name: "",
+            description: "",
+            membership_state: "none",
+            member_role: null,
+          }}
+        />
+      ),
+      { path: "/groups/:slug", initialEntries: ["/groups/test-group"] },
+    );
 
+    expect(
+      screen.getByText("재학생·졸업생에게 공개된 그룹입니다."),
+    ).toBeVisible();
+    expect(
+      screen.queryByRole("button", { name: "그룹 가입" }),
+    ).not.toBeInTheDocument();
     expect(
       screen.queryByRole("button", { name: "가입 요청" }),
     ).not.toBeInTheDocument();
-    expect(
-      screen.getByText("교사는 초대 링크로만 가입할 수 있습니다."),
-    ).toBeInTheDocument();
   });
 
   it("opens official-group settings for an app administrator without membership", () => {
@@ -195,7 +251,7 @@ describe("GroupDetailScreen", () => {
         <DetailHarness
           group={{
             ...baseGroup,
-            kind: "official",
+            ...officialFields,
             membership_state: "none",
             member_role: null,
           }}

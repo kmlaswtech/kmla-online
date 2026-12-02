@@ -8,13 +8,38 @@ CREATE TYPE "public"."group_identity_policy" AS ENUM (
 
 ALTER TYPE "public"."group_identity_policy" OWNER TO "postgres";
 
-CREATE TYPE "public"."group_join_policy" AS ENUM (
-    'open',
-    'request',
-    'invite_only'
+-- 공식 그룹 가입 대상(기능 명세 §7.1).
+CREATE TYPE "public"."group_eligibility" AS ENUM (
+    'everyone',
+    'profile_types',
+    'cohorts'
 );
 
-ALTER TYPE "public"."group_join_policy" OWNER TO "postgres";
+ALTER TYPE "public"."group_eligibility" OWNER TO "postgres";
+
+-- 비공식 그룹 가입 방식(기능 명세 §7.5). 초대 링크는 가입 방식과 무관한 별도 경로다.
+CREATE TYPE "public"."group_join_method" AS ENUM (
+    'open',
+    'approval'
+);
+
+ALTER TYPE "public"."group_join_method" OWNER TO "postgres";
+
+-- 그룹 알림 수준(기능 명세 §7.16). 한 수준이 인앱과 Web Push를 함께 정한다.
+CREATE TYPE "public"."group_notification_level" AS ENUM (
+    'direct',
+    'all'
+);
+
+ALTER TYPE "public"."group_notification_level" OWNER TO "postgres";
+
+-- 비공식 그룹 공개 여부(기능 명세 §7.5).
+CREATE TYPE "public"."group_visibility" AS ENUM (
+    'public',
+    'private'
+);
+
+ALTER TYPE "public"."group_visibility" OWNER TO "postgres";
 
 CREATE TYPE "public"."group_kind" AS ENUM (
     'official',
@@ -71,8 +96,8 @@ begin
     raise exception 'group not found' using errcode = 'P0002';
   end if;
 
-  -- 공식 그룹에는 초대할 사람이 없다. 승인된 재학생은 트리거로 자동 가입하고, 교사는
-  -- `sync_student_official_memberships`가 다시 지운다.
+  -- 공식 그룹에는 초대할 사람이 없다. 가입 대상은 트리거로 자동 가입하고, 대상 밖의 사람은
+  -- `sync_profile_official_memberships`가 다시 지운다.
   if target_group.kind = 'official' then
     raise exception 'official groups cannot be invited to' using errcode = '55000';
   end if;
@@ -121,20 +146,13 @@ CREATE OR REPLACE FUNCTION "private"."can_read_group_media"("p_object_path" "tex
         and not private.profile_suspended(profile.id)
       where p_object_path in (group_record.icon_path, group_record.cover_path)
         and (
-          (
-            profile.type in ('student', 'alumni')
-            and (
-              group_record.kind = 'official'
-              or (
-                group_record.kind = 'unofficial'
-                and group_record.join_policy = 'open'
-              )
-            )
-          )
+          (group_record.kind = 'official' and profile.role = 'admin')
           or (
             group_record.kind = 'unofficial'
-            and private.is_group_member(group_record.id)
+            and group_record.visibility = 'public'
+            and profile.type = any(group_record.audience_profile_types)
           )
+          or private.is_group_member(group_record.id)
         )
     );
 $$;
@@ -145,7 +163,8 @@ CREATE OR REPLACE FUNCTION "private"."can_request_group_join"("p_group_id" "uuid
     LANGUAGE "sql" STABLE SECURITY DEFINER
     SET "search_path" TO ''
     AS $$
-  -- 승인 가입 그룹은 비공개라 요청자의 RLS로는 그룹 행이 보이지 않는다. 그래서 정책 대신 여기서 확인한다.
+  -- 비공개 승인 가입 그룹은 요청자의 RLS로 그룹 행이 보이지 않는다. 그래서 정책 대신 여기서 확인한다.
+  -- 비공개 그룹은 링크를 받은 모든 승인 사용자가, 공개 그룹은 공개 대상만 요청한다(§7.5).
   select exists (
     select 1
     from public.groups as group_record
@@ -153,8 +172,11 @@ CREATE OR REPLACE FUNCTION "private"."can_request_group_join"("p_group_id" "uuid
       on profile.id = private.current_profile_id()
     where group_record.id = p_group_id
       and group_record.kind = 'unofficial'
-      and group_record.join_policy = 'request'
-      and profile.type in ('student', 'alumni')
+      and group_record.join_method = 'approval'
+      and (
+        group_record.visibility = 'private'
+        or profile.type = any(group_record.audience_profile_types)
+      )
   )
   and not private.is_group_member(p_group_id);
 $$;
@@ -207,9 +229,7 @@ begin
     insert into public.group_memberships (group_id, profile_id)
     select new.id, profile.id
     from public.profiles as profile
-    where profile.status = 'accepted'
-      and profile.type = 'student'
-      and profile.deleted_at is null
+    where private.official_group_eligible(new, profile)
     on conflict on constraint group_memberships_pkey do nothing;
   end if;
 
@@ -242,15 +262,15 @@ CREATE OR REPLACE FUNCTION "private"."lock_group_for_join_request"() RETURNS "tr
     SET "search_path" TO ''
     AS $$
 declare
-  current_join_policy public.group_join_policy;
+  current_join_method public.group_join_method;
 begin
-  select group_record.join_policy
-  into current_join_policy
+  select group_record.join_method
+  into current_join_method
   from public.groups as group_record
   where group_record.id = new.group_id
   for update;
 
-  if current_join_policy is distinct from 'request' then
+  if current_join_method is distinct from 'approval' then
     raise exception 'group does not accept join requests' using errcode = '55000';
   end if;
 
@@ -314,15 +334,63 @@ $$;
 
 ALTER FUNCTION "private"."sync_group_member_count"() OWNER TO "postgres";
 
-CREATE OR REPLACE FUNCTION "private"."sync_student_official_memberships"() RETURNS "trigger"
+CREATE OR REPLACE FUNCTION "private"."sync_official_group_members"("p_group_id" "uuid", OUT "added_count" bigint, OUT "removed_count" bigint) RETURNS "record"
     LANGUAGE "plpgsql" SECURITY DEFINER
     SET "search_path" TO ''
     AS $$
+declare
+  target_group public.groups;
+  removed record;
+begin
+  perform pg_catalog.pg_advisory_xact_lock(4815162342);
+
+  select group_record.* into target_group
+  from public.groups as group_record
+  where group_record.id = p_group_id and group_record.kind = 'official';
+
+  if target_group.id is null then
+    raise exception 'official group not found' using errcode = 'P0002';
+  end if;
+
+  insert into public.group_memberships (group_id, profile_id)
+  select target_group.id, profile.id
+  from public.profiles as profile
+  where private.official_group_eligible(target_group, profile)
+  on conflict on constraint group_memberships_pkey do nothing;
+  get diagnostics added_count = row_count;
+
+  -- 멤버십은 가입 대상을 양방향으로 따른다. 소유자만 대상 밖에 남는다(§7.1).
+  removed_count := 0;
+  for removed in
+    delete from public.group_memberships as membership
+    using public.profiles as profile
+    where membership.group_id = target_group.id
+      and profile.id = membership.profile_id
+      and membership.role <> 'owner'
+      and not private.official_group_eligible(target_group, profile)
+    returning membership.profile_id
+  loop
+    removed_count := removed_count + 1;
+    perform private.notify_official_groups_left(removed.profile_id, array[target_group.name]);
+  end loop;
+end;
+$$;
+
+ALTER FUNCTION "private"."sync_official_group_members"("p_group_id" "uuid", OUT "added_count" bigint, OUT "removed_count" bigint) OWNER TO "postgres";
+
+CREATE OR REPLACE FUNCTION "private"."sync_profile_official_memberships"() RETURNS "trigger"
+    LANGUAGE "plpgsql" SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+declare
+  removed_group_names text[];
 begin
   if not (
     tg_op = 'INSERT'
     or old.status is distinct from new.status
     or old.type is distinct from new.type
+    or old.cohort is distinct from new.cohort
+    or old.is_returning_student is distinct from new.is_returning_student
     or old.deleted_at is distinct from new.deleted_at
   ) then
     return new;
@@ -330,17 +398,33 @@ begin
 
   perform pg_catalog.pg_advisory_xact_lock(4815162342);
 
-  if new.status = 'accepted'
-    and new.type = 'student'
-    and new.deleted_at is null then
+  if new.status = 'accepted' and new.deleted_at is null then
     insert into public.group_memberships (group_id, profile_id)
     select group_record.id, new.id
     from public.groups as group_record
-    where group_record.kind = 'official'
+    where private.official_group_eligible(group_record, new)
     on conflict on constraint group_memberships_pkey do nothing;
-  elsif new.type = 'teacher'
-    or new.status <> 'accepted'
-    or new.deleted_at is not null then
+
+    -- 졸업도 예외가 아니다. 대상에서 벗어나면 소유자가 아닌 멤버십을 모두 지우고, 한 번의
+    -- 변경으로 빠진 그룹들을 알림 하나로 묶는다(§7.1, §14.4).
+    with removed as (
+      delete from public.group_memberships as membership
+      using public.groups as group_record
+      where membership.group_id = group_record.id
+        and membership.profile_id = new.id
+        and group_record.kind = 'official'
+        and membership.role <> 'owner'
+        and not private.official_group_eligible(group_record, new)
+      returning group_record.name
+    )
+    select array_agg(removed.name order by removed.name)
+    into removed_group_names
+    from removed;
+
+    if removed_group_names is not null then
+      perform private.notify_official_groups_left(new.id, removed_group_names);
+    end if;
+  else
     if exists (
       select 1
       from public.group_memberships as membership
@@ -364,7 +448,7 @@ begin
 end;
 $$;
 
-ALTER FUNCTION "private"."sync_student_official_memberships"() OWNER TO "postgres";
+ALTER FUNCTION "private"."sync_profile_official_memberships"() OWNER TO "postgres";
 
 CREATE OR REPLACE FUNCTION "public"."accept_group_invite"("p_token" "text") RETURNS "text"
     LANGUAGE "plpgsql" SECURITY DEFINER
@@ -479,7 +563,6 @@ begin
     from public.profiles as profile
     where profile.id = requested_profile_id
       and profile.status = 'accepted'
-      and profile.type in ('student', 'alumni')
       and profile.deleted_at is null
   ) then
     raise exception 'requesting profile is no longer eligible' using errcode = '55000';
@@ -501,13 +584,19 @@ ALTER FUNCTION "public"."approve_group_join_request"("p_group_id" "uuid", "p_req
 
 
 
-CREATE OR REPLACE FUNCTION "public"."create_group"("p_kind" "public"."group_kind", "p_name" "text", "p_description" "text" DEFAULT ''::"text", "p_slug" "text" DEFAULT NULL::"text", "p_join_policy" "public"."group_join_policy" DEFAULT NULL::"public"."group_join_policy", "p_identity_policy" "public"."group_identity_policy" DEFAULT 'optional_anonymous'::"public"."group_identity_policy", "p_posting_policy" "public"."group_posting_policy" DEFAULT 'members'::"public"."group_posting_policy", "p_hide_staff_roles" boolean DEFAULT false) RETURNS TABLE("group_id" "uuid", "slug" "text")
+CREATE OR REPLACE FUNCTION "public"."create_group"("p_kind" "public"."group_kind", "p_name" "text", "p_description" "text" DEFAULT ''::"text", "p_slug" "text" DEFAULT NULL::"text", "p_visibility" "public"."group_visibility" DEFAULT NULL::"public"."group_visibility", "p_join_method" "public"."group_join_method" DEFAULT NULL::"public"."group_join_method", "p_audience_profile_types" "public"."profile_type"[] DEFAULT NULL::"public"."profile_type"[], "p_eligibility" "public"."group_eligibility" DEFAULT NULL::"public"."group_eligibility", "p_eligible_profile_types" "public"."profile_type"[] DEFAULT NULL::"public"."profile_type"[], "p_eligible_cohorts" smallint[] DEFAULT NULL::smallint[], "p_default_notification_level" "public"."group_notification_level" DEFAULT 'all'::"public"."group_notification_level", "p_identity_policy" "public"."group_identity_policy" DEFAULT 'optional_anonymous'::"public"."group_identity_policy", "p_posting_policy" "public"."group_posting_policy" DEFAULT 'members'::"public"."group_posting_policy", "p_hide_staff_roles" boolean DEFAULT false) RETURNS TABLE("group_id" "uuid", "slug" "text")
     LANGUAGE "plpgsql" SECURITY DEFINER
     SET "search_path" TO ''
     AS $$
 declare
   caller_profile public.profiles;
-  chosen_policy public.group_join_policy;
+  chosen_visibility public.group_visibility;
+  chosen_join_method public.group_join_method;
+  chosen_audience public.profile_type[];
+  chosen_eligibility public.group_eligibility;
+  chosen_eligible_types public.profile_type[];
+  chosen_eligible_cohorts smallint[];
+  custom_slug text := nullif(lower(btrim(p_slug)), '');
   chosen_slug text;
   created_group_id uuid := gen_random_uuid();
 begin
@@ -531,40 +620,52 @@ begin
     raise exception 'official group creation is not allowed' using errcode = '42501';
   end if;
 
-  chosen_policy := coalesce(
-    p_join_policy,
-    case
-      when p_kind = 'official' then 'open'::public.group_join_policy
-      else 'invite_only'::public.group_join_policy
-    end
-  );
-
-  -- 공개 그룹은 즉시 가입뿐이고, 승인 가입은 비공개 그룹에만 있다(§7.5).
-  if p_kind = 'official' and chosen_policy <> 'open' then
-    raise exception 'official groups must be open' using errcode = '22023';
+  if p_kind = 'official' then
+    -- 공식 그룹은 자동 가입만 있어 공개 여부와 가입 방식을 받지 않는다(§7.1).
+    if p_visibility is not null or p_join_method is not null or p_audience_profile_types is not null then
+      raise exception 'official groups have no visibility or joining method' using errcode = '22023';
+    end if;
+    select target.eligibility, target.profile_types, target.cohorts
+    into chosen_eligibility, chosen_eligible_types, chosen_eligible_cohorts
+    from private.normalize_group_eligibility(
+      coalesce(p_eligibility, 'profile_types'),
+      case when p_eligibility is null then array['student']::public.profile_type[] else p_eligible_profile_types end,
+      p_eligible_cohorts
+    ) as target;
+  else
+    if p_eligibility is not null or p_eligible_profile_types is not null or p_eligible_cohorts is not null then
+      raise exception 'unofficial groups have no eligibility target' using errcode = '22023';
+    end if;
+    chosen_visibility := coalesce(p_visibility, 'private');
+    chosen_join_method := coalesce(p_join_method, 'approval');
+    chosen_audience := private.normalize_group_audience(chosen_visibility, chosen_join_method, p_audience_profile_types);
   end if;
 
-  if chosen_policy <> 'open' and nullif(btrim(p_slug), '') is not null then
+  -- 비공개 그룹의 임의 주소는 그룹 링크를 아는 사람만 그룹을 찾게 하는 역할도 한다(§7.7).
+  if chosen_visibility = 'private' and custom_slug is not null then
     raise exception 'private groups cannot use a custom slug' using errcode = '22023';
   end if;
 
-  if chosen_policy <> 'open' or nullif(btrim(p_slug), '') is null then
-    chosen_slug := encode(extensions.gen_random_bytes(7), 'hex');
-  else
-    chosen_slug := lower(btrim(p_slug));
-  end if;
+  chosen_slug := coalesce(custom_slug, encode(extensions.gen_random_bytes(7), 'hex'));
 
   insert into public.groups (
-    id, slug, slug_is_custom, kind, name, description, join_policy,
-    identity_policy, posting_policy, hide_staff_roles, created_by
+    id, slug, slug_is_custom, kind, name, description, visibility, join_method,
+    audience_profile_types, eligibility, eligible_profile_types, eligible_cohorts,
+    default_notification_level, identity_policy, posting_policy, hide_staff_roles, created_by
   ) values (
     created_group_id,
     chosen_slug,
-    chosen_policy = 'open' and nullif(btrim(p_slug), '') is not null,
+    custom_slug is not null,
     p_kind,
     btrim(p_name),
     btrim(coalesce(p_description, '')),
-    chosen_policy,
+    chosen_visibility,
+    chosen_join_method,
+    chosen_audience,
+    chosen_eligibility,
+    chosen_eligible_types,
+    chosen_eligible_cohorts,
+    coalesce(p_default_notification_level, 'all'),
     p_identity_policy,
     p_posting_policy,
     p_hide_staff_roles,
@@ -575,7 +676,7 @@ begin
 end;
 $$;
 
-ALTER FUNCTION "public"."create_group"("p_kind" "public"."group_kind", "p_name" "text", "p_description" "text", "p_slug" "text", "p_join_policy" "public"."group_join_policy", "p_identity_policy" "public"."group_identity_policy", "p_posting_policy" "public"."group_posting_policy", "p_hide_staff_roles" boolean) OWNER TO "postgres";
+ALTER FUNCTION "public"."create_group"("p_kind" "public"."group_kind", "p_name" "text", "p_description" "text", "p_slug" "text", "p_visibility" "public"."group_visibility", "p_join_method" "public"."group_join_method", "p_audience_profile_types" "public"."profile_type"[], "p_eligibility" "public"."group_eligibility", "p_eligible_profile_types" "public"."profile_type"[], "p_eligible_cohorts" smallint[], "p_default_notification_level" "public"."group_notification_level", "p_identity_policy" "public"."group_identity_policy", "p_posting_policy" "public"."group_posting_policy", "p_hide_staff_roles" boolean) OWNER TO "postgres";
 
 SET default_tablespace = '';
 
@@ -658,7 +759,7 @@ $$;
 
 ALTER FUNCTION "public"."delete_group"("p_group_id" "uuid") OWNER TO "postgres";
 
-CREATE OR REPLACE FUNCTION "public"."discover_groups"("p_query" "text" DEFAULT ''::"text", "p_include_joined" boolean DEFAULT false, "p_after_rank" smallint DEFAULT NULL::smallint, "p_after_member_count" bigint DEFAULT NULL::bigint, "p_after_id" "uuid" DEFAULT NULL::"uuid", "p_limit" integer DEFAULT 13) RETURNS TABLE("group_id" "uuid", "slug" "text", "name" "text", "description" "text", "join_policy" "public"."group_join_policy", "identity_policy" "public"."group_identity_policy", "icon_path" "text", "cover_path" "text", "member_count" bigint, "membership_state" "text", "member_role" "public"."group_member_role", "requested_at" timestamp with time zone, "sort_rank" smallint)
+CREATE OR REPLACE FUNCTION "public"."discover_groups"("p_query" "text" DEFAULT ''::"text", "p_include_joined" boolean DEFAULT false, "p_after_rank" smallint DEFAULT NULL::smallint, "p_after_member_count" bigint DEFAULT NULL::bigint, "p_after_id" "uuid" DEFAULT NULL::"uuid", "p_limit" integer DEFAULT 13) RETURNS TABLE("group_id" "uuid", "slug" "text", "name" "text", "description" "text", "join_method" "public"."group_join_method", "identity_policy" "public"."group_identity_policy", "icon_path" "text", "cover_path" "text", "member_count" bigint, "membership_state" "text", "member_role" "public"."group_member_role", "requested_at" timestamp with time zone, "sort_rank" smallint)
     LANGUAGE "plpgsql" STABLE SECURITY DEFINER
     SET "search_path" TO ''
     AS $$
@@ -686,7 +787,7 @@ begin
     and profile.deleted_at is null
     and not private.profile_suspended(profile.id);
 
-  if caller_profile.id is null or caller_profile.type = 'teacher' then
+  if caller_profile.id is null then
     raise exception 'group discovery is not allowed' using errcode = '42501';
   end if;
 
@@ -697,7 +798,7 @@ begin
       group_record.slug,
       group_record.name,
       group_record.description,
-      group_record.join_policy,
+      group_record.join_method,
       group_record.identity_policy,
       group_record.icon_path,
       group_record.cover_path,
@@ -723,7 +824,8 @@ begin
       on join_request.group_id = group_record.id
       and join_request.profile_id = caller_profile.id
     where group_record.kind = 'unofficial'
-      and group_record.join_policy = 'open'
+      and group_record.visibility = 'public'
+      and caller_profile.type = any(group_record.audience_profile_types)
       and (p_include_joined or membership.profile_id is null)
       and (
         normalized_query = ''
@@ -831,7 +933,7 @@ $$;
 
 ALTER FUNCTION "public"."get_group_invite"("p_group_id" "uuid") OWNER TO "postgres";
 
-CREATE OR REPLACE FUNCTION "public"."get_group_invite_preview"("p_token" "text") RETURNS TABLE("group_id" "uuid", "slug" "text", "name" "text", "description" "text", "join_policy" "public"."group_join_policy", "identity_policy" "public"."group_identity_policy", "posting_policy" "public"."group_posting_policy", "member_count" bigint, "expires_at" timestamp with time zone, "already_member" boolean, "allowed_profile_types" "public"."profile_type"[], "profile_type_allowed" boolean)
+CREATE OR REPLACE FUNCTION "public"."get_group_invite_preview"("p_token" "text") RETURNS TABLE("group_id" "uuid", "slug" "text", "name" "text", "description" "text", "visibility" "public"."group_visibility", "join_method" "public"."group_join_method", "identity_policy" "public"."group_identity_policy", "posting_policy" "public"."group_posting_policy", "member_count" bigint, "expires_at" timestamp with time zone, "already_member" boolean, "allowed_profile_types" "public"."profile_type"[], "profile_type_allowed" boolean)
     LANGUAGE "plpgsql" STABLE SECURITY DEFINER
     SET "search_path" TO ''
     AS $$
@@ -854,7 +956,8 @@ begin
     group_record.slug,
     group_record.name,
     group_record.description,
-    group_record.join_policy,
+    group_record.visibility,
+    group_record.join_method,
     group_record.identity_policy,
     group_record.posting_policy,
     group_record.member_count,
@@ -877,38 +980,51 @@ $$;
 
 ALTER FUNCTION "public"."get_group_invite_preview"("p_token" "text") OWNER TO "postgres";
 
-CREATE OR REPLACE FUNCTION "public"."get_group_link_preview"("p_slug" "text") RETURNS TABLE("group_id" "uuid", "slug" "text", "name" "text", "description" "text", "join_policy" "public"."group_join_policy", "identity_policy" "public"."group_identity_policy", "posting_policy" "public"."group_posting_policy", "member_count" bigint, "requested_at" timestamp with time zone)
+CREATE OR REPLACE FUNCTION "public"."get_group_link_preview"("p_slug" "text") RETURNS TABLE("group_id" "uuid", "slug" "text", "name" "text", "description" "text", "visibility" "public"."group_visibility", "join_method" "public"."group_join_method", "identity_policy" "public"."group_identity_policy", "posting_policy" "public"."group_posting_policy", "member_count" bigint, "requested_at" timestamp with time zone, "audience_profile_types" "public"."profile_type"[], "audience_allowed" boolean)
     LANGUAGE "plpgsql" STABLE SECURITY DEFINER
     SET "search_path" TO ''
     AS $$
 declare
   caller_profile_id bigint := private.current_profile_id();
+  caller_profile_type public.profile_type;
 begin
   if caller_profile_id is null then
     raise exception 'accepted profile required' using errcode = '42501';
   end if;
 
-  -- 비공개 승인 가입 그룹은 RLS로 보이지 않는다. 주소를 정확히 아는 비멤버에게만 초대 미리보기와
-  -- 같은 정보를 준다(§7.5). 이미지와 명부는 주지 않는다.
+  select profile.type into caller_profile_type
+  from public.profiles as profile
+  where profile.id = caller_profile_id;
+
+  -- RLS로 보이지 않는 비공식 그룹을 주소로 연 비멤버에게 줄 수 있는 만큼만 준다(§7.4, §7.5).
+  -- 비공개 그룹은 초대 미리보기와 같은 정보를, 공개 대상 밖의 공개 그룹은 공개 대상만 준다.
+  -- 이미지와 명부는 주지 않는다. 공식 그룹은 가입 대상 밖이면 아무것도 주지 않는다(§7.1).
   return query
   select
     group_record.id,
     group_record.slug,
-    group_record.name,
-    group_record.description,
-    group_record.join_policy,
-    group_record.identity_policy,
-    group_record.posting_policy,
-    group_record.member_count,
-    join_request.requested_at
+    case when allowed then group_record.name end,
+    case when allowed then group_record.description end,
+    group_record.visibility,
+    case when allowed then group_record.join_method end,
+    case when allowed then group_record.identity_policy end,
+    case when allowed then group_record.posting_policy end,
+    case when allowed then group_record.member_count end,
+    join_request.requested_at,
+    group_record.audience_profile_types,
+    allowed
   from public.groups as group_record
+  cross join lateral (
+    select group_record.visibility = 'private'
+      or caller_profile_type = any(group_record.audience_profile_types) as allowed
+  ) as audience
   left join public.group_join_requests as join_request
     on join_request.group_id = group_record.id
     and join_request.profile_id = caller_profile_id
   where group_record.slug = p_slug
     and group_record.kind = 'unofficial'
-    and group_record.join_policy = 'request'
-    and not private.is_group_member(group_record.id);
+    and not private.is_group_member(group_record.id)
+    and (group_record.visibility = 'private' or not audience.allowed);
 end;
 $$;
 
@@ -1298,6 +1414,12 @@ begin
     caller_profile_id, 'group_ownership_transferred', 'high', 'group', 'staff',
     target_profile_id, '운영진', null, '그룹 소유권이 이전되었습니다.', p_group_id
   );
+
+  -- 공식 그룹에서 대상 밖에 남을 수 있는 사람은 소유자뿐이다. 소유권을 넘긴 사람이 대상 밖이면
+  -- 여기서 빠진다(§7.1).
+  if exists (select 1 from public.groups where id = p_group_id and kind = 'official') then
+    perform private.sync_official_group_members(p_group_id);
+  end if;
 end;
 $$;
 
@@ -1360,13 +1482,14 @@ $$;
 
 ALTER FUNCTION "public"."update_group_member_role"("p_group_id" "uuid", "p_membership_id" "uuid", "p_role" "public"."group_member_role") OWNER TO "postgres";
 
-CREATE OR REPLACE FUNCTION "public"."update_group_settings"("p_group_id" "uuid", "p_name" "text", "p_description" "text", "p_join_policy" "public"."group_join_policy", "p_identity_policy" "public"."group_identity_policy", "p_posting_policy" "public"."group_posting_policy", "p_hide_staff_roles" boolean) RETURNS TABLE("name" "text", "description" "text", "join_policy" "public"."group_join_policy", "identity_policy" "public"."group_identity_policy", "posting_policy" "public"."group_posting_policy", "hide_staff_roles" boolean, "updated_at" timestamp with time zone)
+CREATE OR REPLACE FUNCTION "public"."update_group_settings"("p_group_id" "uuid", "p_name" "text", "p_description" "text", "p_visibility" "public"."group_visibility", "p_join_method" "public"."group_join_method", "p_audience_profile_types" "public"."profile_type"[], "p_default_notification_level" "public"."group_notification_level", "p_identity_policy" "public"."group_identity_policy", "p_posting_policy" "public"."group_posting_policy", "p_hide_staff_roles" boolean) RETURNS TABLE("name" "text", "description" "text", "visibility" "public"."group_visibility", "join_method" "public"."group_join_method", "audience_profile_types" "public"."profile_type"[], "default_notification_level" "public"."group_notification_level", "identity_policy" "public"."group_identity_policy", "posting_policy" "public"."group_posting_policy", "hide_staff_roles" boolean, "updated_at" timestamp with time zone)
     LANGUAGE "plpgsql" SECURITY DEFINER
     SET "search_path" TO ''
     AS $$
 declare
   caller_profile_id bigint := private.current_profile_id();
   current_group public.groups%rowtype;
+  next_audience public.profile_type[];
 begin
   if auth.uid() is null or caller_profile_id is null then
     raise exception 'group administrator required' using errcode = '42501';
@@ -1383,29 +1506,131 @@ begin
   ) then
     raise exception 'group administrator required' using errcode = '42501';
   end if;
-  if current_group.join_policy = 'open' and p_join_policy <> 'open' then
-    raise exception 'public groups cannot become private' using errcode = '55000';
+  if p_default_notification_level is null then
+    raise exception 'notification default is required' using errcode = '22023';
   end if;
-  if current_group.join_policy = 'request' and p_join_policy <> 'request' and exists (
-    select 1 from public.group_join_requests as join_request
-    where join_request.group_id = p_group_id
-  ) then
-    raise exception 'pending join requests must be resolved first' using errcode = '55000';
+
+  if current_group.kind = 'official' then
+    -- 가입 대상은 앱 관리자만 `update_official_group_eligibility`로 바꾼다(§7.14).
+    if p_visibility is not null or p_join_method is not null or p_audience_profile_types is not null then
+      raise exception 'official groups have no visibility or joining method' using errcode = '22023';
+    end if;
+  else
+    if p_visibility is null or p_join_method is null then
+      raise exception 'visibility and joining method are required' using errcode = '22023';
+    end if;
+    next_audience := private.normalize_group_audience(p_visibility, p_join_method, p_audience_profile_types);
+    if current_group.visibility = 'public' and p_visibility = 'private' then
+      raise exception 'public groups cannot become private' using errcode = '55000';
+    end if;
+    if current_group.join_method = 'approval' and p_join_method = 'open' and exists (
+      select 1 from public.group_join_requests as join_request
+      where join_request.group_id = p_group_id
+    ) then
+      raise exception 'pending join requests must be resolved first' using errcode = '55000';
+    end if;
   end if;
 
   return query
   update public.groups as group_record
   set name = btrim(p_name), description = btrim(coalesce(p_description, '')),
-    join_policy = p_join_policy, identity_policy = p_identity_policy,
+    visibility = p_visibility, join_method = p_join_method,
+    audience_profile_types = next_audience,
+    default_notification_level = p_default_notification_level,
+    identity_policy = p_identity_policy,
     posting_policy = p_posting_policy, hide_staff_roles = p_hide_staff_roles
   where group_record.id = p_group_id
-  returning group_record.name, group_record.description, group_record.join_policy,
-    group_record.identity_policy, group_record.posting_policy,
-    group_record.hide_staff_roles, group_record.updated_at;
+  returning group_record.name, group_record.description, group_record.visibility,
+    group_record.join_method, group_record.audience_profile_types,
+    group_record.default_notification_level, group_record.identity_policy,
+    group_record.posting_policy, group_record.hide_staff_roles, group_record.updated_at;
 end;
 $$;
 
-ALTER FUNCTION "public"."update_group_settings"("p_group_id" "uuid", "p_name" "text", "p_description" "text", "p_join_policy" "public"."group_join_policy", "p_identity_policy" "public"."group_identity_policy", "p_posting_policy" "public"."group_posting_policy", "p_hide_staff_roles" boolean) OWNER TO "postgres";
+ALTER FUNCTION "public"."update_group_settings"("p_group_id" "uuid", "p_name" "text", "p_description" "text", "p_visibility" "public"."group_visibility", "p_join_method" "public"."group_join_method", "p_audience_profile_types" "public"."profile_type"[], "p_default_notification_level" "public"."group_notification_level", "p_identity_policy" "public"."group_identity_policy", "p_posting_policy" "public"."group_posting_policy", "p_hide_staff_roles" boolean) OWNER TO "postgres";
+
+CREATE OR REPLACE FUNCTION "public"."preview_official_group_eligibility"("p_group_id" "uuid", "p_eligibility" "public"."group_eligibility", "p_eligible_profile_types" "public"."profile_type"[], "p_eligible_cohorts" smallint[]) RETURNS TABLE("added_count" bigint, "removed_count" bigint)
+    LANGUAGE "plpgsql" STABLE SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+declare
+  target_group public.groups;
+  candidate public.groups;
+begin
+  perform private.require_app_admin();
+
+  if p_group_id is not null then
+    select group_record.* into target_group
+    from public.groups as group_record
+    where group_record.id = p_group_id;
+    if target_group.id is null then
+      raise exception 'group not found' using errcode = 'P0002';
+    end if;
+    if target_group.kind <> 'official' then
+      raise exception 'only official groups have an eligibility target' using errcode = '55000';
+    end if;
+    candidate := target_group;
+  else
+    -- 생성 전 확인 단계(§7.7)는 아직 없는 그룹의 가입 인원을 센다.
+    candidate.kind := 'official';
+  end if;
+
+  select target.eligibility, target.profile_types, target.cohorts
+  into candidate.eligibility, candidate.eligible_profile_types, candidate.eligible_cohorts
+  from private.normalize_group_eligibility(p_eligibility, p_eligible_profile_types, p_eligible_cohorts) as target;
+
+  return query
+  select
+    count(*) filter (where membership.profile_id is null and private.official_group_eligible(candidate, profile)),
+    count(*) filter (
+      where membership.profile_id is not null
+        and membership.role <> 'owner'
+        and not private.official_group_eligible(candidate, profile)
+    )
+  from public.profiles as profile
+  left join public.group_memberships as membership
+    on membership.group_id = p_group_id
+    and membership.profile_id = profile.id;
+end;
+$$;
+
+ALTER FUNCTION "public"."preview_official_group_eligibility"("p_group_id" "uuid", "p_eligibility" "public"."group_eligibility", "p_eligible_profile_types" "public"."profile_type"[], "p_eligible_cohorts" smallint[]) OWNER TO "postgres";
+
+CREATE OR REPLACE FUNCTION "public"."update_official_group_eligibility"("p_group_id" "uuid", "p_eligibility" "public"."group_eligibility", "p_eligible_profile_types" "public"."profile_type"[], "p_eligible_cohorts" smallint[]) RETURNS TABLE("added_count" bigint, "removed_count" bigint)
+    LANGUAGE "plpgsql" SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+declare
+  target_group public.groups;
+begin
+  -- 가입 대상은 대량 가입·제거를 일으키므로 그룹 역할이 아니라 앱 관리자 권한으로 바꾼다(§7.14).
+  perform private.require_app_admin();
+
+  select group_record.* into target_group
+  from public.groups as group_record
+  where group_record.id = p_group_id
+  for update;
+  if target_group.id is null then
+    raise exception 'group not found' using errcode = 'P0002';
+  end if;
+  if target_group.kind <> 'official' then
+    raise exception 'only official groups have an eligibility target' using errcode = '55000';
+  end if;
+
+  update public.groups as group_record
+  set eligibility = target.eligibility,
+    eligible_profile_types = target.profile_types,
+    eligible_cohorts = target.cohorts
+  from private.normalize_group_eligibility(p_eligibility, p_eligible_profile_types, p_eligible_cohorts) as target
+  where group_record.id = p_group_id;
+
+  return query
+  select synced.added_count, synced.removed_count
+  from private.sync_official_group_members(p_group_id) as synced;
+end;
+$$;
+
+ALTER FUNCTION "public"."update_official_group_eligibility"("p_group_id" "uuid", "p_eligibility" "public"."group_eligibility", "p_eligible_profile_types" "public"."profile_type"[], "p_eligible_cohorts" smallint[]) OWNER TO "postgres";
 
 CREATE TABLE IF NOT EXISTS "private"."group_invites" (
     "group_id" "uuid" NOT NULL,
@@ -1474,7 +1699,14 @@ CREATE TABLE IF NOT EXISTS "public"."groups" (
     "name" "text" NOT NULL,
     "search_name" "text" GENERATED ALWAYS AS ("lower"("regexp_replace"("btrim"("name"), '[[:space:]]+'::"text", ''::"text", 'g'::"text"))) STORED,
     "description" "text" DEFAULT ''::"text" NOT NULL,
-    "join_policy" "public"."group_join_policy" NOT NULL,
+    "visibility" "public"."group_visibility",
+    "join_method" "public"."group_join_method",
+    "audience_profile_types" "public"."profile_type"[],
+    "eligibility" "public"."group_eligibility",
+    "eligible_profile_types" "public"."profile_type"[],
+    "eligible_cohorts" smallint[],
+    "default_notification_level" "public"."group_notification_level" DEFAULT 'all'::"public"."group_notification_level" NOT NULL,
+    "last_posted_at" timestamp with time zone,
     "identity_policy" "public"."group_identity_policy" NOT NULL,
     "posting_policy" "public"."group_posting_policy" NOT NULL,
     "hide_staff_roles" boolean DEFAULT false NOT NULL,
@@ -1485,6 +1717,10 @@ CREATE TABLE IF NOT EXISTS "public"."groups" (
     "created_at" timestamp with time zone DEFAULT "now"() NOT NULL,
     "updated_at" timestamp with time zone DEFAULT "now"() NOT NULL,
     CONSTRAINT "groups_description_length" CHECK (("char_length"("description") <= 2000)),
+    CONSTRAINT "groups_kind_policy" CHECK (((("kind" = 'official'::"public"."group_kind") AND ("visibility" IS NULL) AND ("join_method" IS NULL) AND ("audience_profile_types" IS NULL) AND ("eligibility" IS NOT NULL) AND (("eligibility" = 'profile_types'::"public"."group_eligibility") = ("eligible_profile_types" IS NOT NULL)) AND (("eligibility" = 'cohorts'::"public"."group_eligibility") = ("eligible_cohorts" IS NOT NULL))) OR (("kind" = 'unofficial'::"public"."group_kind") AND ("visibility" IS NOT NULL) AND ("join_method" IS NOT NULL) AND ("eligibility" IS NULL) AND ("eligible_profile_types" IS NULL) AND ("eligible_cohorts" IS NULL) AND (("visibility" = 'public'::"public"."group_visibility") OR ("join_method" = 'approval'::"public"."group_join_method")) AND (("visibility" = 'public'::"public"."group_visibility") = ("audience_profile_types" IS NOT NULL))))),
+    CONSTRAINT "groups_audience_not_empty" CHECK ((("audience_profile_types" IS NULL) OR (("cardinality"("audience_profile_types") > 0) AND ("array_position"("audience_profile_types", NULL::"public"."profile_type") IS NULL)))),
+    CONSTRAINT "groups_eligible_profile_types_not_empty" CHECK ((("eligible_profile_types" IS NULL) OR (("cardinality"("eligible_profile_types") > 0) AND ("array_position"("eligible_profile_types", NULL::"public"."profile_type") IS NULL)))),
+    CONSTRAINT "groups_eligible_cohorts_valid" CHECK ((("eligible_cohorts" IS NULL) OR (("cardinality"("eligible_cohorts") > 0) AND ("array_position"("eligible_cohorts", NULL::smallint) IS NULL) AND (1 <= ALL ("eligible_cohorts")) AND (100 >= ALL ("eligible_cohorts"))))),
     CONSTRAINT "groups_member_count_nonnegative" CHECK (("member_count" >= 0)),
     CONSTRAINT "groups_name_length" CHECK ((("char_length"("btrim"("name")) >= 1) AND ("char_length"("btrim"("name")) <= 50))),
     CONSTRAINT "groups_slug_format" CHECK (char_length("slug") BETWEEN 4 AND 15 AND "slug" ~ '^[a-z0-9][a-z0-9-]{2,13}[a-z0-9]$'),
@@ -1492,6 +1728,105 @@ CREATE TABLE IF NOT EXISTS "public"."groups" (
 );
 
 ALTER TABLE "public"."groups" OWNER TO "postgres";
+
+-- 아래 SQL 함수는 본문이 `public.groups`·`public.profiles` 행 형식을 읽으므로 표 정의 뒤에 둔다.
+CREATE OR REPLACE FUNCTION "private"."official_group_eligible"("p_group" "public"."groups", "p_profile" "public"."profiles") RETURNS boolean
+    LANGUAGE "sql" IMMUTABLE
+    SET "search_path" TO ''
+    AS $$
+  -- 기수 판정은 관련 기수를 따른다. 복학생은 원래 기수와 함께 생활하는 기수(`cohort + 1`)에 모두 속하고,
+  -- 기수가 없는 교사는 기수 대상에 들지 않는다(§7.1).
+  select p_group.kind = 'official'
+    and p_profile.status = 'accepted'
+    and p_profile.deleted_at is null
+    and coalesce(
+      case p_group.eligibility
+        when 'everyone' then true
+        when 'profile_types' then p_profile.type = any(p_group.eligible_profile_types)
+        when 'cohorts' then p_profile.type in ('student', 'alumni')
+          and (
+            p_profile.cohort = any(p_group.eligible_cohorts)
+            or (
+              p_profile.is_returning_student
+              and (p_profile.cohort + 1)::smallint = any(p_group.eligible_cohorts)
+            )
+          )
+      end,
+      false
+    );
+$$;
+
+ALTER FUNCTION "private"."official_group_eligible"("p_group" "public"."groups", "p_profile" "public"."profiles") OWNER TO "postgres";
+
+CREATE OR REPLACE FUNCTION "private"."normalize_group_audience"("p_visibility" "public"."group_visibility", "p_join_method" "public"."group_join_method", "p_audience_profile_types" "public"."profile_type"[]) RETURNS "public"."profile_type"[]
+    LANGUAGE "plpgsql" IMMUTABLE
+    SET "search_path" TO ''
+    AS $$
+begin
+  if p_visibility = 'private' and p_join_method = 'open' then
+    raise exception 'private groups require approval' using errcode = '22023';
+  end if;
+  -- 공개 대상은 공개 그룹에만 있다. 비공개 그룹은 링크를 받은 모든 승인 사용자가 요청한다(§7.5).
+  if p_visibility = 'private' then
+    return null;
+  end if;
+  if p_audience_profile_types is null
+    or cardinality(p_audience_profile_types) = 0
+    or array_position(p_audience_profile_types, null) is not null then
+    raise exception 'public groups need at least one audience type' using errcode = '22023';
+  end if;
+  return array(
+    select distinct audience.profile_type
+    from unnest(p_audience_profile_types) as audience(profile_type)
+    order by audience.profile_type
+  );
+end;
+$$;
+
+ALTER FUNCTION "private"."normalize_group_audience"("p_visibility" "public"."group_visibility", "p_join_method" "public"."group_join_method", "p_audience_profile_types" "public"."profile_type"[]) OWNER TO "postgres";
+
+CREATE OR REPLACE FUNCTION "private"."normalize_group_eligibility"("p_eligibility" "public"."group_eligibility", "p_profile_types" "public"."profile_type"[], "p_cohorts" smallint[], OUT "eligibility" "public"."group_eligibility", OUT "profile_types" "public"."profile_type"[], OUT "cohorts" smallint[]) RETURNS "record"
+    LANGUAGE "plpgsql" IMMUTABLE
+    SET "search_path" TO ''
+    AS $$
+begin
+  eligibility := p_eligibility;
+  if p_eligibility is null then
+    raise exception 'eligibility target is required' using errcode = '22023';
+  elsif p_eligibility = 'everyone' then
+    if p_profile_types is not null or p_cohorts is not null then
+      raise exception 'everyone target takes no profile types or cohorts' using errcode = '22023';
+    end if;
+  elsif p_eligibility = 'profile_types' then
+    if p_cohorts is not null
+      or p_profile_types is null
+      or cardinality(p_profile_types) = 0
+      or array_position(p_profile_types, null) is not null then
+      raise exception 'profile type target needs at least one profile type' using errcode = '22023';
+    end if;
+    profile_types := array(
+      select distinct target.profile_type
+      from unnest(p_profile_types) as target(profile_type)
+      order by target.profile_type
+    );
+  else
+    if p_profile_types is not null
+      or p_cohorts is null
+      or cardinality(p_cohorts) = 0
+      or array_position(p_cohorts, null) is not null
+      or exists (select 1 from unnest(p_cohorts) as target(cohort) where target.cohort not between 1 and 100) then
+      raise exception 'cohort target needs cohorts between 1 and 100' using errcode = '22023';
+    end if;
+    cohorts := array(
+      select distinct target.cohort
+      from unnest(p_cohorts) as target(cohort)
+      order by target.cohort
+    );
+  end if;
+end;
+$$;
+
+ALTER FUNCTION "private"."normalize_group_eligibility"("p_eligibility" "public"."group_eligibility", "p_profile_types" "public"."profile_type"[], "p_cohorts" smallint[], OUT "eligibility" "public"."group_eligibility", OUT "profile_types" "public"."profile_type"[], OUT "cohorts" smallint[]) OWNER TO "postgres";
 
 ALTER TABLE ONLY "private"."group_invites"
     ADD CONSTRAINT "group_invites_pkey" PRIMARY KEY ("group_id");
@@ -1537,11 +1872,11 @@ CREATE INDEX "group_memberships_roster_idx" ON "public"."group_memberships" USIN
 
 CREATE INDEX "groups_created_by_idx" ON "public"."groups" USING "btree" ("created_by");
 
-CREATE INDEX "groups_discovery_idx" ON "public"."groups" USING "btree" ("kind", "join_policy", "member_count" DESC, "id");
+CREATE INDEX "groups_discovery_idx" ON "public"."groups" USING "btree" ("member_count" DESC, "id") WHERE (("kind" = 'unofficial'::"public"."group_kind") AND ("visibility" = 'public'::"public"."group_visibility"));
 
 CREATE UNIQUE INDEX "groups_official_name_unique_idx" ON "public"."groups" USING "btree" ("lower"("btrim"("name"))) WHERE ("kind" = 'official'::"public"."group_kind");
 
-CREATE INDEX "groups_search_name_trgm_idx" ON "public"."groups" USING "gin" ("search_name" "extensions"."gin_trgm_ops") WHERE (("kind" = 'unofficial'::"public"."group_kind") AND ("join_policy" = 'open'::"public"."group_join_policy"));
+CREATE INDEX "groups_search_name_trgm_idx" ON "public"."groups" USING "gin" ("search_name" "extensions"."gin_trgm_ops") WHERE (("kind" = 'unofficial'::"public"."group_kind") AND ("visibility" = 'public'::"public"."group_visibility"));
 
 CREATE OR REPLACE TRIGGER "group_join_requests_lock_group" BEFORE INSERT ON "public"."group_join_requests" FOR EACH ROW EXECUTE FUNCTION "private"."lock_group_for_join_request"();
 
@@ -1553,7 +1888,7 @@ CREATE OR REPLACE TRIGGER "groups_prevent_identity_changes" BEFORE UPDATE ON "pu
 
 CREATE OR REPLACE TRIGGER "groups_set_updated_at" BEFORE UPDATE ON "public"."groups" FOR EACH ROW EXECUTE FUNCTION "private"."set_updated_at"();
 
-CREATE OR REPLACE TRIGGER "profiles_sync_official_memberships" AFTER INSERT OR UPDATE OF "status", "type", "deleted_at" ON "public"."profiles" FOR EACH ROW EXECUTE FUNCTION "private"."sync_student_official_memberships"();
+CREATE OR REPLACE TRIGGER "profiles_sync_official_memberships" AFTER INSERT OR UPDATE OF "status", "type", "cohort", "is_returning_student", "deleted_at" ON "public"."profiles" FOR EACH ROW EXECUTE FUNCTION "private"."sync_profile_official_memberships"();
 
 ALTER TABLE ONLY "private"."group_invites"
     ADD CONSTRAINT "group_invites_created_by_fkey" FOREIGN KEY ("created_by") REFERENCES "public"."profiles"("id") ON DELETE CASCADE;
@@ -1600,7 +1935,7 @@ ALTER TABLE "public"."group_memberships" ENABLE ROW LEVEL SECURITY;
 CREATE POLICY "group_memberships_join_open" ON "public"."group_memberships" FOR INSERT TO "authenticated" WITH CHECK ((("profile_id" = "private"."current_profile_id"()) AND ("role" = 'member'::"public"."group_member_role") AND (EXISTS ( SELECT 1
    FROM ("public"."profiles" "profile"
      JOIN "public"."groups" "group_record" ON (("group_record"."id" = "group_memberships"."group_id")))
-  WHERE (("profile"."id" = "group_memberships"."profile_id") AND ("profile"."type" = ANY (ARRAY['student'::"public"."profile_type", 'alumni'::"public"."profile_type"])) AND ("group_record"."join_policy" = 'open'::"public"."group_join_policy"))))));
+  WHERE (("profile"."id" = "group_memberships"."profile_id") AND ("group_record"."kind" = 'unofficial'::"public"."group_kind") AND ("group_record"."visibility" = 'public'::"public"."group_visibility") AND ("group_record"."join_method" = 'open'::"public"."group_join_method") AND ("profile"."type" = ANY ("group_record"."audience_profile_types")))))));
 
 CREATE POLICY "group_memberships_leave_own" ON "public"."group_memberships" FOR DELETE TO "authenticated" USING ((("profile_id" = "private"."current_profile_id"()) AND ("role" <> 'owner'::"public"."group_member_role") AND (EXISTS ( SELECT 1
    FROM "public"."groups" "group_record"
@@ -1614,7 +1949,7 @@ ALTER TABLE "public"."groups" ENABLE ROW LEVEL SECURITY;
 
 CREATE POLICY "groups_select_visible" ON "public"."groups" FOR SELECT TO "authenticated" USING (((EXISTS ( SELECT 1
     FROM "public"."profiles" "profile"
-   WHERE (("profile"."id" = "private"."current_profile_id"()) AND ((("profile"."role" = 'admin'::"public"."app_role") AND ("groups"."kind" = 'official'::"public"."group_kind")) OR (("profile"."type" = ANY (ARRAY['student'::"public"."profile_type", 'alumni'::"public"."profile_type"])) AND (("groups"."kind" = 'official'::"public"."group_kind") OR (("groups"."kind" = 'unofficial'::"public"."group_kind") AND ("groups"."join_policy" = 'open'::"public"."group_join_policy")))) OR (("groups"."kind" = 'unofficial'::"public"."group_kind") AND "private"."is_group_member"("groups"."id"))))))));
+   WHERE (("profile"."id" = "private"."current_profile_id"()) AND ((("profile"."role" = 'admin'::"public"."app_role") AND ("groups"."kind" = 'official'::"public"."group_kind")) OR (("groups"."kind" = 'unofficial'::"public"."group_kind") AND ("groups"."visibility" = 'public'::"public"."group_visibility") AND ("profile"."type" = ANY ("groups"."audience_profile_types"))) OR "private"."is_group_member"("groups"."id")))))));
 
 REVOKE ALL ON FUNCTION "private"."assert_group_invite_manager"("p_group_id" "uuid") FROM PUBLIC;
 
@@ -1634,6 +1969,12 @@ GRANT ALL ON FUNCTION "private"."can_upload_group_media"("p_object_path" "text")
 
 REVOKE ALL ON FUNCTION "private"."initialize_group_memberships"() FROM PUBLIC;
 
+REVOKE ALL ON FUNCTION "private"."normalize_group_audience"("p_visibility" "public"."group_visibility", "p_join_method" "public"."group_join_method", "p_audience_profile_types" "public"."profile_type"[]) FROM PUBLIC;
+
+REVOKE ALL ON FUNCTION "private"."normalize_group_eligibility"("p_eligibility" "public"."group_eligibility", "p_profile_types" "public"."profile_type"[], "p_cohorts" smallint[], OUT "eligibility" "public"."group_eligibility", OUT "profile_types" "public"."profile_type"[], OUT "cohorts" smallint[]) FROM PUBLIC;
+
+REVOKE ALL ON FUNCTION "private"."official_group_eligible"("p_group" "public"."groups", "p_profile" "public"."profiles") FROM PUBLIC;
+
 REVOKE ALL ON FUNCTION "private"."is_group_member"("p_group_id" "uuid") FROM PUBLIC;
 GRANT ALL ON FUNCTION "private"."is_group_member"("p_group_id" "uuid") TO "authenticated";
 
@@ -1645,7 +1986,9 @@ REVOKE ALL ON FUNCTION "private"."recount_group_members"("p_group_id" "uuid") FR
 
 REVOKE ALL ON FUNCTION "private"."sync_group_member_count"() FROM PUBLIC;
 
-REVOKE ALL ON FUNCTION "private"."sync_student_official_memberships"() FROM PUBLIC;
+REVOKE ALL ON FUNCTION "private"."sync_official_group_members"("p_group_id" "uuid", OUT "added_count" bigint, OUT "removed_count" bigint) FROM PUBLIC;
+
+REVOKE ALL ON FUNCTION "private"."sync_profile_official_memberships"() FROM PUBLIC;
 
 REVOKE ALL ON FUNCTION "public"."accept_group_invite"("p_token" "text") FROM PUBLIC;
 GRANT ALL ON FUNCTION "public"."accept_group_invite"("p_token" "text") TO "authenticated";
@@ -1658,8 +2001,8 @@ GRANT ALL ON FUNCTION "public"."approve_group_join_request"("p_group_id" "uuid",
 REVOKE ALL ON FUNCTION "public"."get_group_link_preview"("p_slug" "text") FROM PUBLIC;
 GRANT ALL ON FUNCTION "public"."get_group_link_preview"("p_slug" "text") TO "authenticated";
 
-REVOKE ALL ON FUNCTION "public"."create_group"("p_kind" "public"."group_kind", "p_name" "text", "p_description" "text", "p_slug" "text", "p_join_policy" "public"."group_join_policy", "p_identity_policy" "public"."group_identity_policy", "p_posting_policy" "public"."group_posting_policy", "p_hide_staff_roles" boolean) FROM PUBLIC;
-GRANT ALL ON FUNCTION "public"."create_group"("p_kind" "public"."group_kind", "p_name" "text", "p_description" "text", "p_slug" "text", "p_join_policy" "public"."group_join_policy", "p_identity_policy" "public"."group_identity_policy", "p_posting_policy" "public"."group_posting_policy", "p_hide_staff_roles" boolean) TO "authenticated";
+REVOKE ALL ON FUNCTION "public"."create_group"("p_kind" "public"."group_kind", "p_name" "text", "p_description" "text", "p_slug" "text", "p_visibility" "public"."group_visibility", "p_join_method" "public"."group_join_method", "p_audience_profile_types" "public"."profile_type"[], "p_eligibility" "public"."group_eligibility", "p_eligible_profile_types" "public"."profile_type"[], "p_eligible_cohorts" smallint[], "p_default_notification_level" "public"."group_notification_level", "p_identity_policy" "public"."group_identity_policy", "p_posting_policy" "public"."group_posting_policy", "p_hide_staff_roles" boolean) FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."create_group"("p_kind" "public"."group_kind", "p_name" "text", "p_description" "text", "p_slug" "text", "p_visibility" "public"."group_visibility", "p_join_method" "public"."group_join_method", "p_audience_profile_types" "public"."profile_type"[], "p_eligibility" "public"."group_eligibility", "p_eligible_profile_types" "public"."profile_type"[], "p_eligible_cohorts" smallint[], "p_default_notification_level" "public"."group_notification_level", "p_identity_policy" "public"."group_identity_policy", "p_posting_policy" "public"."group_posting_policy", "p_hide_staff_roles" boolean) TO "authenticated";
 
 REVOKE ALL ON FUNCTION "public"."delete_group"("p_group_id" "uuid") FROM PUBLIC;
 GRANT ALL ON FUNCTION "public"."delete_group"("p_group_id" "uuid") TO "authenticated";
@@ -1706,8 +2049,14 @@ GRANT ALL ON FUNCTION "public"."transfer_group_ownership"("p_group_id" "uuid", "
 REVOKE ALL ON FUNCTION "public"."update_group_member_role"("p_group_id" "uuid", "p_membership_id" "uuid", "p_role" "public"."group_member_role") FROM PUBLIC;
 GRANT ALL ON FUNCTION "public"."update_group_member_role"("p_group_id" "uuid", "p_membership_id" "uuid", "p_role" "public"."group_member_role") TO "authenticated";
 
-REVOKE ALL ON FUNCTION "public"."update_group_settings"("p_group_id" "uuid", "p_name" "text", "p_description" "text", "p_join_policy" "public"."group_join_policy", "p_identity_policy" "public"."group_identity_policy", "p_posting_policy" "public"."group_posting_policy", "p_hide_staff_roles" boolean) FROM PUBLIC;
-GRANT ALL ON FUNCTION "public"."update_group_settings"("p_group_id" "uuid", "p_name" "text", "p_description" "text", "p_join_policy" "public"."group_join_policy", "p_identity_policy" "public"."group_identity_policy", "p_posting_policy" "public"."group_posting_policy", "p_hide_staff_roles" boolean) TO "authenticated";
+REVOKE ALL ON FUNCTION "public"."update_group_settings"("p_group_id" "uuid", "p_name" "text", "p_description" "text", "p_visibility" "public"."group_visibility", "p_join_method" "public"."group_join_method", "p_audience_profile_types" "public"."profile_type"[], "p_default_notification_level" "public"."group_notification_level", "p_identity_policy" "public"."group_identity_policy", "p_posting_policy" "public"."group_posting_policy", "p_hide_staff_roles" boolean) FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."update_group_settings"("p_group_id" "uuid", "p_name" "text", "p_description" "text", "p_visibility" "public"."group_visibility", "p_join_method" "public"."group_join_method", "p_audience_profile_types" "public"."profile_type"[], "p_default_notification_level" "public"."group_notification_level", "p_identity_policy" "public"."group_identity_policy", "p_posting_policy" "public"."group_posting_policy", "p_hide_staff_roles" boolean) TO "authenticated";
+
+REVOKE ALL ON FUNCTION "public"."preview_official_group_eligibility"("p_group_id" "uuid", "p_eligibility" "public"."group_eligibility", "p_eligible_profile_types" "public"."profile_type"[], "p_eligible_cohorts" smallint[]) FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."preview_official_group_eligibility"("p_group_id" "uuid", "p_eligibility" "public"."group_eligibility", "p_eligible_profile_types" "public"."profile_type"[], "p_eligible_cohorts" smallint[]) TO "authenticated";
+
+REVOKE ALL ON FUNCTION "public"."update_official_group_eligibility"("p_group_id" "uuid", "p_eligibility" "public"."group_eligibility", "p_eligible_profile_types" "public"."profile_type"[], "p_eligible_cohorts" smallint[]) FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."update_official_group_eligibility"("p_group_id" "uuid", "p_eligibility" "public"."group_eligibility", "p_eligible_profile_types" "public"."profile_type"[], "p_eligible_cohorts" smallint[]) TO "authenticated";
 
 GRANT REFERENCES,TRIGGER,TRUNCATE,MAINTAIN ON TABLE "public"."group_join_requests" TO "service_role";
 GRANT SELECT,DELETE ON TABLE "public"."group_join_requests" TO "authenticated";

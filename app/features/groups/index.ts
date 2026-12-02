@@ -23,6 +23,7 @@ export {
   issueGroupInvite,
   joinGroup,
   leaveGroup,
+  previewOfficialGroupEligibility,
   rejectGroupJoinRequest,
   requestGroupJoin,
   revokeGroupInvite,
@@ -30,6 +31,7 @@ export {
   setGroupMemberRole,
   transferGroupOwnership,
   updateGroupSettings,
+  updateOfficialGroupEligibility,
 } from "~/features/groups/data/mutations";
 export {
   discoverGroups,
@@ -48,9 +50,13 @@ export {
 } from "~/features/groups/model/format";
 export {
   hasGroupFormErrors,
+  parseCohortList,
   readCreateGroupForm,
+  readGroupSettingsForm,
+  readProfileTypes,
   validateCreateGroup,
 } from "~/features/groups/model/validation";
+export type { GroupSettingsSection } from "~/features/groups/model/validation";
 export type {
   CreateGroupErrors,
   CreateGroupValues,
@@ -67,4 +73,7 @@ export type {
   GroupMember,
   GroupMemberCursor,
   GroupNewPostCounts,
+  GroupNotificationLevel,
+  GroupProfileType,
+  OfficialGroupEligibilityValues,
 } from "~/features/groups/model/types";

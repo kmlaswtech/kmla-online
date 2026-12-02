@@ -9,27 +9,29 @@ select plan(8);
 update public.profiles set name = '검색대상인물' where pub_id = 'pureum-23';
 
 insert into public.groups (
-  slug, slug_is_custom, kind, name, join_policy, identity_policy, posting_policy, created_by
+  slug, slug_is_custom, kind, name, visibility, join_method, audience_profile_types,
+  identity_policy, posting_policy, created_by
 )
 values
   (
-    'sd-open-group', true, 'unofficial', '검색대상그룹', 'open', 'identified', 'members',
+    'sd-open-group', true, 'unofficial', '검색대상그룹', 'public', 'open',
+    array['student', 'alumni']::public.profile_type[], 'identified', 'members',
     (select id from public.profiles where pub_id = 'kim-admin')
   ),
   (
-    'sd-invite-group', true, 'unofficial', '검색대상초대전용', 'invite_only', 'identified', 'members',
+    'sd-invite-group', true, 'unofficial', '검색대상초대전용', 'private', 'approval', null, 'identified', 'members',
     (select id from public.profiles where pub_id = 'kim-admin')
   ),
   (
-    'sd-request', false, 'unofficial', '검색대상승인가입', 'request', 'identified', 'members',
+    'sd-request', false, 'unofficial', '검색대상승인가입', 'private', 'approval', null, 'identified', 'members',
     (select id from public.profiles where pub_id = 'kim-admin')
   ),
   (
-    'sd-mine-invite', false, 'unofficial', '검색대상내초대전용', 'invite_only', 'identified', 'members',
+    'sd-mine-invite', false, 'unofficial', '검색대상내초대전용', 'private', 'approval', null, 'identified', 'members',
     (select id from public.profiles where pub_id = 'kim-admin')
   ),
   (
-    'sd-mine-request', false, 'unofficial', '검색대상내승인가입', 'request', 'identified', 'members',
+    'sd-mine-request', false, 'unofficial', '검색대상내승인가입', 'private', 'approval', null, 'identified', 'members',
     (select id from public.profiles where pub_id = 'kim-admin')
   );
 
@@ -99,7 +101,7 @@ select set_config(
 select is(
   (select count(*) from public.search_directory(p_query => '검색대상') where result_kind = 'group'),
   0::bigint,
-  'teachers never receive group results'
+  'teachers do not receive groups outside their audience'
 );
 
 select is(

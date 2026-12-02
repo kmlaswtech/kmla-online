@@ -58,8 +58,8 @@ select is(
     where group_record.kind = 'unofficial'
     limit 1
   ),
-  'direct'::public.group_notification_level,
-  'unofficial memberships default to direct notifications'
+  'all'::public.group_notification_level,
+  'unofficial memberships start at the group default of all'
 );
 
 select private.emit_notification(

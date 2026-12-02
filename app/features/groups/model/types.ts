@@ -5,17 +5,21 @@ type GroupDiscoverRow =
   Database["public"]["Functions"]["discover_groups"]["Returns"][number];
 
 export type GroupKind = Database["public"]["Enums"]["group_kind"];
-export type GroupJoinPolicy = Database["public"]["Enums"]["group_join_policy"];
+export type GroupVisibility = Database["public"]["Enums"]["group_visibility"];
+export type GroupJoinMethod = Database["public"]["Enums"]["group_join_method"];
+export type GroupEligibility = Database["public"]["Enums"]["group_eligibility"];
+export type GroupNotificationLevel =
+  Database["public"]["Enums"]["group_notification_level"];
 export type GroupIdentityPolicy =
   Database["public"]["Enums"]["group_identity_policy"];
 export type GroupPostingPolicy =
   Database["public"]["Enums"]["group_posting_policy"];
 export type GroupMemberRole = Database["public"]["Enums"]["group_member_role"];
-export type GroupInviteProfileType =
-  Database["public"]["Enums"]["profile_type"];
+export type GroupProfileType = Database["public"]["Enums"]["profile_type"];
+/** 초대 링크가 허용하는 사용자 유형(§7.6). 공개 대상·가입 대상과 같은 값을 쓴다. */
+export type GroupInviteProfileType = GroupProfileType;
 
 export type GroupMembershipState = "member" | "requested" | "none";
-export type GroupHomeSection = "official" | "mine";
 
 export type GroupSummary = Pick<
   GroupRow,
@@ -24,17 +28,23 @@ export type GroupSummary = Pick<
   | "name"
   | "description"
   | "kind"
-  | "join_policy"
+  | "visibility"
+  | "join_method"
+  | "audience_profile_types"
+  | "eligibility"
+  | "eligible_profile_types"
+  | "eligible_cohorts"
+  | "default_notification_level"
   | "identity_policy"
   | "posting_policy"
   | "icon_path"
   | "cover_path"
   | "member_count"
+  | "last_posted_at"
 >;
 
 export type GroupHomeItem = GroupSummary & {
   group_id: GroupRow["id"];
-  section: GroupHomeSection;
   membership_state: GroupMembershipState;
   member_role: GroupMemberRole | null;
   pinned_at: string | null;
@@ -80,7 +90,14 @@ export interface GroupMemberPage {
   nextCursor: GroupMemberCursor | null;
 }
 
+/**
+ * 그룹 상세를 얼마나 볼 수 있는지. `preview`는 비공개 그룹을 주소로 연 비멤버의 초대 미리보기 수준이고,
+ * `audience_only`는 공개 대상 밖의 공개 그룹이라 공개 대상만 안내한다(§7.4, §7.5).
+ */
+export type GroupDetailAccess = "full" | "preview" | "audience_only";
+
 export type GroupDetail = GroupSummary & {
+  access: GroupDetailAccess;
   group_id: GroupRow["id"];
   hide_staff_roles: boolean;
   membership_state: GroupMembershipState;
@@ -94,7 +111,16 @@ export interface CreateGroupValues {
   name: string;
   description: string;
   slug: string;
-  joinPolicy: GroupJoinPolicy;
+  /** 비공식 그룹만 쓴다(§7.5). */
+  visibility: GroupVisibility;
+  joinMethod: GroupJoinMethod;
+  audienceProfileTypes: GroupProfileType[];
+  /** 공식 그룹만 쓴다(§7.1). */
+  eligibility: GroupEligibility;
+  eligibleProfileTypes: GroupProfileType[];
+  /** 입력한 그대로의 기수 목록. 제출할 때 `parseCohortList`로 읽는다. */
+  eligibleCohorts: string;
+  defaultNotificationLevel: GroupNotificationLevel;
   identityPolicy: GroupIdentityPolicy;
   postingPolicy: GroupPostingPolicy;
   hideStaffRoles: boolean;
@@ -138,10 +164,27 @@ export type GroupInvitePreview =
 export interface UpdateGroupSettingsValues {
   name: string;
   description: string;
-  joinPolicy: GroupJoinPolicy;
+  /** 공식 그룹은 공개 여부·가입 방식·공개 대상이 없어 `null`이다. */
+  visibility: GroupVisibility | null;
+  joinMethod: GroupJoinMethod | null;
+  audienceProfileTypes: GroupProfileType[] | null;
+  defaultNotificationLevel: GroupNotificationLevel;
   identityPolicy: GroupIdentityPolicy;
   postingPolicy: GroupPostingPolicy;
   hideStaffRoles: boolean;
+}
+
+/** 공식 그룹 가입 대상(§7.1). 앱 관리자만 바꾼다. */
+export interface OfficialGroupEligibilityValues {
+  eligibility: GroupEligibility;
+  profileTypes: GroupProfileType[];
+  cohorts: number[];
+}
+
+/** 가입 대상을 바꿀 때 자동 가입·제거될 인원. */
+export interface OfficialGroupEligibilityChange {
+  addedCount: number;
+  removedCount: number;
 }
 
 export type GroupMediaSlot = Database["public"]["Enums"]["group_media_slot"];

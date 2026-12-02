@@ -56,10 +56,14 @@ begin
         else 2
       end::smallint
     from public.groups as group_record
-    where caller_profile.type <> 'teacher'
-      and (
-        group_record.kind = 'official'
-        or group_record.join_policy = 'open'
+    -- 그룹 RLS(`groups_select_visible`)와 같은 범위다(§3.6).
+    where (
+        (group_record.kind = 'official' and caller_profile.role = 'admin')
+        or (
+          group_record.kind = 'unofficial'
+          and group_record.visibility = 'public'
+          and caller_profile.type = any(group_record.audience_profile_types)
+        )
         or exists (
           select 1
           from public.group_memberships as membership

@@ -1,10 +1,11 @@
 import {
+  BellIcon,
   FilePenLineIcon,
   LockKeyholeIcon,
   ShieldCheckIcon,
   UserRoundCheckIcon,
 } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useFetcher } from "react-router";
 
 import {
@@ -13,11 +14,19 @@ import {
   SettingsHidden,
   type SettingsSection,
 } from "~/features/groups/components/group-settings-form";
-import { isPrivateJoinPolicy } from "~/features/groups/model/format";
+import {
+  formatGroupProfileTypes,
+  getGroupInviteProfileTypeLabel,
+  getGroupJoinMethodLabel,
+  getGroupVisibilityLabel,
+} from "~/features/groups/model/format";
 import type {
   GroupDetail,
-  GroupJoinPolicy,
+  GroupJoinMethod,
+  GroupProfileType,
+  GroupVisibility,
 } from "~/features/groups/model/types";
+import { GROUP_PROFILE_TYPES } from "~/features/groups/model/validation";
 import { ConfirmDialog } from "~/shared/components/confirm-dialog";
 import { Button } from "~/shared/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "~/shared/ui/card";
@@ -27,48 +36,17 @@ import {
   FieldContent,
   FieldDescription,
   FieldLabel,
+  FieldLegend,
+  FieldSet,
 } from "~/shared/ui/field";
 import { NativeSelect, NativeSelectOption } from "~/shared/ui/native-select";
 
 type PolicyKind = Exclude<SettingsSection, "basic">;
 
-/** `next`로 넘어갈 수 있는지. 서버(`update_group_settings`)가 55000으로 막는 전환은 화면에서도 고르지 못하게 한다. */
-function allowsPolicyChange(
-  group: GroupDetail,
-  kind: PolicyKind,
-  next: string,
-): boolean {
-  // 공개된 그룹은 비공개로 돌아갈 수 없다. 비공개끼리(승인 가입 ↔ 초대 전용)는 오간다.
-  if (kind === "join" && isPrivateJoinPolicy(next as GroupJoinPolicy)) {
-    return isPrivateJoinPolicy(group.join_policy);
-  }
-  return true;
-}
+/** 공개 그룹을 처음 공개할 때 미리 고르는 공개 대상. 지금까지 찾고 가입하던 범위다(§7.1). */
+const DEFAULT_AUDIENCE: readonly GroupProfileType[] = ["student", "alumni"];
 
-const POLICY = {
-  join: {
-    title: "가입 방식",
-    description: "새 멤버가 그룹에 들어오는 방법",
-    icon: LockKeyholeIcon,
-    name: "joinPolicy",
-    options: [
-      [
-        "open",
-        "공개 · 즉시 가입",
-        "그룹 찾기에 표시되고 누구나 바로 가입할 수 있습니다.",
-      ],
-      [
-        "request",
-        "비공개 · 승인 후 가입",
-        "그룹 링크를 받은 사용자가 가입을 요청하고, 관리자가 승인합니다.",
-      ],
-      [
-        "invite_only",
-        "비공개 · 초대 전용",
-        "초대받은 사용자만 그룹에 들어올 수 있습니다.",
-      ],
-    ],
-  },
+const SELECT_POLICY = {
   identity: {
     title: "활동 신원",
     description: "게시물과 댓글에서 이름을 표시하는 방식",
@@ -111,10 +89,62 @@ const POLICY = {
       ],
     ],
   },
+  notification: {
+    title: "알림 기본값",
+    description: "새로 가입한 멤버의 그룹 알림 수준",
+    icon: BellIcon,
+    name: "defaultNotificationLevel",
+    options: [
+      [
+        "all",
+        "전체",
+        "새 게시물과 나와 직접 관련된 활동을 앱과 Push로 받습니다.",
+      ],
+      [
+        "direct",
+        "직접 관련",
+        "내 글의 댓글, 내 댓글의 답글, 멘션만 앱과 Push로 받습니다.",
+      ],
+    ],
+  },
 } as const;
+
+const ROW_META: Record<
+  PolicyKind,
+  { title: string; description: string; icon: typeof BellIcon }
+> = {
+  access: {
+    title: "공개 범위와 가입 방식",
+    description: "그룹을 찾을 수 있는 사람과 새 멤버가 들어오는 방법",
+    icon: LockKeyholeIcon,
+  },
+  identity: SELECT_POLICY.identity,
+  posting: SELECT_POLICY.posting,
+  staffRoles: SELECT_POLICY.staffRoles,
+  notification: SELECT_POLICY.notification,
+};
+
+const ROW_NOTES: Partial<Record<PolicyKind, string>> = {
+  identity:
+    "변경한 정책은 앞으로 작성하는 활동부터 적용됩니다. 기존 게시물과 댓글의 신원 표시는 바뀌지 않습니다.",
+  staffRoles:
+    "멤버 목록에서 운영진의 역할을 숨깁니다. 소유자와 관리자는 모든 역할을 볼 수 있습니다. 게시물의 운영진 표시는 유지됩니다.",
+  notification:
+    "앞으로 가입하는 멤버부터 적용됩니다. 이미 가입한 멤버의 알림 설정은 바뀌지 않습니다.",
+};
+
+const JOIN_METHOD_DESCRIPTIONS: Record<GroupJoinMethod, string> = {
+  open: "누구나 바로 가입할 수 있습니다.",
+  approval: "가입 요청을 관리자가 승인합니다. 초대 링크로는 바로 가입합니다.",
+};
 
 export function PolicySettings({ group }: { group: GroupDetail }) {
   const [editing, setEditing] = useState<PolicyKind | null>(null);
+  // 공식 그룹은 자동 가입만 있어 공개 범위와 가입 방식 행이 없다(§7.1).
+  const kinds: readonly PolicyKind[] =
+    group.kind === "official"
+      ? ["notification", "identity", "posting", "staffRoles"]
+      : ["access", "notification", "identity", "posting", "staffRoles"];
 
   return (
     <Card className="rounded-none border-x-0 md:rounded-xl md:border">
@@ -123,22 +153,30 @@ export function PolicySettings({ group }: { group: GroupDetail }) {
       </CardHeader>
       <CardContent className="p-0">
         <div className="divide-y">
-          {(["join", "identity", "posting", "staffRoles"] as const).map(
-            (kind) => (
-              <PolicyRow
-                key={kind}
-                group={group}
-                kind={kind}
-                editing={editing === kind}
-                onEdit={() => setEditing(kind)}
-                onCancel={() => setEditing(null)}
-              />
-            ),
-          )}
+          {kinds.map((kind) => (
+            <PolicyRow
+              key={kind}
+              group={group}
+              kind={kind}
+              editing={editing === kind}
+              onEdit={() => setEditing(kind)}
+              onCancel={() => setEditing(null)}
+            />
+          ))}
         </div>
       </CardContent>
     </Card>
   );
+}
+
+function currentSelectValue(
+  group: GroupDetail,
+  kind: keyof typeof SELECT_POLICY,
+): string {
+  if (kind === "identity") return group.identity_policy;
+  if (kind === "posting") return group.posting_policy;
+  if (kind === "notification") return group.default_notification_level;
+  return String(group.hide_staff_roles);
 }
 
 function PolicyRow({
@@ -158,28 +196,20 @@ function PolicyRow({
   const [pendingForm, setPendingForm] = useState<FormData | null>(null);
   const submitted = useRef(false);
   const pending = fetcher.state !== "idle";
-  const config = POLICY[kind];
-  const Icon = config.icon;
-  const current =
-    kind === "join"
-      ? group.join_policy
-      : kind === "identity"
-        ? group.identity_policy
-        : kind === "posting"
-          ? group.posting_policy
-          : String(group.hide_staff_roles);
-  const currentOption = config.options.find(([value]) => value === current);
-  const options = config.options.filter(
-    ([value]) => value === current || allowsPolicyChange(group, kind, value),
-  );
-  // 고를 것이 지금 값 하나뿐이면 변경 버튼도 두지 않는다. 눌러 봐야 같은 값만 있는 폼이 열린다.
-  const changeable = options.length > 1;
+  const meta = ROW_META[kind];
+  const Icon = meta.icon;
+  const note = ROW_NOTES[kind];
 
   useEffect(() => {
     if (fetcher.state !== "idle" || !submitted.current) return;
     submitted.current = false;
     if (fetcher.data?.ok) queueMicrotask(onCancel);
   }, [fetcher.data, fetcher.state, onCancel]);
+
+  const goesPublic =
+    kind === "access" &&
+    group.visibility === "private" &&
+    pendingForm?.get("visibility") === "public";
 
   return (
     <section className="px-4 py-2 sm:p-5">
@@ -190,17 +220,17 @@ function PolicyRow({
         <div className="min-w-0 flex-1">
           <div className="flex items-start justify-between gap-3">
             <div>
-              <h3 className="font-medium">{config.title}</h3>
+              <h3 className="font-medium">{meta.title}</h3>
               <p className="mt-0.5 text-xs text-muted-foreground">
-                {config.description}
+                {meta.description}
               </p>
             </div>
-            {!editing && changeable ? (
+            {!editing ? (
               <Button
                 type="button"
                 size="sm"
                 variant="outline"
-                aria-label={`${config.title} 변경`}
+                aria-label={`${meta.title} 변경`}
                 disabled={pending}
                 onClick={onEdit}
               >
@@ -219,13 +249,15 @@ function PolicyRow({
               }}
             >
               <SettingsHidden group={group} omit={kind} />
-              {kind === "posting" ? (
+              {kind === "access" ? (
+                <AccessFields group={group} />
+              ) : kind === "posting" ? (
                 <Field orientation="horizontal">
                   <Checkbox
                     id="staff-only-posting"
-                    name={config.name}
+                    name="postingPolicy"
                     value="staff"
-                    defaultChecked={current === "staff"}
+                    defaultChecked={group.posting_policy === "staff"}
                   />
                   <FieldContent>
                     <FieldLabel htmlFor="staff-only-posting">
@@ -237,54 +269,35 @@ function PolicyRow({
                   </FieldContent>
                 </Field>
               ) : (
-                <label className="grid gap-2 text-sm font-medium">
-                  <NativeSelect
-                    name={config.name}
-                    defaultValue={current}
-                    aria-label={config.title}
-                    className="w-full [&_[data-slot=native-select]]:h-10 [&_[data-slot=native-select]]:rounded-lg"
-                  >
-                    {options.map(([value, label]) => (
-                      <NativeSelectOption key={value} value={value}>
-                        {label}
-                      </NativeSelectOption>
-                    ))}
-                  </NativeSelect>
-                </label>
+                <NativeSelect
+                  name={SELECT_POLICY[kind].name}
+                  defaultValue={currentSelectValue(group, kind)}
+                  aria-label={SELECT_POLICY[kind].title}
+                  className="w-full [&_[data-slot=native-select]]:h-10 [&_[data-slot=native-select]]:rounded-lg"
+                >
+                  {SELECT_POLICY[kind].options.map(([value, label]) => (
+                    <NativeSelectOption key={value} value={value}>
+                      {label}
+                    </NativeSelectOption>
+                  ))}
+                </NativeSelect>
               )}
-              {kind === "identity" ? (
-                <p className="rounded-lg bg-muted px-3 py-2 text-xs leading-5 text-muted-foreground">
-                  변경한 정책은 앞으로 작성하는 활동부터 적용됩니다. 기존
-                  게시물과 댓글의 신원 표시는 바뀌지 않습니다.
-                </p>
-              ) : kind === "staffRoles" ? (
-                <p className="rounded-lg bg-muted px-3 py-2 text-xs leading-5 text-muted-foreground">
-                  멤버 목록에서 운영진의 역할을 숨깁니다. 소유자와 관리자는 모든
-                  역할을 볼 수 있습니다. 게시물의 운영진 표시는 유지됩니다.
-                </p>
-              ) : null}
+              {note ? <PolicyNote>{note}</PolicyNote> : null}
               <FormActions pending={pending} cancel={onCancel} />
             </fetcher.Form>
           ) : (
-            <div className="mt-3 rounded-lg bg-muted/60 px-3 py-2.5">
-              <p className="text-sm font-medium">{currentOption?.[1]}</p>
-              <p className="mt-0.5 text-xs leading-5 text-muted-foreground">
-                {currentOption?.[2]}
-              </p>
-            </div>
+            <PolicySummary group={group} kind={kind} />
           )}
           <ActionStatus data={fetcher.data} />
         </div>
       </div>
       {pendingForm ? (
         <ConfirmDialog
-          title={`${config.title} 저장`}
+          title={`${meta.title} 저장`}
           description={
-            kind === "join" &&
-            isPrivateJoinPolicy(group.join_policy) &&
-            pendingForm.get(config.name) === "open"
-              ? "그룹을 공개하면 다시 비공개로 변경할 수 없습니다. 선택한 가입 방식을 저장할까요?"
-              : `선택한 ${config.title} 정책을 저장할까요?`
+            goesPublic
+              ? "그룹을 공개하면 다시 비공개로 변경할 수 없습니다. 선택한 공개 범위와 가입 방식을 저장할까요?"
+              : `선택한 ${meta.title} 정책을 저장할까요?`
           }
           confirmLabel="저장"
           pending={pending}
@@ -297,5 +310,170 @@ function PolicyRow({
         />
       ) : null}
     </section>
+  );
+}
+
+function PolicyNote({ children }: { children: ReactNode }) {
+  return (
+    <p className="rounded-lg bg-muted px-3 py-2 text-xs leading-5 text-muted-foreground">
+      {children}
+    </p>
+  );
+}
+
+function PolicySummary({
+  group,
+  kind,
+}: {
+  group: GroupDetail;
+  kind: PolicyKind;
+}) {
+  let label: string;
+  let detail: string;
+  if (kind === "access") {
+    const visibility = group.visibility ?? "private";
+    const joinMethod = group.join_method ?? "approval";
+    label = `${getGroupVisibilityLabel(visibility)} · ${getGroupJoinMethodLabel(joinMethod)}`;
+    detail =
+      visibility === "public"
+        ? `공개 대상: ${formatGroupProfileTypes(group.audience_profile_types ?? [])}`
+        : "그룹 찾기에 나오지 않습니다. 그룹 링크를 받은 사람이 가입을 요청합니다.";
+  } else {
+    const value = currentSelectValue(group, kind);
+    const option = SELECT_POLICY[kind].options.find(
+      ([candidate]) => candidate === value,
+    );
+    label = option?.[1] ?? "";
+    detail = option?.[2] ?? "";
+  }
+
+  return (
+    <div className="mt-3 rounded-lg bg-muted/60 px-3 py-2.5">
+      <p className="text-sm font-medium">{label}</p>
+      <p className="mt-0.5 text-xs leading-5 text-muted-foreground">{detail}</p>
+    </div>
+  );
+}
+
+/**
+ * 공개 여부·가입 방식·공개 대상을 함께 고친다. 공개한 그룹은 비공개로 돌아갈 수 없고, 비공개 그룹은
+ * 승인 가입만 쓴다(§7.5). 서버가 거절할 조합은 선택지에서 뺀다.
+ */
+function AccessFields({ group }: { group: GroupDetail }) {
+  const [visibility, setVisibility] = useState<GroupVisibility>(
+    group.visibility ?? "private",
+  );
+  const [joinMethod, setJoinMethod] = useState<GroupJoinMethod>(
+    group.join_method ?? "approval",
+  );
+  const visibilityOptions: GroupVisibility[] =
+    group.visibility === "public" ? ["public"] : ["private", "public"];
+  const joinMethodOptions: GroupJoinMethod[] =
+    visibility === "private" ? ["approval"] : ["open", "approval"];
+  const audience = group.audience_profile_types ?? DEFAULT_AUDIENCE;
+
+  return (
+    <>
+      <Field>
+        <FieldLabel htmlFor="group-visibility">공개 여부</FieldLabel>
+        <NativeSelect
+          id="group-visibility"
+          name="visibility"
+          value={visibility}
+          onChange={(event) => {
+            const next = event.target.value as GroupVisibility;
+            setVisibility(next);
+            if (next === "private") setJoinMethod("approval");
+          }}
+          className="w-full [&_[data-slot=native-select]]:h-10 [&_[data-slot=native-select]]:rounded-lg"
+        >
+          {visibilityOptions.map((value) => (
+            <NativeSelectOption key={value} value={value}>
+              {getGroupVisibilityLabel(value)}
+            </NativeSelectOption>
+          ))}
+        </NativeSelect>
+      </Field>
+      <Field>
+        <FieldLabel htmlFor="group-join-method">가입 방식</FieldLabel>
+        <NativeSelect
+          id="group-join-method"
+          name="joinMethod"
+          value={joinMethod}
+          onChange={(event) =>
+            setJoinMethod(event.target.value as GroupJoinMethod)
+          }
+          className="w-full [&_[data-slot=native-select]]:h-10 [&_[data-slot=native-select]]:rounded-lg"
+        >
+          {joinMethodOptions.map((value) => (
+            <NativeSelectOption key={value} value={value}>
+              {getGroupJoinMethodLabel(value)}
+            </NativeSelectOption>
+          ))}
+        </NativeSelect>
+        <FieldDescription>
+          {JOIN_METHOD_DESCRIPTIONS[joinMethod]}
+        </FieldDescription>
+      </Field>
+      {visibility === "public" ? (
+        <ProfileTypeCheckboxes
+          legend="공개 대상"
+          description="그룹 찾기에 보여 주고 가입할 수 있게 할 사용자 유형입니다. 줄여도 이미 가입한 멤버는 그대로입니다."
+          name="audienceProfileTypes"
+          defaultValue={audience}
+          idPrefix="group-audience"
+        />
+      ) : null}
+      {group.visibility === "private" && visibility === "public" ? (
+        <PolicyNote>
+          그룹을 공개하면 다시 비공개로 변경할 수 없습니다.
+        </PolicyNote>
+      ) : null}
+    </>
+  );
+}
+
+/** 사용자 유형 체크박스 묶음. 공개 대상과 공식 그룹 가입 대상이 함께 쓴다. */
+export function ProfileTypeCheckboxes({
+  legend,
+  description,
+  name,
+  defaultValue,
+  idPrefix,
+  error,
+}: {
+  legend: string;
+  description?: string;
+  name: string;
+  defaultValue: readonly GroupProfileType[];
+  idPrefix: string;
+  error?: string;
+}) {
+  return (
+    <FieldSet data-invalid={Boolean(error) || undefined}>
+      <FieldLegend variant="label">{legend}</FieldLegend>
+      {description ? <FieldDescription>{description}</FieldDescription> : null}
+      <div className="flex flex-wrap gap-x-5 gap-y-2">
+        {GROUP_PROFILE_TYPES.map((type) => (
+          <Field key={type} orientation="horizontal" className="w-auto">
+            <Checkbox
+              id={`${idPrefix}-${type}`}
+              name={name}
+              value={type}
+              defaultChecked={defaultValue.includes(type)}
+              aria-invalid={Boolean(error) || undefined}
+            />
+            <FieldLabel htmlFor={`${idPrefix}-${type}`} className="font-normal">
+              {getGroupInviteProfileTypeLabel(type)}
+            </FieldLabel>
+          </Field>
+        ))}
+      </div>
+      {error ? (
+        <p role="alert" className="text-sm text-destructive">
+          {error}
+        </p>
+      ) : null}
+    </FieldSet>
   );
 }

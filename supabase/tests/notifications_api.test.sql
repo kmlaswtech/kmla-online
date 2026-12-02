@@ -145,50 +145,50 @@ select is(
 );
 
 select lives_ok(
-  $$select public.set_my_group_notification_preferences(
-      '20000000-0000-0000-0000-000000000003', 'all', false, true
+  $$select public.set_my_group_notification_level(
+      '20000000-0000-0000-0000-000000000003', 'all'
     )$$,
-  'a member can update group notification preferences'
+  'a member can update the group notification level'
 );
 select is(
-  (select row(notification_level, content_push_enabled, new_post_push_enabled)::text
+  (select notification_level
    from public.group_memberships
    where group_id = '20000000-0000-0000-0000-000000000003'
      and profile_id = private.current_profile_id()),
-  '(all,f,t)',
-  'inbox and group Push preferences are stored independently'
+  'all'::public.group_notification_level,
+  'the group notification level round trips'
 );
 select lives_ok(
-  $$select public.set_my_group_notification_preferences(
-      '20000000-0000-0000-0000-000000000003', 'none', true, true
+  $$select public.set_my_group_notification_level(
+      '20000000-0000-0000-0000-000000000003', 'direct'
     )$$,
-  'a member can disable ordinary group content notifications'
+  'a member can lower the group level to direct activity'
 );
 select is(
-  (select row(notification_level, content_push_enabled, new_post_push_enabled)::text
+  (select notification_level
    from public.group_memberships
    where group_id = '20000000-0000-0000-0000-000000000003'
      and profile_id = private.current_profile_id()),
-  '(none,f,f)',
-  'the RPC disables both Push settings when the inbox level is none'
+  'direct'::public.group_notification_level,
+  'the direct level is stored'
 );
 
 reset role;
 select throws_ok(
-  $$update public.group_memberships
-    set content_push_enabled = true
-    where group_id = '20000000-0000-0000-0000-000000000003'
-      and profile_id = (select id from public.profiles where pub_id = 'hanbyeol-25')$$,
-  '23514', null,
-  'group content Push cannot be enabled when inbox notifications are disabled'
+  $$select public.set_my_group_notification_level(
+      '20000000-0000-0000-0000-000000000003', null
+    )$$,
+  '22023', null,
+  'the level must not be null'
 );
-select throws_ok(
-  $$update public.group_memberships
-    set new_post_push_enabled = true
-    where group_id = '20000000-0000-0000-0000-000000000003'
-      and profile_id = (select id from public.profiles where pub_id = 'hanbyeol-25')$$,
-  '23514', null,
-  'new post Push cannot be enabled without all inbox notifications'
+select is(
+  (
+    select array_agg(enumlabel::text order by enumsortorder)
+    from pg_catalog.pg_enum
+    where enumtypid = 'public.group_notification_level'::regtype
+  ),
+  array['direct', 'all']::text[],
+  'there is no group level that turns content off'
 );
 set local role authenticated;
 

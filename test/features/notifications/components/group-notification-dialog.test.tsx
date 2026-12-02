@@ -8,23 +8,21 @@ import { renderRoute } from "../../../router";
 
 const mocks = vi.hoisted(() => ({
   getMyGroupNotificationPreference: vi.fn(),
-  updateGroupNotificationPreferences: vi.fn(),
+  updateGroupNotificationLevel: vi.fn(),
 }));
 
 vi.mock("~/features/notifications/data/queries", () => ({
   getMyGroupNotificationPreference: mocks.getMyGroupNotificationPreference,
 }));
 vi.mock("~/features/notifications/data/mutations", () => ({
-  updateGroupNotificationPreferences: mocks.updateGroupNotificationPreferences,
+  updateGroupNotificationLevel: mocks.updateGroupNotificationLevel,
 }));
 
 const preference: GroupNotificationPreference = {
   groupId: "11111111-1111-4111-8111-111111111111",
   groupName: "테스트 그룹",
-  groupKind: "official",
+  defaultLevel: "all",
   level: "all",
-  contentPushEnabled: true,
-  newPostPushEnabled: false,
 };
 
 function Harness() {
@@ -56,18 +54,21 @@ describe("GroupNotificationDialog", () => {
           finishReload = resolve;
         }),
       );
-    mocks.updateGroupNotificationPreferences.mockReturnValueOnce(
+    mocks.updateGroupNotificationLevel.mockReturnValueOnce(
       new Promise<void>((resolve) => {
         finishSave = resolve;
       }),
     );
 
     const { user } = renderRoute(Harness);
-    const contentSwitch = await screen.findByRole("switch", {
-      name: "테스트 그룹 관련 활동 기기 알림",
-    });
-
-    await user.click(contentSwitch);
+    await user.click(
+      await screen.findByRole("combobox", { name: "테스트 그룹 알림 수준" }),
+    );
+    await user.click(await screen.findByRole("option", { name: /^직접 관련/ }));
+    expect(mocks.updateGroupNotificationLevel).toHaveBeenCalledWith(
+      preference.groupId,
+      "direct",
+    );
     expect(screen.getByRole("button", { name: "닫기" })).toBeDisabled();
 
     await act(async () => {
@@ -85,17 +86,15 @@ describe("GroupNotificationDialog", () => {
       screen.getByRole("status", { name: "알림 설정 불러오는 중" }),
     ).toBeInTheDocument();
     expect(
-      screen.queryByRole("switch", { name: "테스트 그룹 관련 활동 기기 알림" }),
+      screen.queryByRole("combobox", { name: "테스트 그룹 알림 수준" }),
     ).not.toBeInTheDocument();
 
     await act(async () => {
-      finishReload?.({ ...preference, contentPushEnabled: false });
+      finishReload?.({ ...preference, level: "direct" });
       await Promise.resolve();
     });
-    await waitFor(() =>
-      expect(
-        screen.getByRole("switch", { name: "테스트 그룹 관련 활동 기기 알림" }),
-      ).not.toBeChecked(),
-    );
+    expect(
+      await screen.findByRole("combobox", { name: "테스트 그룹 알림 수준" }),
+    ).toHaveTextContent("직접 관련");
   });
 });

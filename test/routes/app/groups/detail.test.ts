@@ -7,6 +7,7 @@ const mutations = vi.hoisted(() => ({
   setGroupMemberRole: vi.fn(),
   transferGroupOwnership: vi.fn(),
   updateGroupSettings: vi.fn(),
+  updateOfficialGroupEligibility: vi.fn(),
   loadGroupDetail: vi.fn(),
   listGroupCategories: vi.fn(),
   listGroupPosts: vi.fn(),
@@ -213,7 +214,9 @@ describe("group detail management action", () => {
         groupId: "group",
         name: "새 이름",
         description: "설명",
-        joinPolicy: "request",
+        visibility: "private",
+        joinMethod: "approval",
+        defaultNotificationLevel: "all",
         identityPolicy: "optional_anonymous",
         postingPolicy: "staff",
         hideStaffRoles: "true",
@@ -223,11 +226,49 @@ describe("group detail management action", () => {
     expect(mutations.updateGroupSettings).toHaveBeenCalledWith("group", {
       name: "새 이름",
       description: "설명",
-      joinPolicy: "request",
+      visibility: "private",
+      joinMethod: "approval",
+      audienceProfileTypes: null,
+      defaultNotificationLevel: "all",
       identityPolicy: "optional_anonymous",
       postingPolicy: "staff",
       hideStaffRoles: true,
     });
+  });
+
+  it("dispatches an official target change with parsed cohorts", async () => {
+    const result = await action(
+      new URLSearchParams({
+        intent: "update-eligibility",
+        groupId: "group",
+        eligibility: "cohorts",
+        eligibleCohorts: "30,29",
+      }),
+    );
+
+    expect(result).toMatchObject({ data: { ok: true } });
+    expect(mutations.updateOfficialGroupEligibility).toHaveBeenCalledWith(
+      "group",
+      { eligibility: "cohorts", profileTypes: [], cohorts: [29, 30] },
+    );
+  });
+
+  it.each<Record<string, string>>([
+    { eligibility: "cohorts", eligibleCohorts: "29기" },
+    { eligibility: "cohorts", eligibleCohorts: "" },
+    { eligibility: "profile_types" },
+    { eligibility: "nobody" },
+  ])("rejects an official target that names no one: %j", async (fields) => {
+    const result = await action(
+      new URLSearchParams({
+        intent: "update-eligibility",
+        groupId: "group",
+        ...fields,
+      }),
+    );
+
+    expect(result).toMatchObject({ init: { status: 400 } });
+    expect(mutations.updateOfficialGroupEligibility).not.toHaveBeenCalled();
   });
 
   it("rejects an owner role through the ordinary role action", async () => {
@@ -255,7 +296,9 @@ describe("group detail management action", () => {
         groupId: "group",
         name,
         description,
-        joinPolicy: "request",
+        visibility: "private",
+        joinMethod: "approval",
+        defaultNotificationLevel: "all",
         identityPolicy: "identified",
         postingPolicy: "members",
         hideStaffRoles: "false",
