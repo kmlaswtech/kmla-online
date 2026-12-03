@@ -1,4 +1,4 @@
-/** `app.css`의 `overscroll-x-desktop-auto`와 같은 기준이다. */
+/** `app.css`의 `desktop-pointer` 변형, `overscroll-x-desktop-auto`와 같은 기준이다. */
 const DESKTOP_POINTER_QUERY = "(hover: hover) and (pointer: fine)";
 
 /**
@@ -8,4 +8,11 @@ const DESKTOP_POINTER_QUERY = "(hover: hover) and (pointer: fine)";
  */
 export function hasDesktopPointer(): boolean {
   return window.matchMedia(DESKTOP_POINTER_QUERY).matches;
+}
+
+/** 주 입력이 바뀔 때(태블릿에 마우스를 연결하는 등) 알린다. `useSyncExternalStore`용이다. */
+export function subscribeDesktopPointer(listener: () => void): () => void {
+  const query = window.matchMedia(DESKTOP_POINTER_QUERY);
+  query.addEventListener("change", listener);
+  return () => query.removeEventListener("change", listener);
 }

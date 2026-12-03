@@ -3,14 +3,13 @@ import type { ReactNode } from "react";
 
 /** 토스트마다 화면 컴포넌트(`~/shared/ui/toast`)에 넘기는 값. */
 export interface ToastData {
-  /** 사용자가 닫을 수 있는가. 상황이 끝나야 사라지는 안내(연결 끊김)는 닫을 수 없다. */
+  /** 닫기 버튼과 밀어서 닫기를 둘지. */
   dismissible: boolean;
 }
 
 export interface ToastOptions {
   /** 같은 id로 다시 띄우면 새로 쌓지 않고 그 자리의 내용을 바꾼다. */
   id?: string;
-  description?: ReactNode;
   action?: {
     label: string;
     onClick: () => void;
@@ -20,9 +19,13 @@ export interface ToastOptions {
   };
   /** 시간이 지나도 사라지지 않는다. `toast.dismiss(id)`로 닫는다. */
   persistent?: boolean;
+  /**
+   * `false`면 닫기 버튼과 밀어서 닫기를 두지 않는다. Base UI는 포커스한 토스트를 Escape로 닫으므로,
+   * 반드시 남아야 하는 안내는 `onClose`에서 다시 띄운다.
+   */
   dismissible?: boolean;
-  /** 사용자가 직접 닫았을 때만 부른다. 앱이 `toast.dismiss`로 닫을 때는 부르지 않는다. */
-  onDismiss?: () => void;
+  /** 어떤 이유로든 닫힐 때 부른다. */
+  onClose?: () => void;
 }
 
 type ToastType = "success" | "error" | "info";
@@ -32,9 +35,6 @@ type ToastType = "success" | "error" | "info";
  * 바꿔도 이 파일과 `~/shared/ui/toast`만 고치면 된다. 화면은 루트의 `<Toaster />`가 그린다.
  */
 export const toastManager = Toast.createToastManager<ToastData>();
-
-let sequence = 0;
-const closingByApp = new Set<string>();
 
 /*
  * Base UI Provider는 effect에서 구독을 시작하고, 구독자가 없을 때 온 요청은 버린다. 루트의 다른
@@ -58,21 +58,20 @@ export function connectToaster(): () => void {
   };
 }
 
+let sequence = 0;
+
 function show(
   type: ToastType | undefined,
   title: ReactNode,
   options: ToastOptions = {},
 ): string {
   const id = options.id ?? `toast-${++sequence}`;
-  const { action, onDismiss } = options;
-  // 이미 사라진 토스트를 앱이 닫았던 표시가 남아 있으면, 사용자가 닫은 것을 앱이 닫은 것으로 오인한다.
-  closingByApp.delete(id);
+  const { action } = options;
   run(() => {
     toastManager.add({
       id,
       type,
       title,
-      description: options.description,
       // 0이면 저절로 사라지지 않는다. 지정하지 않으면 `<Toaster />`의 기본 시간을 따른다.
       timeout: options.persistent ? 0 : undefined,
       priority: type === "error" ? "high" : "low",
@@ -82,16 +81,11 @@ function show(
             disabled: action.disabled,
             onClick: () => {
               action.onClick();
-              if (action.keepOpen) return;
-              closingByApp.add(id);
-              toastManager.close(id);
+              if (!action.keepOpen) toastManager.close(id);
             },
           }
         : undefined,
-      onClose: () => {
-        if (closingByApp.delete(id)) return;
-        onDismiss?.();
-      },
+      onClose: options.onClose,
       data: { dismissible: options.dismissible ?? true },
     });
   });
@@ -108,9 +102,6 @@ export const toast = Object.assign(
     info: (title: ReactNode, options?: ToastOptions) =>
       show("info", title, options),
     /** id를 주면 그 토스트만, 없으면 모두 닫는다. */
-    dismiss: (id?: string) => {
-      if (id !== undefined) closingByApp.add(id);
-      run(() => toastManager.close(id));
-    },
+    dismiss: (id?: string) => run(() => toastManager.close(id)),
   },
 );
