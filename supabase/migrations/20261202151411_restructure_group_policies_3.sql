@@ -2322,3 +2322,1167 @@ CREATE TRIGGER profiles_sync_official_memberships
   AFTER INSERT OR UPDATE OF status, TYPE, cohort, is_returning_student, deleted_at, ROLE ON public.profiles
   FOR EACH ROW
   EXECUTE FUNCTION private.sync_profile_official_memberships();
+
+DROP FUNCTION "public"."list_group_members"(uuid, text, public.group_member_role, timestamp WITH time zone, uuid, integer);
+
+CREATE OR REPLACE FUNCTION private.initialize_group_memberships()
+  RETURNS TRIGGER
+  LANGUAGE plpgsql
+  SECURITY DEFINER
+  SET search_path TO ''
+  AS $function$
+declare
+  creator public.profiles;
+begin
+  select profile.*
+  into creator
+  from public.profiles as profile
+  where profile.id = new.created_by
+    and profile.status = 'accepted'
+    and profile.deleted_at is null;
+
+  if creator.id is null then
+    raise exception 'accepted profile required' using errcode = '42501';
+  end if;
+
+  if new.kind = 'official'
+    and (creator.role <> 'admin' or creator.type = 'teacher') then
+    raise exception 'official group creation is not allowed' using errcode = '42501';
+  end if;
+
+  if new.kind = 'official' then
+    perform private.lock_official_group_memberships();
+
+    insert into public.group_memberships (group_id, profile_id, role)
+    select new.id, profile.id, private.official_group_member_role(profile)
+    from public.profiles as profile
+    where private.official_group_eligible(new, profile)
+    on conflict on constraint group_memberships_pkey do nothing;
+  end if;
+
+  insert into public.group_memberships (group_id, profile_id, role)
+  values (new.id, creator.id, 'owner')
+  on conflict on constraint group_memberships_pkey do update set role = excluded.role;
+
+  return new;
+end;
+$function$;
+
+CREATE OR REPLACE FUNCTION private.lock_official_group_memberships()
+  RETURNS void
+  LANGUAGE sql
+  SET search_path TO ''
+  AS $function$
+  select pg_catalog.pg_advisory_xact_lock(4815162342);
+$function$;
+
+CREATE OR REPLACE FUNCTION private.notify_official_group_joined()
+  RETURNS TRIGGER
+  LANGUAGE plpgsql
+  SECURITY DEFINER
+  SET search_path TO ''
+  AS $function$
+declare
+  group_record public.groups;
+begin
+  select group_data.* into group_record
+  from public.groups as group_data where group_data.id = new.group_id;
+  -- 앱 관리자는 모든 공식 그룹에 들어가므로(ADR-0004) 그룹마다 알리지 않는다. 임명 알림이 따로 간다.
+  if group_record.kind = 'official'
+    and private.current_profile_id() is not null
+    and private.current_profile_id() is distinct from new.profile_id
+    and not exists (
+      select 1 from public.profiles as profile
+      where profile.id = new.profile_id and profile.role = 'admin'
+    ) then
+    perform private.emit_notification(
+      -- 가입 대상에서 빠졌다 다시 들어오면 새 알림이다. 멤버십마다 새로 생기는 ID로 구분한다.
+      'official-group-joined:' || new.id::text,
+      new.profile_id, 'official_group_joined', 'normal', 'group', 'system', null,
+      group_record.name, null, '공식 그룹에 자동 가입되었습니다.', new.group_id
+    );
+  end if;
+  return new;
+end;
+$function$;
+
+CREATE OR REPLACE FUNCTION private.official_group_member_role (
+  p_profile public.profiles
+)
+  RETURNS public.group_member_role
+  LANGUAGE sql
+  IMMUTABLE
+  SET search_path TO ''
+  AS $function$
+  select case when p_profile.role = 'admin' then 'admin' else 'member' end::public.group_member_role;
+$function$;
+
+CREATE OR REPLACE FUNCTION private.sync_official_group_members (
+  p_group_id uuid,
+  OUT        added_count bigint,
+  OUT        removed_count bigint
+)
+  RETURNS record
+  LANGUAGE plpgsql
+  SECURITY DEFINER
+  SET search_path TO ''
+  AS $function$
+declare
+  target_group public.groups;
+  removed record;
+begin
+  perform private.lock_official_group_memberships();
+
+  select group_record.* into target_group
+  from public.groups as group_record
+  where group_record.id = p_group_id and group_record.kind = 'official';
+
+  if target_group.id is null then
+    raise exception 'official group not found' using errcode = 'P0002';
+  end if;
+
+  -- 앱 관리자가 이미 멤버면 관리자로 올린다. 역할이 어긋나 있어도 동기화할 때마다 바로잡힌다(ADR-0004).
+  with upserted as (
+    insert into public.group_memberships as membership (group_id, profile_id, role)
+    select target_group.id, profile.id, private.official_group_member_role(profile)
+    from public.profiles as profile
+    where private.official_group_eligible(target_group, profile)
+    on conflict on constraint group_memberships_pkey do update
+      set role = 'admin'
+      where excluded.role = 'admin'
+        and membership.role in ('manager', 'member')
+    returning (xmax = 0) as inserted
+  )
+  select count(*) filter (where inserted) into added_count from upserted;
+
+  -- 멤버십은 가입 대상을 양방향으로 따른다. 대상 밖에 남는 것은 소유자뿐이다. 앱 관리자는 대상에
+  -- 늘 들어 있다(§7.1, ADR-0004).
+  removed_count := 0;
+  for removed in
+    delete from public.group_memberships as membership
+    using public.profiles as profile
+    where membership.group_id = target_group.id
+      and profile.id = membership.profile_id
+      and membership.role <> 'owner'
+      and not private.official_group_eligible(target_group, profile)
+    returning membership.profile_id
+  loop
+    removed_count := removed_count + 1;
+    perform private.notify_official_groups_left(removed.profile_id, array[target_group.name]);
+  end loop;
+end;
+$function$;
+
+CREATE OR REPLACE FUNCTION private.sync_profile_official_memberships()
+  RETURNS TRIGGER
+  LANGUAGE plpgsql
+  SECURITY DEFINER
+  SET search_path TO ''
+  AS $function$
+declare
+  removed_group_names text[];
+begin
+  if not (
+    tg_op = 'INSERT'
+    or old.status is distinct from new.status
+    or old.type is distinct from new.type
+    or old.cohort is distinct from new.cohort
+    or old.is_returning_student is distinct from new.is_returning_student
+    or old.deleted_at is distinct from new.deleted_at
+    or old.role is distinct from new.role
+  ) then
+    return new;
+  end if;
+
+  perform private.lock_official_group_memberships();
+
+  if new.status = 'accepted' and new.deleted_at is null then
+    -- 앱 관리자는 모든 공식 그룹의 그룹 관리자다(ADR-0004). 올리기는 아래 삽입이 맡는다. 물러나면
+    -- 관리자 역할을 거두고 아래의 대상 판정으로 남길지 정한다. 소유자는 건드리지 않는다.
+    if tg_op = 'UPDATE' and old.role = 'admin' and new.role <> 'admin' then
+      update public.group_memberships as membership
+      set role = 'member'
+      from public.groups as group_record
+      where membership.group_id = group_record.id
+        and membership.profile_id = new.id
+        and group_record.kind = 'official'
+        and membership.role = 'admin';
+    end if;
+
+    insert into public.group_memberships as membership (group_id, profile_id, role)
+    select group_record.id, new.id, private.official_group_member_role(new)
+    from public.groups as group_record
+    where private.official_group_eligible(group_record, new)
+    on conflict on constraint group_memberships_pkey do update
+      set role = 'admin'
+      where excluded.role = 'admin'
+        and membership.role in ('manager', 'member');
+
+    -- 졸업도 예외가 아니다. 대상에서 벗어나면 소유자가 아닌 멤버십을 모두 지우고, 한 번의
+    -- 변경으로 빠진 그룹들을 알림 하나로 묶는다(§7.1, §14.4).
+    with removed as (
+      delete from public.group_memberships as membership
+      using public.groups as group_record
+      where membership.group_id = group_record.id
+        and membership.profile_id = new.id
+        and group_record.kind = 'official'
+        and membership.role <> 'owner'
+        and not private.official_group_eligible(group_record, new)
+      returning group_record.name
+    )
+    select array_agg(removed.name order by removed.name)
+    into removed_group_names
+    from removed;
+
+    if removed_group_names is not null then
+      perform private.notify_official_groups_left(new.id, removed_group_names);
+    end if;
+  else
+    if exists (
+      select 1
+      from public.group_memberships as membership
+      join public.groups as group_record on group_record.id = membership.group_id
+      where membership.profile_id = new.id
+        and membership.role = 'owner'
+        and group_record.kind = 'official'
+    ) then
+      raise exception 'official group owner must transfer ownership before losing eligibility'
+        using errcode = '23514';
+    end if;
+
+    delete from public.group_memberships as membership
+    using public.groups as group_record
+    where membership.group_id = group_record.id
+      and membership.profile_id = new.id
+      and group_record.kind = 'official';
+  end if;
+
+  return new;
+end;
+$function$;
+
+CREATE OR REPLACE FUNCTION public.admin_reject_application (
+  p_profile_id bigint,
+  p_reason     text
+)
+  RETURNS TABLE (
+    profile_id        bigint,
+    status            public.profile_status,
+    status_updated_at timestamp with time zone
+  )
+  LANGUAGE plpgsql
+  SECURITY DEFINER
+  SET search_path TO ''
+  AS $function$
+declare
+  caller_profile_id bigint := private.require_app_admin();
+  trimmed_reason text := btrim(coalesce(p_reason, ''));
+begin
+  if char_length(trimmed_reason) not between 5 and 300 then
+    raise exception 'reason must be 5 to 300 characters' using errcode = '22023';
+  end if;
+
+  -- 이 프로필의 공식 그룹 멤버십 동기화가 트리거로 따라온다. 동기화 잠금을 프로필 행보다 먼저 잡아
+  -- 가입 대상 변경과 잠금 순서를 맞춘다.
+  perform private.lock_official_group_memberships();
+
+  perform 1
+  from public.profiles as profile
+  where profile.id = p_profile_id
+    and profile.status = 'pending'
+    and profile.deleted_at is null
+  for update;
+  if not found then
+    raise exception 'pending application not found' using errcode = '55000';
+  end if;
+
+  -- 상태 전환 알림 트리거가 이 기록을 읽어 반려 이메일 본문을 만들므로 먼저 남긴다.
+  insert into private.application_rejections (profile_id, reason, rejected_by_profile_id)
+  values (p_profile_id, trimmed_reason, caller_profile_id);
+
+  return query
+  update public.profiles as profile
+  set
+    status = 'draft',
+    status_updated_at = now(),
+    status_updated_by = caller_profile_id
+  where profile.id = p_profile_id
+  returning profile.id, profile.status, profile.status_updated_at;
+end;
+$function$;
+
+CREATE OR REPLACE FUNCTION public.admin_review_applications (
+  p_profile_ids bigint[],
+  p_status      public.profile_status
+)
+  RETURNS TABLE (
+    profile_id        bigint,
+    status            public.profile_status,
+    status_updated_at timestamp with time zone
+  )
+  LANGUAGE plpgsql
+  SECURITY DEFINER
+  SET search_path TO ''
+  AS $function$
+declare
+  caller_profile_id bigint := private.require_app_admin();
+  requested_count integer := cardinality(p_profile_ids);
+  locked_count integer;
+begin
+  if p_status not in ('accepted', 'blocked') then
+    raise exception 'status must be accepted or blocked' using errcode = '22023';
+  end if;
+  if requested_count is null or requested_count not between 1 and 200 then
+    raise exception 'between 1 and 200 applications are required' using errcode = '22023';
+  end if;
+  if requested_count <> (select count(distinct id) from unnest(p_profile_ids) as id)
+    or array_position(p_profile_ids, null) is not null then
+    raise exception 'application ids must be unique and nonnull' using errcode = '22023';
+  end if;
+
+  -- 이 프로필의 공식 그룹 멤버십 동기화가 트리거로 따라온다. 동기화 잠금을 프로필 행보다 먼저 잡아
+  -- 가입 대상 변경과 잠금 순서를 맞춘다.
+  perform private.lock_official_group_memberships();
+
+  select count(*)
+  into locked_count
+  from (
+    select profile.id
+    from public.profiles as profile
+    where profile.id = any(p_profile_ids)
+      and profile.status = 'pending'
+      and profile.deleted_at is null
+    for update
+  ) as locked_profiles;
+
+  if locked_count <> requested_count then
+    raise exception 'all applications must be pending' using errcode = '55000';
+  end if;
+
+  -- 반려 기록은 신청자가 고쳐 내고 관리자가 판단하는 데만 쓴다. 승인하면 쓸 일이 없으므로 지운다.
+  -- 차단하면 판단 근거로 남긴다.
+  if p_status = 'accepted' then
+    delete from private.application_rejections as record
+    where record.profile_id = any(p_profile_ids);
+  end if;
+
+  return query
+  update public.profiles as profile
+  set
+    status = p_status,
+    status_updated_at = now(),
+    status_updated_by = caller_profile_id
+  where profile.id = any(p_profile_ids)
+  returning profile.id, profile.status, profile.status_updated_at;
+end;
+$function$;
+
+CREATE OR REPLACE FUNCTION public.admin_set_app_admin (
+  p_profile_id bigint,
+  p_enabled    boolean
+)
+  RETURNS TABLE (
+    profile_id   bigint,
+    is_app_admin boolean
+  )
+  LANGUAGE plpgsql
+  SECURITY DEFINER
+  SET search_path TO ''
+  AS $function$
+declare
+  target_role public.app_role;
+begin
+  perform pg_advisory_xact_lock(hashtextextended('app-admin-role-mutations', 0));
+  perform private.require_app_admin();
+  perform private.require_recent_password_auth();
+
+  -- 이 프로필의 공식 그룹 멤버십 동기화가 트리거로 따라온다. 동기화 잠금을 프로필 행보다 먼저 잡아
+  -- 가입 대상 변경과 잠금 순서를 맞춘다.
+  perform private.lock_official_group_memberships();
+
+  if p_enabled is null then
+    raise exception 'enabled must not be null' using errcode = '22023';
+  end if;
+
+  select profile.role
+  into target_role
+  from public.profiles as profile
+  where profile.id = p_profile_id
+    and profile.status = 'accepted'
+    and profile.deleted_at is null
+  for update;
+
+  if target_role is null then
+    raise exception 'accepted profile required' using errcode = '22023';
+  end if;
+  -- 정지된 관리자는 관리자 권한을 쓰지 못한다. 그런 관리자가 생기면 마지막 관리자 보호가 무너진다.
+  if p_enabled and private.profile_suspended(p_profile_id) then
+    raise exception 'suspended profiles cannot become app administrators' using errcode = '22023';
+  end if;
+
+  -- 일할 수 있는(정지되지 않은) 관리자만 센다.
+  if not p_enabled and target_role = 'admin'
+    and not private.profile_suspended(p_profile_id) and (
+    select count(*)
+    from public.profiles as profile
+    where profile.role = 'admin'
+      and profile.status = 'accepted'
+      and profile.deleted_at is null
+      and not private.profile_suspended(profile.id)
+  ) = 1 then
+    raise exception 'the final app administrator cannot be demoted'
+      using errcode = '55000';
+  end if;
+
+  update public.profiles
+  set role = case
+    when p_enabled then 'admin'::public.app_role
+    else 'member'::public.app_role
+  end
+  where id = p_profile_id;
+
+  return query select p_profile_id, p_enabled;
+end;
+$function$;
+
+CREATE OR REPLACE FUNCTION public.list_group_members (
+  p_group_id            uuid,
+  p_query               text                     DEFAULT ''::text,
+  p_after_role          public.group_member_role DEFAULT NULL::public.group_member_role,
+  p_after_joined_at     timestamp with time zone DEFAULT NULL::timestamp WITH time zone,
+  p_after_membership_id uuid                     DEFAULT NULL::uuid,
+  p_limit               integer                  DEFAULT 30
+)
+  RETURNS TABLE (
+    membership_id        uuid,
+    pub_id               text,
+    name                 text,
+    cohort               smallint,
+    is_returning_student boolean,
+    avatar_path          text,
+    role                 public.group_member_role,
+    joined_at            timestamp with time zone,
+    role_locked          boolean
+  )
+  LANGUAGE plpgsql
+  STABLE
+  SECURITY DEFINER
+  SET search_path TO ''
+  AS $function$
+declare
+  caller_profile_id bigint := private.current_profile_id();
+  query_text text := btrim(coalesce(p_query, ''));
+  caller_role public.group_member_role;
+  roles_visible boolean;
+  official boolean;
+begin
+  if auth.uid() is null or caller_profile_id is null then
+    raise exception 'group membership required' using errcode = '42501';
+  end if;
+  if p_limit not between 1 and 100 then
+    raise exception 'member page limit must be between 1 and 100' using errcode = '22023';
+  end if;
+  if (p_after_role is null) <> (p_after_joined_at is null)
+    or (p_after_role is null) <> (p_after_membership_id is null) then
+    raise exception 'member cursor must be complete' using errcode = '22023';
+  end if;
+  select caller_membership.role,
+    not group_record.hide_staff_roles
+      or caller_membership.role in ('owner', 'admin'),
+    group_record.kind = 'official'
+  into caller_role, roles_visible, official
+  from public.groups as group_record
+  join public.group_memberships as caller_membership
+    on caller_membership.group_id = group_record.id
+   and caller_membership.profile_id = caller_profile_id
+  where group_record.id = p_group_id;
+
+  if caller_role is null then
+    raise exception 'group membership required' using errcode = '42501';
+  end if;
+
+  return query
+  select membership.id, profile.pub_id, profile.name, profile.cohort,
+    profile.is_returning_student, profile.avatar_path,
+    case when roles_visible then membership.role else 'member'::public.group_member_role end,
+    membership.joined_at,
+    -- 공식 그룹에서 앱 관리자의 역할은 바꿀 수 없다(ADR-0004). 역할을 관리하는 사람에게만 알린다.
+    official and caller_role in ('owner', 'admin') and profile.role = 'admin'
+  from public.group_memberships as membership
+  join public.profiles as profile on profile.id = membership.profile_id
+  where membership.group_id = p_group_id
+    and (
+      query_text = ''
+      -- 명부가 복학생을 n.5기로 보여 주므로 검색도 표시값을 기준으로 한다.
+      -- 표시값은 저장된 기수를 접두사로 포함하므로 '20'은 20기와 20.5기를 모두 찾는다.
+      or (
+        profile.cohort
+          + case when profile.is_returning_student then 0.5 else 0 end
+      )::text like '%' || query_text || '%'
+      or profile.name ilike '%' || query_text || '%'
+    )
+    and (
+      p_after_role is null
+      or (
+        roles_visible
+        and (membership.role, membership.joined_at, membership.id)
+          > (p_after_role, p_after_joined_at, p_after_membership_id)
+      )
+      or (
+        not roles_visible
+        and (membership.joined_at, membership.id)
+          > (p_after_joined_at, p_after_membership_id)
+      )
+    )
+  order by
+    case when roles_visible then membership.role else 'member'::public.group_member_role end,
+    membership.joined_at,
+    membership.id
+  limit p_limit;
+end;
+$function$;
+
+REVOKE ALL ON FUNCTION "public"."list_group_members"(uuid, text, public.group_member_role, timestamp WITH time zone, uuid, integer) FROM PUBLIC, "anon", "service_role";
+
+CREATE OR REPLACE FUNCTION public.submit_my_profile (
+  p_name           text,
+  p_type           public.profile_type,
+  p_student_number text                          DEFAULT NULL::text,
+  p_class_no       smallint                      DEFAULT NULL::smallint,
+  p_cohort         smallint                      DEFAULT NULL::smallint,
+  p_gender         public.profile_gender         DEFAULT NULL::public.profile_gender,
+  p_academic_track public.profile_academic_track DEFAULT NULL::public.profile_academic_track,
+  p_phone_number   text                          DEFAULT NULL::text,
+  p_birthday       date                          DEFAULT NULL::date,
+  p_dorm_room      smallint                      DEFAULT NULL::smallint,
+  p_terms_version  date                          DEFAULT NULL::date
+)
+  RETURNS public.profiles
+  LANGUAGE plpgsql
+  SECURITY DEFINER
+  SET search_path TO ''
+  AS $function$
+declare
+  caller_id uuid := auth.uid();
+  existing_profile public.profiles;
+  submitted_profile public.profiles;
+begin
+  if caller_id is null then
+    raise exception 'authentication required' using errcode = '42501';
+  end if;
+
+  if not exists (
+    select 1
+    from auth.users
+    where id = caller_id
+      and email_confirmed_at is not null
+  ) then
+    raise exception 'email confirmation required' using errcode = '42501';
+  end if;
+
+  -- 가입 신청은 이용약관 계약을 맺는 시점이라, 화면에서 본 판이 시행 중인 판과 같아야 한다.
+  if p_terms_version is distinct from private.current_terms_version() then
+    raise exception 'current terms agreement required' using errcode = '22023';
+  end if;
+
+  -- 이 프로필의 공식 그룹 멤버십 동기화가 트리거로 따라온다. 동기화 잠금을 프로필 행보다 먼저 잡아
+  -- 가입 대상 변경과 잠금 순서를 맞춘다.
+  perform private.lock_official_group_memberships();
+
+  select profile.*
+  into existing_profile
+  from public.profiles as profile
+  where profile.auth_user_id = caller_id
+  for update;
+
+  if found and existing_profile.status <> 'draft' then
+    raise exception 'profile cannot be submitted in its current state'
+      using errcode = '55000';
+  end if;
+
+  if existing_profile.id is null then
+    insert into public.profiles (
+      auth_user_id, name, type, student_number, class_no, cohort, gender,
+      academic_track, phone_number, birthday, dorm_room, terms_version,
+      terms_agreed_at
+    )
+    values (
+      caller_id, btrim(p_name), p_type, nullif(btrim(p_student_number), ''),
+      p_class_no, p_cohort, p_gender, p_academic_track,
+      nullif(btrim(p_phone_number), ''), p_birthday, p_dorm_room,
+      p_terms_version, now()
+    )
+    returning * into submitted_profile;
+  else
+    update public.profiles
+    set
+      name = btrim(p_name),
+      type = p_type,
+      student_number = nullif(btrim(p_student_number), ''),
+      class_no = p_class_no,
+      cohort = p_cohort,
+      gender = p_gender,
+      academic_track = p_academic_track,
+      phone_number = nullif(btrim(p_phone_number), ''),
+      birthday = p_birthday,
+      dorm_room = p_dorm_room,
+      terms_version = p_terms_version,
+      terms_agreed_at = now(),
+      status = 'pending',
+      submitted_at = now(),
+      status_updated_at = now(),
+      status_updated_by = null,
+      deleted_at = null
+    where id = existing_profile.id
+    returning * into submitted_profile;
+  end if;
+
+  return submitted_profile;
+end;
+$function$;
+
+CREATE OR REPLACE FUNCTION public.transfer_group_ownership (
+  p_group_id             uuid,
+  p_target_membership_id uuid
+)
+  RETURNS void
+  LANGUAGE plpgsql
+  SECURITY DEFINER
+  SET search_path TO ''
+  AS $function$
+declare
+  caller_profile_id bigint := private.current_profile_id();
+  owner_membership_id uuid;
+  target_role public.group_member_role;
+  target_profile_id bigint;
+begin
+  if auth.uid() is null or caller_profile_id is null then
+    raise exception 'group owner required' using errcode = '42501';
+  end if;
+
+  -- 공식 그룹은 이전 뒤 멤버십을 동기화한다. 동기화 잠금을 그룹 행보다 먼저 잡아 프로필 동기화와
+  -- 잠금 순서를 맞춘다.
+  if exists (select 1 from public.groups where id = p_group_id and kind = 'official') then
+    perform private.lock_official_group_memberships();
+  end if;
+
+  perform 1 from public.groups where id = p_group_id for update;
+
+  select membership.id
+  into owner_membership_id
+  from public.group_memberships as membership
+  where membership.group_id = p_group_id
+    and membership.profile_id = caller_profile_id
+    and membership.role = 'owner'
+  for update;
+
+  select membership.role, membership.profile_id
+  into target_role, target_profile_id
+  from public.group_memberships as membership
+  where membership.group_id = p_group_id
+    and membership.id = p_target_membership_id
+  for update;
+
+  if owner_membership_id is null or target_role is distinct from 'admin' then
+    raise exception 'ownership can only be transferred to an administrator'
+      using errcode = '42501';
+  end if;
+
+  update public.group_memberships
+  set role = 'admin'
+  where id = owner_membership_id;
+
+  update public.group_memberships
+  set role = 'owner'
+  where id = p_target_membership_id;
+
+  perform private.emit_notification(
+    'group-ownership:' || p_group_id::text || ':' || txid_current()::text || ':new',
+    target_profile_id, 'group_ownership_transferred', 'high', 'group', 'staff',
+    caller_profile_id, '운영진', null, '그룹 소유권을 이전받았습니다.', p_group_id
+  );
+  perform private.emit_notification(
+    'group-ownership:' || p_group_id::text || ':' || txid_current()::text || ':old',
+    caller_profile_id, 'group_ownership_transferred', 'high', 'group', 'staff',
+    target_profile_id, '운영진', null, '그룹 소유권이 이전되었습니다.', p_group_id
+  );
+
+  -- 공식 그룹에서 대상 밖에 남는 것은 소유자뿐이다(앱 관리자는 늘 대상이다). 소유권을 넘긴 사람이
+  -- 대상 밖이면 여기서 빠진다(§7.1).
+  if exists (select 1 from public.groups where id = p_group_id and kind = 'official') then
+    perform private.sync_official_group_members(p_group_id);
+  end if;
+end;
+$function$;
+
+CREATE OR REPLACE FUNCTION public.update_group_member_role (
+  p_group_id      uuid,
+  p_membership_id uuid,
+  p_role          public.group_member_role
+)
+  RETURNS void
+  LANGUAGE plpgsql
+  SECURITY DEFINER
+  SET search_path TO ''
+  AS $function$
+declare
+  caller_profile_id bigint := private.current_profile_id();
+  caller_role public.group_member_role;
+  target_role public.group_member_role;
+  target_profile_id bigint;
+begin
+  if auth.uid() is null or caller_profile_id is null or p_role = 'owner' then
+    raise exception 'role change is not allowed' using errcode = '42501';
+  end if;
+
+  select membership.role
+  into caller_role
+  from public.group_memberships as membership
+  where membership.group_id = p_group_id
+    and membership.profile_id = caller_profile_id
+  for update;
+
+  select membership.role, membership.profile_id
+  into target_role, target_profile_id
+  from public.group_memberships as membership
+  where membership.group_id = p_group_id
+    and membership.id = p_membership_id
+  for update;
+
+  if caller_role not in ('owner', 'admin') or target_role is null or target_role = 'owner' then
+    raise exception 'role change is not allowed' using errcode = '42501';
+  end if;
+
+  -- 공식 그룹에서 앱 관리자의 관리자 역할은 앱 관리자 권한에서 나온다. 바꿔도 그 그룹의 다음
+  -- 동기화가 되돌리므로 처음부터 바꾸지 못하게 한다(ADR-0004).
+  if exists (
+    select 1
+    from public.groups as group_record, public.profiles as profile
+    where group_record.id = p_group_id
+      and group_record.kind = 'official'
+      and profile.id = target_profile_id
+      and profile.role = 'admin'
+  ) then
+    raise exception 'app administrators keep their official group role' using errcode = '42501';
+  end if;
+
+  if p_role = 'admin' and caller_role <> 'owner' then
+    raise exception 'only the owner can appoint an administrator' using errcode = '42501';
+  end if;
+
+  if target_role = 'admin' and caller_role <> 'owner' then
+    raise exception 'only the owner can change an administrator' using errcode = '42501';
+  end if;
+
+  update public.group_memberships
+  set role = p_role
+  where group_id = p_group_id
+    and id = p_membership_id;
+
+  if target_role is distinct from p_role then
+    perform private.emit_notification(
+      'group-role:' || p_membership_id::text || ':' || txid_current()::text,
+      target_profile_id, 'group_role_changed', 'normal', 'group', 'staff',
+      caller_profile_id, '운영진', null, '그룹 역할이 변경되었습니다.', p_group_id
+    );
+  end if;
+end;
+$function$;
+
+CREATE OR REPLACE FUNCTION public.update_my_profile (
+  p_name                 text,
+  p_description          text                          DEFAULT NULL::text,
+  p_birthday             date                          DEFAULT NULL::date,
+  p_phone_number         text                          DEFAULT NULL::text,
+  p_contact_email        text                          DEFAULT NULL::text,
+  p_gender               public.profile_gender         DEFAULT NULL::public.profile_gender,
+  p_cohort               smallint                      DEFAULT NULL::smallint,
+  p_academic_track       public.profile_academic_track DEFAULT NULL::public.profile_academic_track,
+  p_department           text                          DEFAULT NULL::text,
+  p_class_no             smallint                      DEFAULT NULL::smallint,
+  p_dorm_room            smallint                      DEFAULT NULL::smallint,
+  p_allow_timeline_posts boolean                       DEFAULT true,
+  p_is_returning_student boolean                       DEFAULT false,
+  p_pub_id               text                          DEFAULT NULL::text
+)
+  RETURNS public.profiles
+  LANGUAGE plpgsql
+  SECURITY DEFINER
+  SET search_path TO ''
+  AS $function$
+declare
+  caller_id uuid := auth.uid();
+  current_profile public.profiles;
+  updated_profile public.profiles;
+  next_pub_id text := nullif(btrim(lower(coalesce(p_pub_id, ''))), '');
+begin
+  if caller_id is null then
+    raise exception 'authentication required' using errcode = '42501';
+  end if;
+
+  -- 이 프로필의 공식 그룹 멤버십 동기화가 트리거로 따라온다. 동기화 잠금을 프로필 행보다 먼저 잡아
+  -- 가입 대상 변경과 잠금 순서를 맞춘다.
+  perform private.lock_official_group_memberships();
+
+  select profile.*
+  into current_profile
+  from public.profiles as profile
+  where profile.auth_user_id = caller_id
+    and profile.status = 'accepted'
+    and profile.deleted_at is null
+    and not private.profile_suspended(profile.id)
+  for update;
+
+  if current_profile.id is null then
+    raise exception 'accepted profile required' using errcode = '42501';
+  end if;
+
+  -- 공개 ID를 비워 보내면 바꾸지 않겠다는 뜻이다. 형식과 예약어는 profiles의 check
+  -- 제약이 판정하고, 여기서는 선점 여부만 미리 본다. 고유 인덱스가 뒤를 받치므로 이
+  -- 검사는 경합을 막으려는 것이 아니라 흔한 실패에 23505를 붙여 주기 위한 것이다 (§12.2).
+  next_pub_id := coalesce(next_pub_id, current_profile.pub_id);
+
+  if next_pub_id <> lower(current_profile.pub_id)
+    and exists (
+      select 1
+      from public.profiles as other
+      where lower(other.pub_id) = next_pub_id
+    ) then
+    raise exception 'public id already taken' using errcode = '23505';
+  end if;
+
+  if char_length(coalesce(p_description, '')) > 500 then
+    raise exception 'description must be at most 500 characters'
+      using errcode = '22001';
+  end if;
+
+  if p_department is not null and char_length(btrim(p_department)) > 100 then
+    raise exception 'department must be at most 100 characters'
+      using errcode = '22001';
+  end if;
+
+  -- 생년월일·성별·계열은 선택 정보라 비울 수 있다. 기수만 학적 필수로 남는다.
+  if current_profile.type in ('student', 'alumni') and p_cohort is null then
+    raise exception 'academic profile fields are required'
+      using errcode = '22023';
+  end if;
+
+  update public.profiles
+  set
+    pub_id = next_pub_id,
+    name = btrim(p_name),
+    description = nullif(btrim(coalesce(p_description, '')), ''),
+    birthday = p_birthday,
+    phone_number = nullif(btrim(coalesce(p_phone_number, '')), ''),
+    contact_email = nullif(btrim(coalesce(p_contact_email, '')), ''),
+    allow_timeline_posts = p_allow_timeline_posts,
+
+    is_returning_student = case
+      when current_profile.type = 'student'
+        then p_is_returning_student
+      else false
+    end,
+
+    gender = case
+      when current_profile.type in ('student', 'alumni') then p_gender
+      else null
+    end,
+
+    cohort = current_profile.cohort,
+
+    academic_track = case
+      when current_profile.type in ('student', 'alumni')
+        then p_academic_track
+      else null
+    end,
+
+    department = case
+      when current_profile.type = 'student'
+        then nullif(btrim(coalesce(p_department, '')), '')
+      else null
+    end,
+
+    class_no = case
+      when current_profile.type = 'student' then p_class_no
+      else null
+    end,
+
+    dorm_room = case
+      when current_profile.type = 'student' then p_dorm_room
+      else null
+    end
+
+  where id = current_profile.id
+  returning * into updated_profile;
+
+  return updated_profile;
+end;
+$function$;
+
+CREATE OR REPLACE FUNCTION public.update_official_group_eligibility (
+  p_group_id               uuid,
+  p_eligibility            public.group_eligibility,
+  p_eligible_profile_types public.profile_type[],
+  p_eligible_cohorts       smallint[]
+)
+  RETURNS TABLE (
+    added_count   bigint,
+    removed_count bigint
+  )
+  LANGUAGE plpgsql
+  SECURITY DEFINER
+  SET search_path TO ''
+  AS $function$
+declare
+  target_group public.groups;
+begin
+  -- 가입 대상은 대량 가입·제거를 일으키므로 그룹 역할이 아니라 앱 관리자 권한으로 바꾼다(§7.14).
+  perform private.require_app_admin();
+
+  -- 프로필 동기화는 이 잠금을 먼저 잡고 멤버 수 갱신으로 그룹 행을 나중에 잠근다. 같은 순서로 잡아야
+  -- 동시에 돌 때 교착에 빠지지 않는다.
+  perform private.lock_official_group_memberships();
+
+  select group_record.* into target_group
+  from public.groups as group_record
+  where group_record.id = p_group_id
+  for update;
+  if target_group.id is null then
+    raise exception 'group not found' using errcode = 'P0002';
+  end if;
+  if target_group.kind <> 'official' then
+    raise exception 'only official groups have an eligibility target' using errcode = '55000';
+  end if;
+
+  update public.groups as group_record
+  set eligibility = target.eligibility,
+    eligible_profile_types = target.profile_types,
+    eligible_cohorts = target.cohorts
+  from private.normalize_group_eligibility(p_eligibility, p_eligible_profile_types, p_eligible_cohorts) as target
+  where group_record.id = p_group_id;
+
+  return query
+  select synced.added_count, synced.removed_count
+  from private.sync_official_group_members(p_group_id) as synced;
+end;
+$function$;
+
+CREATE OR REPLACE FUNCTION public.withdraw_account()
+  RETURNS void
+  LANGUAGE plpgsql
+  SECURITY DEFINER
+  SET search_path TO ''
+  AS $function$
+declare
+  caller_auth_user_id uuid := auth.uid();
+  caller public.profiles;
+  conversation_id uuid;
+  timeline_post_ids uuid[];
+  poked_profile_ids bigint[];
+begin
+  -- 이 프로필의 공식 그룹 멤버십 동기화가 트리거로 따라온다. 동기화 잠금을 프로필 행보다 먼저 잡아
+  -- 가입 대상 변경과 잠금 순서를 맞춘다.
+  perform private.lock_official_group_memberships();
+
+  select profile.* into caller
+  from public.profiles as profile
+  where profile.auth_user_id = caller_auth_user_id
+    and caller_auth_user_id is not null
+    and profile.status = 'accepted'
+    and profile.deleted_at is null
+  for update;
+
+  if caller.id is null then
+    raise exception 'accepted profile required' using errcode = '42501';
+  end if;
+
+  perform private.require_recent_password_auth();
+
+  -- 소유권 이전(`transfer_group_ownership`)도 대상 멤버십을 잠근다. 검사 전에 먼저 잠가야, 동시에
+  -- 넘겨받은 소유자 행을 아래에서 지워 소유자 없는 그룹을 만드는 일이 없다.
+  perform 1
+  from public.group_memberships as membership
+  where membership.profile_id = caller.id
+  for update;
+
+  if caller.role = 'admin' then
+    -- 화면이 사유별 안내를 고르도록 hint로 구분한다.
+    raise exception 'app administrator role must be released before withdrawal'
+      using errcode = '55000', hint = 'app_admin';
+  end if;
+  if exists (
+    select 1
+    from public.group_memberships as membership
+    where membership.profile_id = caller.id
+      and membership.role = 'owner'
+  ) then
+    raise exception 'group ownership must be transferred before withdrawal'
+      using errcode = '55000', hint = 'group_owner';
+  end if;
+
+  -- 1:1 대화는 상대의 기록으로 남기되 내 참여 기간만 닫는다. 열어 두면 상대 메시지의 안 읽은
+  -- 수에 탈퇴자가 영원히 남는다. 새 메시지는 `send_message`가 거부한다.
+  update public.conversation_members as member
+  set left_at = clock_timestamp(),
+    left_by_self = true
+  from public.conversations as conversation
+  where conversation.id = member.conversation_id
+    and conversation.type = 'direct'
+    and member.profile_id = caller.id
+    and member.left_at is null;
+
+  -- 그룹 대화는 나가며 남은 멤버에게 나갔다는 표시를 남긴다.
+  for conversation_id in
+    select member.conversation_id
+    from public.conversation_members as member
+    join public.conversations as conversation on conversation.id = member.conversation_id
+    where member.profile_id = caller.id
+      and member.left_at is null
+      and conversation.type = 'group'
+    order by member.conversation_id
+  loop
+    perform private.lock_group_for_member(caller.id, conversation_id);
+    perform private.leave_group_conversation(caller.id, conversation_id);
+  end loop;
+  -- 남이 붙여 준 별명도 지운다. 탈퇴한 사람은 이름 대신 탈퇴 표시를 그리므로 남길 까닭이 없다.
+  delete from private.conversation_nicknames as nickname
+  where nickname.profile_id = caller.id;
+
+  -- 타임라인 주인이 탈퇴하면 그 타임라인의 글은 아무도 읽을 수 없으므로 남의 글까지 함께 지운다.
+  select coalesce(array_agg(post.id), '{}') into timeline_post_ids
+  from public.posts as post
+  where post.timeline_profile_id = caller.id;
+  perform private.purge_posts(timeline_post_ids);
+
+  with deleted as (
+    delete from public.stories as story
+    where story.profile_id = caller.id
+    returning story.image_path, story.thumbnail_path
+  )
+  insert into private.storage_cleanup_queue as queue (bucket, object_path, reason)
+  select 'story-media', path.object_path, 'story_media'
+  from deleted
+  cross join lateral (values (deleted.image_path), (deleted.thumbnail_path)) as path(object_path)
+  where path.object_path is not null
+  on conflict (bucket, object_path) do update
+    set dry_run = queue.dry_run and excluded.dry_run;
+
+  with deleted as (
+    delete from public.profile_media_objects as media
+    where media.profile_id = caller.id
+    returning media.object_path
+  )
+  insert into private.storage_cleanup_queue as queue (bucket, object_path, reason)
+  select 'profile-media', deleted.object_path, 'profile_media'
+  from deleted
+  on conflict (bucket, object_path) do update
+    set dry_run = queue.dry_run and excluded.dry_run;
+
+  with deleted as (
+    delete from public.profile_media_activity_objects as activity
+    where activity.profile_id = caller.id
+    returning activity.object_path
+  )
+  insert into private.storage_cleanup_queue as queue (bucket, object_path, reason)
+  select 'profile-media', deleted.object_path, 'profile_media_activity'
+  from deleted
+  on conflict (bucket, object_path) do update
+    set dry_run = queue.dry_run and excluded.dry_run;
+
+  delete from public.group_join_requests where profile_id = caller.id;
+  delete from private.group_invites where created_by = caller.id;
+  delete from public.user_timetables where profile_id = caller.id;
+  with deleted_pairs as (
+    delete from private.poke_pairs as pair
+    where pair.low_profile_id = caller.id or pair.high_profile_id = caller.id
+    returning pair.*
+  )
+  select array_agg(
+    case when deleted_pairs.low_profile_id = caller.id
+      then deleted_pairs.high_profile_id else deleted_pairs.low_profile_id end
+  ) into poked_profile_ids
+  from deleted_pairs
+  where deleted_pairs.last_poker_profile_id = caller.id;
+  -- 내가 찌르고 기다리던 사람의 콕 찌르기 알림 인원에서 나를 뺀다.
+  perform private.sync_poke_notification(poked_profile_id)
+  from unnest(poked_profile_ids) as poked_profile_id;
+  delete from public.notification_preferences where profile_id = caller.id;
+  delete from private.web_push_subscriptions where profile_id = caller.id;
+  delete from private.notification_delivery_outbox where recipient_profile_id = caller.id;
+  delete from public.notifications where recipient_profile_id = caller.id;
+  delete from public.profile_permissions where profile_id = caller.id;
+  delete from private.feed_sessions where profile_id = caller.id;
+  delete from public.story_views where profile_id = caller.id;
+  -- 지난 예약도 신청자 이름 사본을 들고 있다.
+  delete from public.utility_reservations where profile_id = caller.id;
+  -- 신고와 제재 기록은 묘비에 남겨도 재가입한 새 계정과 이을 수 없고(학번·Auth 연결을 지운다),
+  -- 개인정보처리방침 4항이 탈퇴 때 삭제를 약속한다.
+  delete from private.group_post_reports where reporter_profile_id = caller.id;
+  delete from private.profile_suspensions where profile_id = caller.id;
+  delete from private.group_anonymous_activity_restrictions where profile_id = caller.id;
+  -- 진행 중인 회차의 신청만 풀어 다른 사람이 신청할 수 있게 한다. 마감한 회차의 신청은 배부
+  -- 기록이므로 건드리지 않는다.
+  update public.donation_claims as claim
+  set cancelled_at = now()
+  from public.donation_items as item
+  join public.donation_rounds as round on round.id = item.round_id
+  where item.id = claim.item_id
+    and claim.profile_id = caller.id
+    and claim.cancelled_at is null
+    and now() >= round.opens_at
+    and now() < round.closes_at;
+
+  -- 다른 회원의 알림에 복사된 이름과 사진. 읽기 경로가 빈 이름을 "탈퇴한 사용자"로 그린다.
+  update public.notifications
+  set actor_display_name = null, actor_avatar_path = null
+  where actor_profile_id = caller.id;
+
+  -- 상태 전환 트리거가 공식 그룹 멤버십을 지우므로 나머지 그룹 멤버십을 그 뒤에 지운다.
+  update public.profiles
+  set status = 'withdrawn',
+    deleted_at = now(),
+    -- 사용자가 고른 공개 ID도 식별 정보다. 무작위 값으로 바꿔 묘비와 사람의 연결을 끊는다.
+    pub_id = private.generate_profile_pub_id(),
+    status_updated_at = now(),
+    status_updated_by = caller.id,
+    auth_user_id = null,
+    role = 'member',
+    name = '탈퇴한 사용자',
+    anonymous_username = null,
+    student_number = null,
+    class_no = null,
+    cohort = null,
+    gender = null,
+    academic_track = null,
+    phone_number = null,
+    avatar_path = null,
+    cover_path = null,
+    birthday = null,
+    description = null,
+    dorm_room = null,
+    contact_email = null,
+    department = null,
+    is_returning_student = false
+  where id = caller.id;
+
+  delete from public.group_memberships where profile_id = caller.id;
+
+  -- 세션과 identity는 FK CASCADE로 함께 지워진다. 이미 발급된 access token은 만료까지 남지만
+  -- 프로필에 이어지지 않아 모든 RLS·RPC 검사에서 거부된다.
+  delete from auth.users where id = caller_auth_user_id;
+
+  -- 위에서 큐에 넣은 미디어를 바로 지우도록 워커를 깨운다. `purge_posts`도 깨우지만 그때는 아직
+  -- 미디어가 큐에 없다. 실패해도 경로는 큐에 남아 백스톱이 받는다(삭제 및 보존 정책 §4.1).
+  perform private.invoke_storage_cleanup(p_quiet => true);
+end;
+$function$;
+
+REVOKE ALL ON FUNCTION "private"."lock_official_group_memberships"() FROM PUBLIC;
+
+REVOKE ALL ON FUNCTION "private"."official_group_member_role"(public.profiles) FROM PUBLIC;
+
+GRANT EXECUTE ON FUNCTION "public"."list_group_members"(uuid, text, public.group_member_role, timestamp WITH time zone, uuid, integer) TO "authenticated";
+
+REVOKE ALL ON FUNCTION "public"."list_group_members"(uuid, text, public.group_member_role, timestamp WITH time zone, uuid, integer) FROM "postgres";
+
+GRANT EXECUTE ON FUNCTION "public"."list_group_members"(uuid, text, public.group_member_role, timestamp WITH time zone, uuid, integer) TO "postgres";

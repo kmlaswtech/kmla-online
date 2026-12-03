@@ -139,6 +139,8 @@ export interface GroupMember {
   avatar_path: string | null;
   /** 서명된 아바타 URL. 화면은 이쪽만 읽는다. */
   avatar_url: string | null;
+  /** 공식 그룹의 앱 관리자라 역할을 바꿀 수 없다(ADR-0004). 역할을 관리하는 사람에게만 참이다. */
+  role_locked: boolean;
 }
 
 /** Presentation-safe pending request returned by `list_group_join_requests`. */

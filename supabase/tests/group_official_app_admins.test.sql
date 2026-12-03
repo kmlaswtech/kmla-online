@@ -3,7 +3,7 @@
 begin;
 
 create extension if not exists pgtap with schema extensions;
-select plan(12);
+select plan(16);
 
 update public.profiles set pub_id = 'seed-student-b' where auth_user_id = '10000000-0000-0000-0000-000000000100';
 
@@ -41,6 +41,13 @@ select is(
   'an eligible member is raised to group admin'
 );
 
+create temporary table legacy_membership on commit drop as
+select membership.id
+from public.group_memberships as membership
+where membership.group_id = (select id from public.groups where slug = 'school-notices')
+  and membership.profile_id = (select id from public.profiles where pub_id = 'legacy-member');
+grant select on legacy_membership to authenticated;
+
 select set_config('request.jwt.claim.sub', '10000000-0000-0000-0000-000000000098', true);
 set local role authenticated;
 
@@ -73,14 +80,45 @@ select results_eq(
 select throws_ok(
   $$select public.update_group_member_role(
     (select id from public.groups where slug = 'school-notices'),
-    (select membership.id from public.group_memberships as membership
-     where membership.group_id = (select id from public.groups where slug = 'school-notices')
-       and membership.profile_id = (select id from public.profiles where pub_id = 'legacy-member')),
+    (select id from legacy_membership),
     'member'
   )$$,
   '42501',
-  null,
+  'app administrators keep their official group role',
   'the owner cannot change an app admin''s group role'
+);
+
+reset role;
+
+select is(
+  (select count(*) from public.notifications as notification
+   join public.profiles as profile on profile.id = notification.recipient_profile_id
+   where notification.kind = 'official_group_joined'
+     and notification.group_id = (select group_id from created_official)
+     and profile.pub_id in ('legacy-member', 'jung-teacher', 'seed-student-b')),
+  0::bigint,
+  'app admins are not told about each official group they join'
+);
+
+update public.group_memberships set role = 'member'
+where group_id = (select id from public.groups where slug = 'school-notices')
+  and profile_id = (select id from public.profiles where pub_id = 'legacy-member');
+
+select set_config('request.jwt.claim.sub', '10000000-0000-0000-0000-000000000098', true);
+set local role authenticated;
+
+select lives_ok(
+  $$select * from public.update_official_group_eligibility(
+    (select id from public.groups where slug = 'school-notices'), 'profile_types',
+    array['student']::public.profile_type[], null
+  )$$,
+  'a sync runs on the group'
+);
+
+select is(
+  (select role from official_roles where slug = 'school-notices' and pub_id = 'legacy-member'),
+  'admin'::public.group_member_role,
+  'a sync restores an app admin''s group admin role'
 );
 
 select ok(
@@ -129,6 +167,22 @@ select is(
   'admin'::public.group_member_role,
   'other app admins keep their group admin role'
 );
+
+-- 명부는 역할을 관리하는 사람에게 앱 관리자의 역할이 고정임을 알린다. jung-teacher는 앱 관리자로
+-- 남아 있고, seed-student-b는 물러나 일반 멤버다.
+select set_config('request.jwt.claim.sub', '10000000-0000-0000-0000-000000000099', true);
+set local role authenticated;
+
+select results_eq(
+  $$select pub_id, role_locked
+    from public.list_group_members((select id from public.groups where slug = 'school-notices')) as member
+    where pub_id in ('jung-teacher', 'seed-student-b')
+    order by pub_id$$,
+  $$values ('jung-teacher'::text, true), ('seed-student-b'::text, false)$$,
+  'the roster marks app admins whose role cannot change'
+);
+
+reset role;
 
 select * from finish();
 rollback;
