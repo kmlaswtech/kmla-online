@@ -1,11 +1,12 @@
-import { UsersIcon } from "lucide-react";
+import { UserRoundCheckIcon, UsersIcon } from "lucide-react";
 import { Link } from "react-router";
 
 import { GroupAvatar } from "~/features/groups/components/group-avatar";
 import { GroupMembershipAction } from "~/features/groups/components/group-membership-action";
+import { getGroupJoinMethodLabel } from "~/features/groups/model/format";
 import type {
   GroupIdentityPolicy,
-  GroupJoinPolicy,
+  GroupJoinMethod,
   GroupMembershipState,
 } from "~/features/groups/model/types";
 
@@ -18,7 +19,7 @@ export function GroupDiscoverCard({
     slug: string;
     name: string;
     description: string;
-    join_policy: GroupJoinPolicy;
+    join_method: GroupJoinMethod;
     identity_policy: GroupIdentityPolicy;
     icon_path: string | null;
     cover_path: string | null;
@@ -63,6 +64,10 @@ export function GroupDiscoverCard({
           <p className="flex items-center gap-1 text-xs text-muted-foreground">
             <UsersIcon aria-hidden className="size-3.5" />
             멤버 {group.member_count.toLocaleString("ko-KR")}명
+          </p>
+          <p className="flex items-center gap-1 text-xs text-muted-foreground">
+            <UserRoundCheckIcon aria-hidden className="size-3.5" />
+            {getGroupJoinMethodLabel(group.join_method)}
           </p>
         </div>
         <div className="mt-auto pt-4">

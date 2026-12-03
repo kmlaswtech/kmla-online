@@ -9,17 +9,18 @@ select plan(12);
 update public.profiles set name = '검색작성자' where pub_id = 'pureum-23';
 
 insert into public.groups (
-  id, slug, slug_is_custom, kind, name, join_policy, identity_policy, posting_policy, created_by
+  id, slug, slug_is_custom, kind, name, visibility, join_method, audience_profile_types,
+  identity_policy, posting_policy, created_by
 )
 values
   (
     'c1000000-0000-0000-0000-000000000001', 'gs-mine', true, 'unofficial', '내검색그룹',
-    'invite_only', 'optional_anonymous', 'members',
+    'private', 'approval', null, 'optional_anonymous', 'members',
     (select id from public.profiles where pub_id = 'kim-admin')
   ),
   (
     'c1000000-0000-0000-0000-000000000002', 'gs-other', true, 'unofficial', '남검색그룹',
-    'open', 'identified', 'members',
+    'public', 'open', array['student', 'alumni']::public.profile_type[], 'identified', 'members',
     (select id from public.profiles where pub_id = 'kim-admin')
   );
 

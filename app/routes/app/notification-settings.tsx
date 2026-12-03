@@ -6,7 +6,7 @@ import {
   getPushSupport,
   listMyGroupNotificationPreferences,
   setMessagePreviewHidden,
-  updateGroupNotificationPreferences,
+  updateGroupNotificationLevel,
   updateNotificationPreferences,
 } from "~/features/notifications";
 import { NotificationSettings } from "~/features/notifications/components/notification-settings";
@@ -42,7 +42,7 @@ export async function clientAction({ request }: Route.ClientActionArgs) {
     const level = formData.get("level");
     if (
       typeof groupId !== "string" ||
-      (level !== "none" && level !== "direct" && level !== "all")
+      (level !== "default" && level !== "direct" && level !== "all")
     ) {
       return data(
         { error: "그룹 알림 설정이 올바르지 않습니다." },
@@ -50,11 +50,9 @@ export async function clientAction({ request }: Route.ClientActionArgs) {
       );
     }
     try {
-      await updateGroupNotificationPreferences(
+      await updateGroupNotificationLevel(
         groupId,
-        level,
-        level !== "none" && formData.get("contentPushEnabled") === "true",
-        level === "all" && formData.get("newPostPushEnabled") === "true",
+        level === "default" ? null : level,
       );
       return { saved: true };
     } catch (error) {
