@@ -1,4 +1,5 @@
 import type { MentionDraftEntry } from "~/features/posts/model/mentions";
+import { setUnsavedWork } from "~/shared/lib/unsaved-work";
 
 /**
  * 대화방을 떠났다 돌아와도 쓰던 글과 쌓아 둔 첨부를 되살린다. 대화방은 방마다 다시 마운트되므로
@@ -33,8 +34,11 @@ export function updateRoomDraft(key: string, patch: Partial<RoomDraft>) {
     ...drafts.get(key),
     ...patch,
   };
-  if (next.text === "" && next.files.length === 0) drafts.delete(key);
+  const empty = next.text === "" && next.files.length === 0;
+  if (empty) drafts.delete(key);
   else drafts.set(key, next);
+  // 새로고침하면 사라지는 초안이라 필수 업데이트 창(§3.7)이 미룰 수 있게 알린다.
+  setUnsavedWork(`room-draft:${key}`, !empty);
 }
 
 /**
@@ -51,5 +55,6 @@ export function appendRoomDraftText(key: string, text: string) {
 
 /** 테스트가 서로의 초안을 물려받지 않게 비운다. */
 export function clearRoomDrafts() {
+  for (const key of drafts.keys()) setUnsavedWork(`room-draft:${key}`, false);
   drafts.clear();
 }
