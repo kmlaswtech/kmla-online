@@ -1,6 +1,6 @@
 import { BellRingIcon } from "lucide-react";
 import { useEffect, useState } from "react";
-import { toast } from "sonner";
+import { toast } from "~/shared/lib/toast";
 
 import {
   enableWebPush,

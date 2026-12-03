@@ -1,5 +1,5 @@
 import { LinkIcon, ShareIcon } from "lucide-react";
-import { toast } from "sonner";
+import { toast } from "~/shared/lib/toast";
 
 import { SendToChatsDialog } from "~/features/messaging/components/send-to-chats-dialog";
 import { Button } from "~/shared/ui/button";

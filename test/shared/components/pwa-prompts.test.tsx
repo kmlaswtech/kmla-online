@@ -1,8 +1,11 @@
-import { act, render, screen, waitFor } from "@testing-library/react";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { CLIENT_COMPAT_VERSION } from "~/shared/lib/client-compat";
+import { usePromptActive } from "~/shared/lib/prompt-coordinator";
+import { toast } from "~/shared/lib/toast";
+import { Toaster } from "~/shared/ui/toast";
 import {
   resetUnsavedWorkForTests,
   setUnsavedWork,
@@ -20,6 +23,7 @@ const mocks = vi.hoisted(() => ({
     checkForUpdate: null as (() => Promise<string>) | null,
   },
   reload: vi.fn(),
+  offline: false,
 }));
 
 vi.mock("~/shared/supabase/client-compat", () => ({
@@ -42,6 +46,9 @@ vi.mock("~/shared/components/install-prompt", () => ({
   InstallPrompt: () => null,
 }));
 vi.mock("~/shared/lib/reload-page", () => ({ reloadPage: mocks.reload }));
+vi.mock("~/shared/hooks/use-offline", () => ({
+  useOffline: () => mocks.offline,
+}));
 
 const { PwaPrompts } = await import("~/shared/components/pwa-prompts");
 const { requestClientCompatCheck, resetRequiredUpdateForTests } =
@@ -244,5 +251,83 @@ describe("required update", () => {
     act(() => requestClientCompatCheck());
 
     expect(await screen.findByRole("dialog", { name: REQUIRED })).toBeVisible();
+  });
+});
+
+function ServiceWorkerPromptProbe() {
+  return usePromptActive("service-worker") ? <p>update prompt active</p> : null;
+}
+
+function toastRegion() {
+  return within(screen.getByRole("region", { name: "알림" }));
+}
+
+function renderWithToaster() {
+  return render(
+    <>
+      <PwaPrompts />
+      <ServiceWorkerPromptProbe />
+      <Toaster />
+    </>,
+  );
+}
+
+// 연결 끊김·새 버전 안내는 앱의 토스트와 같은 자리, 같은 모양으로 뜬다(기능 명세 §3.7).
+describe("connection and update notices", () => {
+  beforeEach(() => {
+    mocks.fetchMinClientVersion.mockResolvedValue(CLIENT_COMPAT_VERSION);
+    mocks.serviceWorker.updateReady = false;
+    mocks.offline = false;
+  });
+  afterEach(() => {
+    act(() => toast.dismiss());
+    vi.clearAllMocks();
+    resetRequiredUpdateForTests();
+  });
+
+  it("shows a notice that cannot be dismissed while offline", async () => {
+    mocks.offline = true;
+    renderWithToaster();
+
+    expect(
+      await toastRegion().findByText("인터넷에 연결되어 있지 않아요."),
+    ).toBeInTheDocument();
+    expect(screen.queryByLabelText("알림 닫기")).not.toBeInTheDocument();
+  });
+
+  it("offers a refresh while a new build waits", async () => {
+    mocks.serviceWorker.updateReady = true;
+    renderWithToaster();
+
+    expect(
+      await toastRegion().findByText("새 버전이 준비됐습니다."),
+    ).toBeInTheDocument();
+    await userEvent.click(
+      toastRegion().getByRole("button", { name: "새로고침" }),
+    );
+
+    expect(mocks.serviceWorker.applyUpdate).toHaveBeenCalled();
+  });
+
+  it("lets the update notice be closed until the app comes back into view", async () => {
+    mocks.serviceWorker.updateReady = true;
+    renderWithToaster();
+
+    await screen.findByText("새 버전이 준비됐습니다.");
+    await userEvent.click(screen.getByLabelText("알림 닫기"));
+    await waitFor(() =>
+      expect(
+        screen.queryByText("새 버전이 준비됐습니다."),
+      ).not.toBeInTheDocument(),
+    );
+    expect(screen.queryByText("update prompt active")).not.toBeInTheDocument();
+
+    act(() => {
+      document.dispatchEvent(new Event("visibilitychange"));
+    });
+
+    expect(
+      await screen.findByText("새 버전이 준비됐습니다."),
+    ).toBeInTheDocument();
   });
 });

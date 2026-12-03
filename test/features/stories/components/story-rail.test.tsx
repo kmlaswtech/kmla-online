@@ -18,7 +18,7 @@ vi.mock("~/features/stories/data/queries", () => ({
   listStoryViewers: vi.fn(() => Promise.resolve([])),
 }));
 const toast = vi.hoisted(() => ({ success: vi.fn(), error: vi.fn() }));
-vi.mock("sonner", () => ({ toast }));
+vi.mock("~/shared/lib/toast", () => ({ toast }));
 vi.mock("~/features/stories/data/files", () => ({
   createImageStory: vi.fn(),
   createStoryMediaUrls: vi.fn(() => Promise.resolve(new Map())),
