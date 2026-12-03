@@ -82,7 +82,21 @@ export async function loadGroupHome(): Promise<GroupHomeItem[]> {
     requestsResult.data.map((request) => request.group_id),
   );
 
-  const official = (officialResult.data as GroupRow[]).map((group) => {
+  // 고정한 공식 그룹은 최근 고정 순서로 정렬된 가입 행에서, 나머지는 `groups`의 만든 순서로 둔다.
+  const pinnedOfficial = memberships
+    .filter((m) => m.groups.kind === "official" && m.pinned_at)
+    .map((m) => m.groups.id);
+  const pinnedIds = new Set(pinnedOfficial);
+  const officialById = new Map(
+    (officialResult.data as GroupRow[]).map((group) => [group.id, group]),
+  );
+  const officialRows = [
+    ...pinnedOfficial.flatMap((id) => officialById.get(id) ?? []),
+    ...(officialResult.data as GroupRow[]).filter(
+      (group) => !pinnedIds.has(group.id),
+    ),
+  ];
+  const official = officialRows.map((group) => {
     const membership = membershipByGroup.get(group.id);
     return asHomeItem(group, {
       section: "official",
