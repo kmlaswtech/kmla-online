@@ -11,6 +11,15 @@ const ABSOLUTE_FORMAT = new Intl.DateTimeFormat("ko", {
   hour: "numeric",
   minute: "2-digit",
 });
+// 마우스를 올려 보는 정확한 시각. 낭독용 전체 시각에 초까지 붙이면 듣기만 길어지므로 툴팁에만 쓴다.
+const EXACT_FORMAT = new Intl.DateTimeFormat("ko", {
+  year: "numeric",
+  month: "long",
+  day: "numeric",
+  hour: "numeric",
+  minute: "2-digit",
+  second: "2-digit",
+});
 
 /**
  * ISO 문자열을 ms로. 파싱할 수 없으면 `null`.
@@ -44,10 +53,16 @@ export function formatRelativeTime(value: string, now: number): string | null {
   return `${Math.floor(elapsedMs / DAY_MS)}일전`;
 }
 
-/** 툴팁과 스크린 리더에 쓰는 전체 시각. 값이 이상하면 `null`. */
+/** 스크린 리더와 짧은 툴팁에 쓰는 전체 시각. 값이 이상하면 `null`. */
 export function formatAbsoluteTime(value: string): string | null {
   const ms = parseTimestamp(value);
   return ms === null ? null : ABSOLUTE_FORMAT.format(ms);
+}
+
+/** 상대 시각에 마우스를 올리면 보이는 초 단위 시각. 값이 이상하면 `null`. */
+export function formatExactTime(value: string): string | null {
+  const ms = parseTimestamp(value);
+  return ms === null ? null : EXACT_FORMAT.format(ms);
 }
 
 const DATE_TIME_FORMAT = new Intl.DateTimeFormat("ko-KR", {
