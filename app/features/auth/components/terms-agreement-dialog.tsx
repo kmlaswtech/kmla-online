@@ -9,7 +9,10 @@ import {
   TERMS_FIRST_EFFECTIVE_DATE,
   TERMS_VERSION,
 } from "~/features/auth/model/terms";
-import { setPromptActive } from "~/shared/lib/prompt-coordinator";
+import {
+  setPromptActive,
+  usePromptActive,
+} from "~/shared/lib/prompt-coordinator";
 import { Button } from "~/shared/ui/button";
 import {
   Dialog,
@@ -44,7 +47,9 @@ export function TermsAgreementDialog({
   const [pending, setPending] = useState(false);
   const [agreed, setAgreed] = useState(false);
   const [error, setError] = useState<string>();
-  const visible = open && !agreed;
+  // 필수 업데이트 창이 앞선다(기능 명세 §3.7). 이전 앱으로는 동의 저장이 실패할 수 있다.
+  const requiredUpdate = usePromptActive("required-update");
+  const visible = open && !agreed && !requiredUpdate;
 
   // 셸의 알림 권한·홈 화면 추가 안내가 이 창을 보고 물러난다.
   useEffect(() => {

@@ -1,6 +1,8 @@
 import { WifiOffIcon } from "lucide-react";
 
 import { InstallPrompt } from "~/shared/components/install-prompt";
+import { RequiredUpdateDialog } from "~/shared/components/required-update-dialog";
+import { useRequiredUpdate } from "~/shared/hooks/use-required-update";
 import { useInAppEscape } from "~/shared/hooks/use-in-app-escape";
 import { useOffline } from "~/shared/hooks/use-offline";
 import { useServiceWorker } from "~/shared/hooks/use-service-worker";
@@ -44,15 +46,24 @@ export function PwaPrompts() {
   const offline = useOffline();
   const { updateReady, applyingUpdate, updateAppliedElsewhere, applyUpdate } =
     useServiceWorker();
-  const showServiceWorkerPrompt = !offline && updateReady;
+  const requiredUpdate = useRequiredUpdate();
+  // 필수 업데이트가 모든 안내보다 앞선다. 떠 있는 동안 다른 배너는 할 수 있는 일이 아니다.
+  const showOffline = offline && !requiredUpdate.visible;
+  const showServiceWorkerPrompt =
+    !offline && updateReady && !requiredUpdate.required;
   // 알림 권한 안내는 로그인한 셸이 띄운다(`NotificationPermissionPrompt`). 설치보다 앞선다.
   const notificationPromptActive = usePromptActive("notification");
   const termsPromptActive = usePromptActive("terms");
 
   useEffect(() => {
-    setPromptActive("offline", offline);
+    setPromptActive("required-update", requiredUpdate.visible);
+    return () => setPromptActive("required-update", false);
+  }, [requiredUpdate.visible]);
+
+  useEffect(() => {
+    setPromptActive("offline", showOffline);
     return () => setPromptActive("offline", false);
-  }, [offline]);
+  }, [showOffline]);
 
   useEffect(() => {
     setPromptActive("service-worker", showServiceWorkerPrompt);
@@ -61,7 +72,15 @@ export function PwaPrompts() {
 
   return (
     <>
-      {offline && (
+      <RequiredUpdateDialog
+        open={requiredUpdate.visible}
+        canDefer={requiredUpdate.canDefer}
+        status={requiredUpdate.status}
+        onUpdate={() => void requiredUpdate.update()}
+        onDefer={requiredUpdate.defer}
+      />
+
+      {showOffline && (
         <div role="status" className={BANNER_CLASS}>
           <WifiOffIcon
             aria-hidden
@@ -93,6 +112,7 @@ export function PwaPrompts() {
       )}
       <InstallPrompt
         blocked={
+          requiredUpdate.visible ||
           offline ||
           showServiceWorkerPrompt ||
           termsPromptActive ||

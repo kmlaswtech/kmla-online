@@ -2463,6 +2463,10 @@ export type Database = {
           top_reactions: Database["public"]["Enums"]["post_reaction"][]
         }[]
       }
+      get_min_client_version: {
+        Args: Record<PropertyKey, never>
+        Returns: number
+      }
       get_my_application_rejection: {
         Args: Record<PropertyKey, never>
         Returns: {
