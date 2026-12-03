@@ -2829,6 +2829,7 @@ export type Database = {
           name: string
           pub_id: string
           role: Database["public"]["Enums"]["group_member_role"]
+          role_locked: boolean
         }[]
       }
       list_group_pinned_posts: {

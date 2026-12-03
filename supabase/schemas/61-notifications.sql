@@ -2046,9 +2046,14 @@ declare
 begin
   select group_data.* into group_record
   from public.groups as group_data where group_data.id = new.group_id;
+  -- 앱 관리자는 모든 공식 그룹에 들어가므로(ADR-0004) 그룹마다 알리지 않는다. 임명 알림이 따로 간다.
   if group_record.kind = 'official'
     and private.current_profile_id() is not null
-    and private.current_profile_id() is distinct from new.profile_id then
+    and private.current_profile_id() is distinct from new.profile_id
+    and not exists (
+      select 1 from public.profiles as profile
+      where profile.id = new.profile_id and profile.role = 'admin'
+    ) then
     perform private.emit_notification(
       -- 가입 대상에서 빠졌다 다시 들어오면 새 알림이다. 멤버십마다 새로 생기는 ID로 구분한다.
       'official-group-joined:' || new.id::text,

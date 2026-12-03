@@ -116,6 +116,17 @@ $$;
 
 ALTER FUNCTION "private"."assert_group_invite_manager"("p_group_id" "uuid") OWNER TO "postgres";
 
+-- 공식 그룹 멤버십 동기화를 한 줄로 세운다. 프로필 변경(동기화 트리거를 부르는 쪽)과 그룹 쪽 동기화
+-- 모두 이 잠금을 프로필·그룹 행보다 먼저 잡아야 교착에 빠지지 않는다.
+CREATE OR REPLACE FUNCTION "private"."lock_official_group_memberships"() RETURNS "void"
+    LANGUAGE "sql"
+    SET "search_path" TO ''
+    AS $$
+  select pg_catalog.pg_advisory_xact_lock(4815162342);
+$$;
+
+ALTER FUNCTION "private"."lock_official_group_memberships"() OWNER TO "postgres";
+
 CREATE OR REPLACE FUNCTION "private"."can_manage_group"("p_group_id" "uuid") RETURNS boolean
     LANGUAGE "sql" STABLE SECURITY DEFINER
     SET "search_path" TO ''
@@ -224,11 +235,10 @@ begin
   end if;
 
   if new.kind = 'official' then
-    perform pg_catalog.pg_advisory_xact_lock(4815162342);
+    perform private.lock_official_group_memberships();
 
     insert into public.group_memberships (group_id, profile_id, role)
-    select new.id, profile.id,
-      case when profile.role = 'admin' then 'admin' else 'member' end::public.group_member_role
+    select new.id, profile.id, private.official_group_member_role(profile)
     from public.profiles as profile
     where private.official_group_eligible(new, profile)
     on conflict on constraint group_memberships_pkey do nothing;
@@ -343,7 +353,7 @@ declare
   target_group public.groups;
   removed record;
 begin
-  perform pg_catalog.pg_advisory_xact_lock(4815162342);
+  perform private.lock_official_group_memberships();
 
   select group_record.* into target_group
   from public.groups as group_record
@@ -353,15 +363,22 @@ begin
     raise exception 'official group not found' using errcode = 'P0002';
   end if;
 
-  insert into public.group_memberships (group_id, profile_id, role)
-  select target_group.id, profile.id,
-    case when profile.role = 'admin' then 'admin' else 'member' end::public.group_member_role
-  from public.profiles as profile
-  where private.official_group_eligible(target_group, profile)
-  on conflict on constraint group_memberships_pkey do nothing;
-  get diagnostics added_count = row_count;
+  -- 앱 관리자가 이미 멤버면 관리자로 올린다. 역할이 어긋나 있어도 동기화할 때마다 바로잡힌다(ADR-0004).
+  with upserted as (
+    insert into public.group_memberships as membership (group_id, profile_id, role)
+    select target_group.id, profile.id, private.official_group_member_role(profile)
+    from public.profiles as profile
+    where private.official_group_eligible(target_group, profile)
+    on conflict on constraint group_memberships_pkey do update
+      set role = 'admin'
+      where excluded.role = 'admin'
+        and membership.role in ('manager', 'member')
+    returning (xmax = 0) as inserted
+  )
+  select count(*) filter (where inserted) into added_count from upserted;
 
-  -- 멤버십은 가입 대상을 양방향으로 따른다. 소유자만 대상 밖에 남는다(§7.1).
+  -- 멤버십은 가입 대상을 양방향으로 따른다. 대상 밖에 남는 것은 소유자뿐이다. 앱 관리자는 대상에
+  -- 늘 들어 있다(§7.1, ADR-0004).
   removed_count := 0;
   for removed in
     delete from public.group_memberships as membership
@@ -399,20 +416,12 @@ begin
     return new;
   end if;
 
-  perform pg_catalog.pg_advisory_xact_lock(4815162342);
+  perform private.lock_official_group_memberships();
 
   if new.status = 'accepted' and new.deleted_at is null then
-    -- 앱 관리자는 모든 공식 그룹의 그룹 관리자다(ADR-0004). 물러나면 그 관리자 역할을 거두고 아래의
-    -- 대상 판정으로 남길지 정한다. 소유자는 건드리지 않는다.
-    if new.role = 'admin' then
-      update public.group_memberships as membership
-      set role = 'admin'
-      from public.groups as group_record
-      where membership.group_id = group_record.id
-        and membership.profile_id = new.id
-        and group_record.kind = 'official'
-        and membership.role in ('manager', 'member');
-    elsif tg_op = 'UPDATE' and old.role = 'admin' then
+    -- 앱 관리자는 모든 공식 그룹의 그룹 관리자다(ADR-0004). 올리기는 아래 삽입이 맡는다. 물러나면
+    -- 관리자 역할을 거두고 아래의 대상 판정으로 남길지 정한다. 소유자는 건드리지 않는다.
+    if tg_op = 'UPDATE' and old.role = 'admin' and new.role <> 'admin' then
       update public.group_memberships as membership
       set role = 'member'
       from public.groups as group_record
@@ -422,12 +431,14 @@ begin
         and membership.role = 'admin';
     end if;
 
-    insert into public.group_memberships (group_id, profile_id, role)
-    select group_record.id, new.id,
-      case when new.role = 'admin' then 'admin' else 'member' end::public.group_member_role
+    insert into public.group_memberships as membership (group_id, profile_id, role)
+    select group_record.id, new.id, private.official_group_member_role(new)
     from public.groups as group_record
     where private.official_group_eligible(group_record, new)
-    on conflict on constraint group_memberships_pkey do nothing;
+    on conflict on constraint group_memberships_pkey do update
+      set role = 'admin'
+      where excluded.role = 'admin'
+        and membership.role in ('manager', 'member');
 
     -- 졸업도 예외가 아니다. 대상에서 벗어나면 소유자가 아닌 멤버십을 모두 지우고, 한 번의
     -- 변경으로 빠진 그룹들을 알림 하나로 묶는다(§7.1, §14.4).
@@ -1145,7 +1156,7 @@ $$;
 
 ALTER FUNCTION "public"."list_group_join_requests"("p_group_id" "uuid") OWNER TO "postgres";
 
-CREATE OR REPLACE FUNCTION "public"."list_group_members"("p_group_id" "uuid", "p_query" "text" DEFAULT ''::"text", "p_after_role" "public"."group_member_role" DEFAULT NULL::"public"."group_member_role", "p_after_joined_at" timestamp with time zone DEFAULT NULL::timestamp with time zone, "p_after_membership_id" "uuid" DEFAULT NULL::"uuid", "p_limit" integer DEFAULT 30) RETURNS TABLE("membership_id" "uuid", "pub_id" "text", "name" "text", "cohort" smallint, "is_returning_student" boolean, "avatar_path" "text", "role" "public"."group_member_role", "joined_at" timestamp with time zone)
+CREATE OR REPLACE FUNCTION "public"."list_group_members"("p_group_id" "uuid", "p_query" "text" DEFAULT ''::"text", "p_after_role" "public"."group_member_role" DEFAULT NULL::"public"."group_member_role", "p_after_joined_at" timestamp with time zone DEFAULT NULL::timestamp with time zone, "p_after_membership_id" "uuid" DEFAULT NULL::"uuid", "p_limit" integer DEFAULT 30) RETURNS TABLE("membership_id" "uuid", "pub_id" "text", "name" "text", "cohort" smallint, "is_returning_student" boolean, "avatar_path" "text", "role" "public"."group_member_role", "joined_at" timestamp with time zone, "role_locked" boolean)
     LANGUAGE "plpgsql" STABLE SECURITY DEFINER
     SET "search_path" TO ''
     AS $$
@@ -1154,6 +1165,7 @@ declare
   query_text text := btrim(coalesce(p_query, ''));
   caller_role public.group_member_role;
   roles_visible boolean;
+  official boolean;
 begin
   if auth.uid() is null or caller_profile_id is null then
     raise exception 'group membership required' using errcode = '42501';
@@ -1167,8 +1179,9 @@ begin
   end if;
   select caller_membership.role,
     not group_record.hide_staff_roles
-      or caller_membership.role in ('owner', 'admin')
-  into caller_role, roles_visible
+      or caller_membership.role in ('owner', 'admin'),
+    group_record.kind = 'official'
+  into caller_role, roles_visible, official
   from public.groups as group_record
   join public.group_memberships as caller_membership
     on caller_membership.group_id = group_record.id
@@ -1183,7 +1196,9 @@ begin
   select membership.id, profile.pub_id, profile.name, profile.cohort,
     profile.is_returning_student, profile.avatar_path,
     case when roles_visible then membership.role else 'member'::public.group_member_role end,
-    membership.joined_at
+    membership.joined_at,
+    -- 공식 그룹에서 앱 관리자의 역할은 바꿀 수 없다(ADR-0004). 역할을 관리하는 사람에게만 알린다.
+    official and caller_role in ('owner', 'admin') and profile.role = 'admin'
   from public.group_memberships as membership
   join public.profiles as profile on profile.id = membership.profile_id
   where membership.group_id = p_group_id
@@ -1411,7 +1426,7 @@ begin
   -- 공식 그룹은 이전 뒤 멤버십을 동기화한다. 동기화 잠금을 그룹 행보다 먼저 잡아 프로필 동기화와
   -- 잠금 순서를 맞춘다.
   if exists (select 1 from public.groups where id = p_group_id and kind = 'official') then
-    perform pg_catalog.pg_advisory_xact_lock(4815162342);
+    perform private.lock_official_group_memberships();
   end if;
 
   perform 1 from public.groups where id = p_group_id for update;
@@ -1455,8 +1470,8 @@ begin
     target_profile_id, '운영진', null, '그룹 소유권이 이전되었습니다.', p_group_id
   );
 
-  -- 공식 그룹에서 대상 밖에 남을 수 있는 사람은 소유자뿐이다. 소유권을 넘긴 사람이 대상 밖이면
-  -- 여기서 빠진다(§7.1).
+  -- 공식 그룹에서 대상 밖에 남는 것은 소유자뿐이다(앱 관리자는 늘 대상이다). 소유권을 넘긴 사람이
+  -- 대상 밖이면 여기서 빠진다(§7.1).
   if exists (select 1 from public.groups where id = p_group_id and kind = 'official') then
     perform private.sync_official_group_members(p_group_id);
   end if;
@@ -1497,8 +1512,8 @@ begin
     raise exception 'role change is not allowed' using errcode = '42501';
   end if;
 
-  -- 공식 그룹에서 앱 관리자의 관리자 역할은 앱 관리자 권한에서 나온다. 강등해도 다음 동기화가
-  -- 되돌리므로 바꾸지 못하게 한다(ADR-0004).
+  -- 공식 그룹에서 앱 관리자의 관리자 역할은 앱 관리자 권한에서 나온다. 바꿔도 그 그룹의 다음
+  -- 동기화가 되돌리므로 처음부터 바꾸지 못하게 한다(ADR-0004).
   if exists (
     select 1
     from public.groups as group_record, public.profiles as profile
@@ -1661,7 +1676,7 @@ begin
 
   -- 프로필 동기화는 이 잠금을 먼저 잡고 멤버 수 갱신으로 그룹 행을 나중에 잠근다. 같은 순서로 잡아야
   -- 동시에 돌 때 교착에 빠지지 않는다.
-  perform pg_catalog.pg_advisory_xact_lock(4815162342);
+  perform private.lock_official_group_memberships();
 
   select group_record.* into target_group
   from public.groups as group_record
@@ -1813,6 +1828,16 @@ CREATE OR REPLACE FUNCTION "private"."official_group_eligible"("p_group" "public
 $$;
 
 ALTER FUNCTION "private"."official_group_eligible"("p_group" "public"."groups", "p_profile" "public"."profiles") OWNER TO "postgres";
+
+-- 공식 그룹 자동 가입 때 받을 그룹 역할. 앱 관리자는 그룹 관리자다(ADR-0004).
+CREATE OR REPLACE FUNCTION "private"."official_group_member_role"("p_profile" "public"."profiles") RETURNS "public"."group_member_role"
+    LANGUAGE "sql" IMMUTABLE
+    SET "search_path" TO ''
+    AS $$
+  select case when p_profile.role = 'admin' then 'admin' else 'member' end::public.group_member_role;
+$$;
+
+ALTER FUNCTION "private"."official_group_member_role"("p_profile" "public"."profiles") OWNER TO "postgres";
 
 CREATE OR REPLACE FUNCTION "private"."normalize_group_audience"("p_visibility" "public"."group_visibility", "p_join_method" "public"."group_join_method", "p_audience_profile_types" "public"."profile_type"[]) RETURNS "public"."profile_type"[]
     LANGUAGE "plpgsql" IMMUTABLE
@@ -2024,6 +2049,10 @@ GRANT ALL ON FUNCTION "private"."can_upload_group_media"("p_object_path" "text")
 
 
 REVOKE ALL ON FUNCTION "private"."initialize_group_memberships"() FROM PUBLIC;
+
+REVOKE ALL ON FUNCTION "private"."lock_official_group_memberships"() FROM PUBLIC;
+
+REVOKE ALL ON FUNCTION "private"."official_group_member_role"("p_profile" "public"."profiles") FROM PUBLIC;
 
 REVOKE ALL ON FUNCTION "private"."normalize_group_audience"("p_visibility" "public"."group_visibility", "p_join_method" "public"."group_join_method", "p_audience_profile_types" "public"."profile_type"[]) FROM PUBLIC;
 
