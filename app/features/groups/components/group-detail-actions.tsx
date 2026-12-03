@@ -48,8 +48,6 @@ export function GroupDetailActions({
   // 검색창은 `GroupDetailScreen`이 하나만 그린다. 여기서는 URL만 연다.
   const { openSearch } = useSearchDialogParam();
   const isMember = group.membership_state === "member";
-  const canManage =
-    group.member_role === "owner" || group.member_role === "admin";
   const canCurate =
     group.member_role === "owner" ||
     group.member_role === "admin" ||
@@ -57,9 +55,9 @@ export function GroupDetailActions({
   // 기능 명세 7.12: 공식 그룹은 나갈 수 없고, 소유자는 소유권을 이전해야 나갈 수 있다.
   const canLeave =
     isMember && group.kind !== "official" && group.member_role !== "owner";
-  // 기능 명세 7.20: 비공개 그룹의 주소는 가입 요청 통로라 소유자·관리자만 나눈다. 공개 그룹과
-  // 공식 그룹은 모든 멤버가 나눈다. 대상 밖의 사람이 열면 서버가 가린다.
-  const canCopyLink = isMember && (group.visibility !== "private" || canManage);
+  // 기능 명세 7.20: 그룹 링크로는 가입·요청만 할 수 있고 승인은 운영진이 한다. 대상 밖의 사람이
+  // 열면 서버가 가리므로 모든 멤버에게 준다.
+  const canCopyLink = isMember;
 
   const copyLink = async () => {
     try {
