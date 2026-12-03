@@ -59,7 +59,8 @@ export function useStaleChunkRecovery(reload = reloadPage) {
     };
 
     const onPreloadError = (event: Event) => {
-      if (recovered) return;
+      // 오프라인에서는 새로고침으로 복구할 수 없으므로 호출부에 실패를 전달한다.
+      if (recovered || !navigator.onLine) return;
 
       // 새 빌드에서도 같은 import가 실패하면 새로고침이 무한히 돈다. 방금 되살렸다면 `ErrorBoundary`에 넘긴다.
       const now = Date.now();

@@ -1,6 +1,7 @@
 import {
   ChevronDownIcon,
   ChevronUpIcon,
+  EyeIcon,
   FileIcon,
   FilesIcon,
   FileTextIcon,
@@ -33,6 +34,11 @@ import { useImageViewerParam } from "~/shared/hooks/use-image-viewer-param";
 import { previewDocumentOnClick } from "~/shared/lib/document-preview";
 import { cn } from "~/shared/lib/utils";
 import { Button } from "~/shared/ui/button";
+import {
+  PostAttachmentPreview,
+  type PostPreviewFile,
+} from "./post-attachment-preview";
+import { attachmentPreviewKind } from "../model/attachment-preview";
 
 const VISIBLE_TILE_LIMIT = 5;
 
@@ -186,6 +192,7 @@ function fileIcon(mimeType: string) {
 
 export function PostFileList({ files }: { files: PostAttachment[] }) {
   const [expanded, setExpanded] = useState(false);
+  const [preview, setPreview] = useState<PostPreviewFile | null>(null);
   const unavailableLabel = useUnavailableMediaLabel("file");
   if (files.length === 0) return null;
   const canExpand = files.length > 3;
@@ -203,15 +210,38 @@ export function PostFileList({ files }: { files: PostAttachment[] }) {
       <ul className="divide-y">
         {visibleFiles.map((item) => {
           const Icon = fileIcon(item.mime_type);
+          const url = item.signedUrl;
+          const kind = attachmentPreviewKind(item.original_filename);
 
           return (
             <li key={item.attachment_id} className="min-w-0">
-              {item.signedUrl ? (
-                <PostFileLink
-                  item={item}
-                  url={item.signedUrl}
-                  icon={<Icon aria-hidden="true" />}
-                />
+              {url ? (
+                <div className="flex min-w-0 items-center gap-1">
+                  <PostFileLink
+                    item={item}
+                    url={url}
+                    icon={<Icon aria-hidden="true" />}
+                  />
+                  {kind && !item.expired && (
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="icon-lg"
+                      className="size-11 shrink-0"
+                      aria-label={`미리보기: ${item.original_filename}`}
+                      onClick={() =>
+                        setPreview({
+                          url,
+                          name: item.original_filename,
+                          size: item.size_bytes,
+                          kind,
+                        })
+                      }
+                    >
+                      <EyeIcon aria-hidden="true" />
+                    </Button>
+                  )}
+                </div>
               ) : (
                 <div className="flex min-w-0 items-center gap-3 px-1.5 py-2.5 text-muted-foreground">
                   <FileBadge icon={<Icon aria-hidden="true" />} />
@@ -248,6 +278,12 @@ export function PostFileList({ files }: { files: PostAttachment[] }) {
           </Button>
         </div>
       ) : null}
+      {preview && (
+        <PostAttachmentPreview
+          file={preview}
+          onClose={() => setPreview(null)}
+        />
+      )}
     </section>
   );
 }
@@ -282,7 +318,7 @@ function PostFileLink({
       }}
       aria-label={`${status ?? "내려받기"}: ${item.original_filename}`}
       aria-busy={download.state.status === "loading" || undefined}
-      className="group flex min-w-0 items-center gap-3 rounded-md px-1.5 py-2.5 transition-colors hover:bg-muted/60 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+      className="group flex min-w-0 flex-1 items-center gap-3 rounded-md px-1.5 py-2.5 transition-colors hover:bg-muted/60 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
     >
       <FileBadge icon={icon} />
       <FileMeta

@@ -3,6 +3,7 @@ import { execSync } from "node:child_process";
 import { reactRouter } from "@react-router/dev/vite";
 import tailwindcss from "@tailwindcss/vite";
 import { defineConfig, loadEnv } from "vite";
+import { viteStaticCopy } from "vite-plugin-static-copy";
 
 /**
  * `VITE_SITE_URL`이 비어 있으면 Vercel이 빌드 환경에 넣어 주는 배포 도메인으로 채운다.
@@ -59,7 +60,19 @@ export default defineConfig(({ mode }) => {
         builtAt: new Date().toISOString(),
       }),
     },
-    plugins: [tailwindcss(), reactRouter()],
+    plugins: [
+      tailwindcss(),
+      reactRouter(),
+      viteStaticCopy({
+        targets: ["cmaps", "iccs", "standard_fonts", "wasm"].map(
+          (directory) => ({
+            src: `node_modules/pdfjs-dist/${directory}/*`,
+            dest: `pdf-preview/${directory}`,
+            rename: { stripBase: true },
+          }),
+        ),
+      }),
+    ],
     resolve: {
       tsconfigPaths: true,
     },
