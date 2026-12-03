@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 import { useEffect, useState } from "react";
-import { toast } from "sonner";
+import { toast } from "~/shared/lib/toast";
 
 import { updateGroupNotificationPreferences } from "~/features/notifications/data/mutations";
 import { getMyGroupNotificationPreference } from "~/features/notifications/data/queries";

@@ -145,7 +145,7 @@ import {
 import type { PostReaction } from "~/features/posts/model/types";
 import { ConfirmDialog } from "~/shared/components/confirm-dialog";
 import { UserAvatar } from "~/shared/components/user-avatar";
-import { toast } from "sonner";
+import { toast } from "~/shared/lib/toast";
 import { Button } from "~/shared/ui/button";
 import { Spinner } from "~/shared/ui/spinner";
 import {

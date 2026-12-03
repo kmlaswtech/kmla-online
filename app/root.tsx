@@ -31,7 +31,7 @@ import { cn } from "~/shared/lib/utils";
 import { isNetworkError } from "~/shared/lib/network-error";
 import { useOffline } from "~/shared/hooks/use-offline";
 import { ImageViewerProvider } from "~/shared/hooks/use-image-viewer-param";
-import { Toaster } from "~/shared/ui/sonner";
+import { Toaster } from "~/shared/ui/toast";
 import { TooltipProvider } from "~/shared/ui/tooltip";
 import "./app.css";
 

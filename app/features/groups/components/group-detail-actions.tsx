@@ -10,7 +10,7 @@ import {
 } from "lucide-react";
 import { useState } from "react";
 import { useFetcher } from "react-router";
-import { toast } from "sonner";
+import { toast } from "~/shared/lib/toast";
 
 import { GroupConfirmDialog } from "~/features/groups/components/group-confirm-dialog";
 import { GroupMembershipAction } from "~/features/groups/components/group-membership-action";
