@@ -128,7 +128,9 @@ describe("GroupDetailScreen", () => {
     ).toBeInTheDocument();
   });
 
-  it("offers the group link only where a non-member can use it", async () => {
+  // 비공개 그룹 링크로는 가입 요청만 할 수 있고 승인은 운영진이 한다. 주소창으로도 나눌 수 있으니
+  // 메뉴를 운영진에게만 두지 않는다(§7.20).
+  it("offers the group link to every member", async () => {
     const cases: [Partial<GroupDetail>, boolean][] = [
       [{ member_role: "member" }, true],
       [{ join_method: "approval", member_role: "member" }, true],
@@ -139,7 +141,7 @@ describe("GroupDetailScreen", () => {
           audience_profile_types: null,
           member_role: "member",
         },
-        false,
+        true,
       ],
       [
         {
