@@ -5,7 +5,7 @@ import { useInAppEscape } from "~/shared/hooks/use-in-app-escape";
 import { useOffline } from "~/shared/hooks/use-offline";
 import { useServiceWorker } from "~/shared/hooks/use-service-worker";
 import { useStaleChunkRecovery } from "~/shared/hooks/use-stale-chunk-recovery";
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import {
   setPromptActive,
   usePromptActive,
@@ -19,7 +19,7 @@ const UPDATE_TOAST_ID = "pwa-update";
  * 루트에서 렌더하는 PWA 안내를 한자리에 모은다.
  *
  *  - 연결 끊김 토스트: 브라우저가 연결이 없다고 말하는 동안만 나타나며 닫을 수 없다.
- *  - 새 버전 토스트: 새 빌드가 대기 중일 때만 나타난다. 닫으면 앱으로 다시 돌아올 때 다시 띄운다.
+ *  - 새 버전 토스트: 새 빌드가 대기 중일 때만 나타나며 닫을 수 없다.
  *  - 홈 화면 추가 다이얼로그: 스스로 뜰 때를 판단하므로 항상 렌더한다.
  *
  * 한 컴포넌트에 둔 이유는 서로 자리를 다투기 때문이다. 두 토스트는 동시에 띄우지 않고,
@@ -44,9 +44,14 @@ export function PwaPrompts() {
   const requiredUpdate = useRequiredUpdate();
   // 필수 업데이트가 모든 안내보다 앞선다. 떠 있는 동안 다른 배너는 할 수 있는 일이 아니다.
   const showOffline = offline && !requiredUpdate.visible;
-  const [updateDismissed, setUpdateDismissed] = useState(false);
   const showServiceWorkerPrompt =
-    !offline && updateReady && !requiredUpdate.required && !updateDismissed;
+    !offline && updateReady && !requiredUpdate.required;
+  // 두 안내는 닫을 수 없지만 Base UI는 포커스한 토스트를 Escape로 닫는다. 닫히면 이 값을 올려 다시
+  // 띄운다. 닫힌 토스트는 퇴장이 끝날 때 자기 id로 지워지므로, 다시 띄울 때는 새 id를 쓴다.
+  const [reopenCount, setReopenCount] = useState(0);
+  const reopen = useCallback(() => setReopenCount((count) => count + 1), []);
+  const offlineToastId = `${OFFLINE_TOAST_ID}-${reopenCount}`;
+  const updateToastId = `${UPDATE_TOAST_ID}-${reopenCount}`;
   const updateMessage = applyingUpdate
     ? "업데이트를 적용하고 있습니다."
     : updateAppliedElsewhere
@@ -71,31 +76,23 @@ export function PwaPrompts() {
     return () => setPromptActive("service-worker", false);
   }, [showServiceWorkerPrompt]);
 
-  // 닫은 새 버전 안내는 앱으로 다시 돌아올 때 다시 띄운다.
-  useEffect(() => {
-    const showAgain = () => {
-      if (document.visibilityState === "visible") setUpdateDismissed(false);
-    };
-    document.addEventListener("visibilitychange", showAgain);
-    return () => document.removeEventListener("visibilitychange", showAgain);
-  }, []);
-
   useEffect(() => {
     if (!showOffline) return;
     // 오프라인 큐가 없으니 나중에 올라간다는 뜻으로 읽힐 말은 넣지 않는다.
     toast("인터넷에 연결되어 있지 않아요.", {
-      id: OFFLINE_TOAST_ID,
+      id: offlineToastId,
       persistent: true,
       dismissible: false,
+      onClose: reopen,
     });
-    return () => toast.dismiss(OFFLINE_TOAST_ID);
-  }, [showOffline]);
+    return () => toast.dismiss(offlineToastId);
+  }, [offlineToastId, reopen, showOffline]);
 
-  // 같은 id로 다시 띄우면 그 자리의 문구만 바뀐다(적용 중 등).
+  // 같은 id로 다시 띄우면 그 자리의 문구만 바뀐다(적용 중 등). 그래서 닫기는 따로 둔다.
   useEffect(() => {
     if (!showServiceWorkerPrompt) return;
     toast(updateMessage, {
-      id: UPDATE_TOAST_ID,
+      id: updateToastId,
       persistent: true,
       action: {
         label: applyingUpdate ? "적용 중" : "새로고침",
@@ -103,14 +100,22 @@ export function PwaPrompts() {
         disabled: applyingUpdate,
         keepOpen: true,
       },
-      onDismiss: () => setUpdateDismissed(true),
+      dismissible: false,
+      onClose: reopen,
     });
-  }, [applyUpdate, applyingUpdate, showServiceWorkerPrompt, updateMessage]);
+  }, [
+    applyUpdate,
+    applyingUpdate,
+    reopen,
+    showServiceWorkerPrompt,
+    updateMessage,
+    updateToastId,
+  ]);
 
   useEffect(() => {
     if (!showServiceWorkerPrompt) return;
-    return () => toast.dismiss(UPDATE_TOAST_ID);
-  }, [showServiceWorkerPrompt]);
+    return () => toast.dismiss(updateToastId);
+  }, [showServiceWorkerPrompt, updateToastId]);
 
   return (
     <>

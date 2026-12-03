@@ -1,46 +1,29 @@
 import * as React from "react";
 import { Toast as ToastPrimitive } from "@base-ui/react/toast";
-import {
-  CircleCheckIcon,
-  InfoIcon,
-  Loader2Icon,
-  OctagonXIcon,
-  TriangleAlertIcon,
-  XIcon,
-} from "lucide-react";
+import { CircleCheckIcon, InfoIcon, OctagonXIcon, XIcon } from "lucide-react";
 
 import {
   connectToaster,
   type ToastData,
   toastManager,
 } from "~/shared/lib/toast";
+import {
+  hasDesktopPointer,
+  subscribeDesktopPointer,
+} from "~/shared/lib/desktop-pointer";
 import { cn } from "~/shared/lib/utils";
 import { Button } from "~/shared/ui/button";
 
 /*
  * shadcn 레지스트리 base-vega `toast`에서 가져와 이 앱의 자리와 닫기 규칙(기능 명세 §3.7)에 맞게
  * 고쳤다. 원본은 오른쪽 아래에 쌓는다.
- *  - 모바일은 화면 위(안전 영역 아래), 데스크톱은 아래 가운데에 띄운다. 모바일 아래쪽은 하단 탭바와
- *    입력창이 화면마다 달라 일정한 자리가 없다. `--toast-dir`이 쌓이는 방향(1: 아래로, -1: 위로)이다.
+ *  - 터치 기기(폰·태블릿)는 화면 위(안전 영역 아래), 마우스 기기는 아래 가운데에 띄운다. 터치 기기의
+ *    아래쪽은 하단 탭바와 입력창이 화면마다 달라 일정한 자리가 없다. 화면 폭이 아니라 주 입력으로 나눠야
+ *    가로로 넓은 태블릿도 위에 뜬다. `--toast-dir`이 쌓이는 방향(1: 아래로, -1: 위로)이다.
  *  - 닫기 버튼은 마우스 기기에서만 보인다. 터치 기기는 밀어서 닫고, 손가락이 X를 잘못 누르지 않게 한다.
+ *  - 대화상자(z-50)와 이미지 뷰어·그 메뉴(z-60, z-70) 안에서 뜬 토스트도 보이도록 그 위(z-80)에 둔다.
  *  - 레지스트리 dependency인 `button`은 다시 받지 않았다. 앱의 `Button`을 그대로 쓴다.
  */
-
-const DESKTOP_QUERY = "(min-width: 48rem)";
-
-function subscribeDesktop(listener: () => void) {
-  const query = window.matchMedia(DESKTOP_QUERY);
-  query.addEventListener("change", listener);
-  return () => query.removeEventListener("change", listener);
-}
-
-function useDesktop() {
-  return React.useSyncExternalStore(
-    subscribeDesktop,
-    () => window.matchMedia(DESKTOP_QUERY).matches,
-    () => false,
-  );
-}
 
 function ToastProvider({ ...props }: ToastPrimitive.Provider.Props) {
   return <ToastPrimitive.Provider {...props} />;
@@ -56,7 +39,7 @@ function ToastViewport({ className, ...props }: ToastPrimitive.Viewport.Props) {
       data-slot="toast-viewport"
       aria-label="알림"
       className={cn(
-        "pointer-events-none fixed inset-x-0 top-[calc(var(--app-safe-t)+1rem)] z-50 mx-auto w-[min(28rem,calc(100%-2rem))] outline-none [--toast-dir:1] md:top-auto md:bottom-4 md:[--toast-dir:-1]",
+        "pointer-events-none fixed inset-x-0 top-[calc(var(--app-safe-t)+1rem)] z-80 mx-auto w-[min(28rem,calc(100%-2rem))] outline-none [--toast-dir:1] desktop-pointer:top-auto desktop-pointer:bottom-4 desktop-pointer:[--toast-dir:-1]",
         className,
       )}
       {...props}
@@ -69,10 +52,10 @@ function Toast({ className, ...props }: ToastPrimitive.Root.Props) {
     <ToastPrimitive.Root
       data-slot="toast"
       className={cn(
-        "group/toast pointer-events-auto absolute inset-x-0 top-0 z-[calc(1000-var(--toast-index))] origin-top rounded-2xl border bg-popover text-popover-foreground shadow-lg will-change-transform outline-none select-none focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50 md:top-auto md:bottom-0 md:origin-bottom",
+        "group/toast pointer-events-auto absolute inset-x-0 top-0 z-[calc(1000-var(--toast-index))] origin-top rounded-2xl border bg-popover text-popover-foreground shadow-lg will-change-transform outline-none select-none focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50 desktop-pointer:top-auto desktop-pointer:bottom-0 desktop-pointer:origin-bottom",
         "[--gap:0.75rem] [--height:var(--toast-frontmost-height,var(--toast-height))] [--offset-y:calc(var(--toast-dir)*(var(--toast-offset-y)+var(--toast-index)*var(--gap))+var(--toast-swipe-movement-y))] [--peek:0.75rem] [--scale:calc(max(0,1-(var(--toast-index)*0.1)))] [--shrink:calc(1-var(--scale))]",
         "h-(--height) [transform:translateX(var(--toast-swipe-movement-x))_translateY(calc(var(--toast-swipe-movement-y)+var(--toast-dir)*(var(--toast-index)*var(--peek)+var(--shrink)*var(--height))))_scale(var(--scale))] [transition:transform_500ms_cubic-bezier(0.22,1,0.36,1),opacity_500ms,height_150ms]",
-        "after:absolute after:bottom-full after:left-0 after:h-[calc(var(--gap)+1px)] after:w-full after:content-[''] md:after:top-full md:after:bottom-auto",
+        "after:absolute after:bottom-full after:left-0 after:h-[calc(var(--gap)+1px)] after:w-full after:content-[''] desktop-pointer:after:top-full desktop-pointer:after:bottom-auto",
         "data-expanded:h-(--toast-height) data-expanded:[transform:translateX(var(--toast-swipe-movement-x))_translateY(var(--offset-y))]",
         "data-limited:opacity-0 data-starting-style:[transform:translateY(calc(var(--toast-dir)*-150%))]",
         "[&[data-ending-style]:not([data-limited]):not([data-swipe-direction])]:[transform:translateY(calc(var(--toast-dir)*-150%))]",
@@ -154,7 +137,7 @@ function ToastClose({
       aria-label="알림 닫기"
       render={render}
       className={cn(
-        "relative shrink-0 text-muted-foreground after:absolute after:-inset-2 after:content-[''] hover:text-foreground pointer-coarse:hidden",
+        "relative hidden shrink-0 text-muted-foreground after:absolute after:-inset-2 after:content-[''] hover:text-foreground desktop-pointer:inline-flex",
         className,
       )}
       {...props}
@@ -167,9 +150,7 @@ function ToastClose({
 const TOAST_ICONS: Record<string, React.ReactNode> = {
   success: <CircleCheckIcon aria-hidden="true" />,
   info: <InfoIcon aria-hidden="true" />,
-  warning: <TriangleAlertIcon aria-hidden="true" />,
   error: <OctagonXIcon className="text-destructive" aria-hidden="true" />,
-  loading: <Loader2Icon className="animate-spin" aria-hidden="true" />,
 };
 
 function ToastIcon({ type }: { type: string | undefined }) {
@@ -187,8 +168,12 @@ function ToastIcon({ type }: { type: string | undefined }) {
 
 function ToastList() {
   const { toasts } = ToastPrimitive.useToastManager<ToastData>();
-  const desktop = useDesktop();
-  // 모바일은 위에 뜨므로 위로 밀어 닫는다.
+  const desktop = React.useSyncExternalStore(
+    subscribeDesktopPointer,
+    hasDesktopPointer,
+    () => false,
+  );
+  // 터치 기기는 위에 뜨므로 위로 밀어 닫는다.
   const swipeDirection: ToastPrimitive.Root.Props["swipeDirection"] = desktop
     ? ["down", "right"]
     : ["up", "left", "right"];

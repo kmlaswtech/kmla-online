@@ -3,7 +3,6 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { CLIENT_COMPAT_VERSION } from "~/shared/lib/client-compat";
-import { usePromptActive } from "~/shared/lib/prompt-coordinator";
 import { toast } from "~/shared/lib/toast";
 import { Toaster } from "~/shared/ui/toast";
 import {
@@ -254,10 +253,6 @@ describe("required update", () => {
   });
 });
 
-function ServiceWorkerPromptProbe() {
-  return usePromptActive("service-worker") ? <p>update prompt active</p> : null;
-}
-
 function toastRegion() {
   return within(screen.getByRole("region", { name: "알림" }));
 }
@@ -266,7 +261,6 @@ function renderWithToaster() {
   return render(
     <>
       <PwaPrompts />
-      <ServiceWorkerPromptProbe />
       <Toaster />
     </>,
   );
@@ -309,25 +303,33 @@ describe("connection and update notices", () => {
     expect(mocks.serviceWorker.applyUpdate).toHaveBeenCalled();
   });
 
-  it("lets the update notice be closed until the app comes back into view", async () => {
+  it("keeps the update notice until the build is applied", async () => {
     mocks.serviceWorker.updateReady = true;
     renderWithToaster();
 
-    await screen.findByText("새 버전이 준비됐습니다.");
-    await userEvent.click(screen.getByLabelText("알림 닫기"));
+    await toastRegion().findByText("새 버전이 준비됐습니다.");
+    expect(screen.queryByLabelText("알림 닫기")).not.toBeInTheDocument();
+  });
+
+  // Base UI는 포커스한 토스트를 Escape로 닫는다. 닫을 수 없는 안내는 바로 다시 띄운다.
+  it("brings the offline notice back when it is closed with Escape", async () => {
+    mocks.offline = true;
+    renderWithToaster();
+
+    const notice = await toastRegion().findByRole("dialog", {
+      name: "인터넷에 연결되어 있지 않아요.",
+    });
+    act(() => notice.focus());
+    await userEvent.keyboard("{Escape}");
+
     await waitFor(() =>
       expect(
-        screen.queryByText("새 버전이 준비됐습니다."),
-      ).not.toBeInTheDocument(),
+        toastRegion().getByText("인터넷에 연결되어 있지 않아요."),
+      ).toBeInTheDocument(),
     );
-    expect(screen.queryByText("update prompt active")).not.toBeInTheDocument();
-
-    act(() => {
-      document.dispatchEvent(new Event("visibilitychange"));
-    });
-
+    await new Promise((resolve) => setTimeout(resolve, 50));
     expect(
-      await screen.findByText("새 버전이 준비됐습니다."),
+      toastRegion().getByText("인터넷에 연결되어 있지 않아요."),
     ).toBeInTheDocument();
   });
 });
