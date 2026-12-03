@@ -49,6 +49,18 @@ const { requestClientCompatCheck, resetRequiredUpdateForTests } =
 
 const REQUIRED = "새 버전이 필요합니다";
 
+async function deferUpdate(user: Pick<typeof userEvent, "click">) {
+  await screen.findByRole("dialog", { name: REQUIRED });
+  await user.click(
+    screen.getByRole("button", { name: "작성을 마치고 업데이트" }),
+  );
+  await waitFor(() =>
+    expect(
+      screen.queryByRole("dialog", { name: REQUIRED }),
+    ).not.toBeInTheDocument(),
+  );
+}
+
 describe("required update", () => {
   beforeEach(() => {
     mocks.fetchMinClientVersion.mockResolvedValue(CLIENT_COMPAT_VERSION + 1);
@@ -56,6 +68,8 @@ describe("required update", () => {
     mocks.appUpdate.checkForUpdate = vi.fn().mockResolvedValue("latest");
   });
   afterEach(() => {
+    vi.useRealTimers();
+    vi.restoreAllMocks();
     vi.clearAllMocks();
     resetUnsavedWorkForTests();
     resetRequiredUpdateForTests();
@@ -125,24 +139,98 @@ describe("required update", () => {
     expect(mocks.reload).toHaveBeenCalled();
   });
 
-  it("lets unsaved writing finish once, then asks again on the next check", async () => {
+  // 사진을 첨부하려고 카메라를 열었다 돌아오는 것도 화면 복귀다. 미루기를 끝내면 쓰던 글을 잃는다.
+  it("lets unsaved writing finish even when the app is left and reopened", async () => {
     setUnsavedWork("post-editor", true);
+    vi.spyOn(document, "visibilityState", "get").mockReturnValue("visible");
     render(<PwaPrompts />);
+    await deferUpdate(userEvent);
 
-    await screen.findByRole("dialog", { name: REQUIRED });
-    await userEvent.click(
-      screen.getByRole("button", { name: "작성을 마치고 업데이트" }),
-    );
+    await act(async () => {
+      document.dispatchEvent(new Event("visibilitychange"));
+      window.dispatchEvent(new Event("online"));
+      requestClientCompatCheck();
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+
     expect(
       screen.queryByRole("dialog", { name: REQUIRED }),
     ).not.toBeInTheDocument();
+  });
 
-    act(() => requestClientCompatCheck());
+  it("asks again, without deferring, once the writing is saved", async () => {
+    setUnsavedWork("post-editor", true);
+    render(<PwaPrompts />);
+    await deferUpdate(userEvent);
+
+    act(() => setUnsavedWork("post-editor", false));
 
     await screen.findByRole("dialog", { name: REQUIRED });
     expect(
       screen.queryByRole("button", { name: "작성을 마치고 업데이트" }),
     ).not.toBeInTheDocument();
+  });
+
+  it("asks again within an hour even while still writing", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+    setUnsavedWork("post-editor", true);
+    render(<PwaPrompts />);
+    await deferUpdate(user);
+
+    act(() => {
+      vi.advanceTimersByTime(60 * 60 * 1000);
+    });
+
+    await screen.findByRole("dialog", { name: REQUIRED });
+    expect(
+      screen.queryByRole("button", { name: "작성을 마치고 업데이트" }),
+    ).not.toBeInTheDocument();
+  });
+
+  it("does not apply an update started before deferring", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+    mocks.appUpdate.checkForUpdate = vi.fn().mockResolvedValue("found");
+    setUnsavedWork("post-editor", true);
+    const { rerender } = render(<PwaPrompts />);
+
+    await screen.findByRole("dialog", { name: REQUIRED });
+    await user.click(screen.getByRole("button", { name: "업데이트" }));
+    await waitFor(() =>
+      expect(mocks.appUpdate.checkForUpdate).toHaveBeenCalledOnce(),
+    );
+    await deferUpdate(user);
+
+    mocks.serviceWorker.updateReady = true;
+    rerender(<PwaPrompts />);
+    act(() => {
+      vi.advanceTimersByTime(30 * 1000);
+    });
+
+    expect(mocks.serviceWorker.applyUpdate).not.toHaveBeenCalled();
+    expect(mocks.appUpdate.checkForUpdate).toHaveBeenCalledOnce();
+  });
+
+  // 받기 시작한 빌드의 설치가 실패하면 대기 상태가 오지 않는다. 버튼이 멈춘 채로 두지 않는다.
+  it("tries again when a found build never becomes ready", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+    mocks.appUpdate.checkForUpdate = vi.fn().mockResolvedValue("found");
+    render(<PwaPrompts />);
+
+    await screen.findByRole("dialog", { name: REQUIRED });
+    await user.click(screen.getByRole("button", { name: "업데이트" }));
+    await waitFor(() =>
+      expect(mocks.appUpdate.checkForUpdate).toHaveBeenCalledOnce(),
+    );
+    act(() => {
+      vi.advanceTimersByTime(30 * 1000);
+    });
+
+    await waitFor(() =>
+      expect(mocks.appUpdate.checkForUpdate).toHaveBeenCalledTimes(2),
+    );
   });
 
   it("checks again when a request fails because the server changed", async () => {

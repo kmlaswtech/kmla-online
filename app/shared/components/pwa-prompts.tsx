@@ -72,13 +72,7 @@ export function PwaPrompts() {
 
   return (
     <>
-      <RequiredUpdateDialog
-        open={requiredUpdate.visible}
-        canDefer={requiredUpdate.canDefer}
-        status={requiredUpdate.status}
-        onUpdate={() => void requiredUpdate.update()}
-        onDefer={requiredUpdate.defer}
-      />
+      <RequiredUpdate requiredUpdate={requiredUpdate} />
 
       {showOffline && (
         <div role="status" className={BANNER_CLASS}>
@@ -121,4 +115,29 @@ export function PwaPrompts() {
       />
     </>
   );
+}
+
+function RequiredUpdate({
+  requiredUpdate,
+}: {
+  requiredUpdate: ReturnType<typeof useRequiredUpdate>;
+}) {
+  return (
+    <RequiredUpdateDialog
+      open={requiredUpdate.visible}
+      canDefer={requiredUpdate.canDefer}
+      status={requiredUpdate.status}
+      onUpdate={() => void requiredUpdate.update()}
+      onDefer={requiredUpdate.defer}
+    />
+  );
+}
+
+/**
+ * 화면 로딩이 실패해 {@link PwaPrompts}가 빠진 루트 오류 화면에서 필수 업데이트만 띄운다. 서버가 바뀌어
+ * 옛 앱이 실패하면 이 화면에 떨어지고, 다시 시도해도 같은 빌드를 불러오기 때문이다.
+ */
+export function RequiredUpdatePrompt() {
+  useServiceWorker();
+  return <RequiredUpdate requiredUpdate={useRequiredUpdate()} />;
 }

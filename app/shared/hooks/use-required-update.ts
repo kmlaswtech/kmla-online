@@ -43,12 +43,13 @@ function subscribeState(listener: () => void) {
   return () => stateListeners.delete(listener);
 }
 
-/** 서버가 새 앱을 요구한다. 미뤄 둔 창은 다시 띄우고, 그때부터는 미룰 수 없다. */
 function markRequired() {
-  setState({
-    required: true,
-    deferral: state.deferral === "active" ? "used" : state.deferral,
-  });
+  setState({ ...state, required: true });
+}
+
+/** 미뤄 둔 창을 다시 띄운다. 그때부터는 미룰 수 없다. */
+function endDeferral() {
+  if (state.deferral === "active") setState({ ...state, deferral: "used" });
 }
 
 export function resetRequiredUpdateForTests(): void {
@@ -59,6 +60,9 @@ export function resetRequiredUpdateForTests(): void {
  * 서버가 이 빌드보다 새 앱을 요구하면 닫을 수 없는 업데이트 창을 띄운다(기능 명세 §3.7). 앱을 열 때,
  * 돌아올 때, 연결이 돌아올 때, 한 시간마다, 그리고 요청이 서버와 맞지 않아 실패할 때 확인한다.
  * 확인하지 못하면 띄우지 않는다. 일반 새 버전과 달리 사용자 수락을 기다리지 않는 유일한 예외다.
+ *
+ * 미루기는 작성 내용이 없어지거나 한 시간 확인이 돌 때 끝난다. 화면 복귀로 끝내지 않는 것은 사진을
+ * 첨부하려고 카메라를 열었다 돌아오는 것도 화면 복귀이기 때문이다.
  */
 export function useRequiredUpdate() {
   const { required, deferral } = useSyncExternalStore(
@@ -74,7 +78,8 @@ export function useRequiredUpdate() {
   const retryTimerRef = useRef<number | null>(null);
 
   const check = useCallback(async () => {
-    if (checkingRef.current) return;
+    // 한 번 필요해지면 다시 물을 것이 없다.
+    if (state.required || checkingRef.current) return;
     checkingRef.current = true;
     try {
       const minVersion = await fetchMinClientVersion();
@@ -92,7 +97,10 @@ export function useRequiredUpdate() {
       if (document.visibilityState === "visible") void check();
     };
     const onOnline = () => void check();
-    const timer = window.setInterval(() => void check(), CHECK_INTERVAL_MS);
+    const timer = window.setInterval(() => {
+      endDeferral();
+      void check();
+    }, CHECK_INTERVAL_MS);
     document.addEventListener("visibilitychange", checkWhenVisible);
     window.addEventListener("online", onOnline);
     const unsubscribe = subscribeClientCompatCheck(() => void check());
@@ -104,27 +112,29 @@ export function useRequiredUpdate() {
     };
   }, [check]);
 
+  useEffect(() => {
+    if (!unsavedWork) endDeferral();
+  }, [unsavedWork]);
+
+  const clearRetry = useCallback(() => {
+    if (retryTimerRef.current === null) return;
+    window.clearTimeout(retryTimerRef.current);
+    retryTimerRef.current = null;
+  }, []);
+
   // 새로 받기 시작한 빌드가 대기 상태가 되면 바로 적용한다.
   useEffect(() => {
     if (!updateReady || !applyWhenReadyRef.current) return;
     applyWhenReadyRef.current = false;
+    clearRetry();
     applyUpdate();
-  }, [applyUpdate, updateReady]);
+  }, [applyUpdate, clearRetry, updateReady]);
 
-  useEffect(
-    () => () => {
-      if (retryTimerRef.current !== null)
-        window.clearTimeout(retryTimerRef.current);
-    },
-    [],
-  );
+  useEffect(() => clearRetry, [clearRetry]);
 
   const updateRef = useRef<() => Promise<void>>(() => Promise.resolve());
   const update = useCallback(async () => {
-    if (retryTimerRef.current !== null) {
-      window.clearTimeout(retryTimerRef.current);
-      retryTimerRef.current = null;
-    }
+    clearRetry();
     if (updateReady) {
       setStatus("updating");
       applyUpdate();
@@ -140,15 +150,16 @@ export function useRequiredUpdate() {
     const result = await checkForUpdate();
     if (result === "found") {
       applyWhenReadyRef.current = true;
-      return;
+    } else {
+      // 서버는 바뀌었지만 새 화면이 아직 배포되지 않았다.
+      setStatus("preparing");
     }
-    // 서버는 바뀌었지만 새 화면이 아직 배포되지 않았다. 잠시 뒤 다시 시도한다.
-    setStatus("preparing");
+    // 잠시 뒤 다시 시도한다. 받기 시작한 빌드도 설치가 실패하면 대기 상태가 오지 않는다.
     retryTimerRef.current = window.setTimeout(() => {
       retryTimerRef.current = null;
       void updateRef.current();
     }, PREPARING_RETRY_MS);
-  }, [applyUpdate, checkForUpdate, updateReady]);
+  }, [applyUpdate, checkForUpdate, clearRetry, updateReady]);
 
   useEffect(() => {
     updateRef.current = update;
@@ -160,6 +171,12 @@ export function useRequiredUpdate() {
     canDefer: required && unsavedWork && deferral === "none",
     status,
     update,
-    defer: () => setState({ ...state, deferral: "active" }),
+    defer: () => {
+      // 미루기 전에 시작한 업데이트가 작성 중에 화면을 다시 불러오지 않게 멈춘다.
+      clearRetry();
+      applyWhenReadyRef.current = false;
+      setStatus("idle");
+      setState({ ...state, deferral: "active" });
+    },
   };
 }
