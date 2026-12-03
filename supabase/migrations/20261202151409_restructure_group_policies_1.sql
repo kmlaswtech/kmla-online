@@ -87,8 +87,9 @@ SET visibility = 'private',
   join_method = 'approval'
 WHERE kind = 'unofficial' AND join_policy IN ('request', 'invite_only');
 
--- 졸업 예외가 없어졌다. 재학생 대상에서 벗어난 공식 그룹 멤버십을 소유자만 남기고 지운다.
--- 일회성 정리라 알림은 보내지 않는다. 멤버 수는 `group_memberships_sync_count`가 맞춘다.
+-- 졸업 예외가 없어졌다. 재학생 대상에서 벗어난 공식 그룹 멤버십을 소유자와 앱 관리자만 남기고
+-- 지운다(앱 관리자는 ADR-0004). 일회성 정리라 알림은 보내지 않는다. 멤버 수는
+-- `group_memberships_sync_count`가 맞춘다.
 DELETE FROM public.group_memberships AS membership
 USING public.groups AS group_record, public.profiles AS profile
 WHERE membership.group_id = group_record.id
@@ -96,9 +97,9 @@ WHERE membership.group_id = group_record.id
   AND group_record.kind = 'official'
   AND membership.role <> 'owner'
   AND NOT (
-    profile.type = 'student'
-    AND profile.status = 'accepted'
+    profile.status = 'accepted'
     AND profile.deleted_at IS NULL
+    AND (profile.type = 'student' OR profile.role = 'admin')
   );
 
 -- 멤버 알림 수준은 비어 있으면 그룹의 알림 기본값(모두 `all`)을 따른다(§7.16). 기존 값은 받던 알림을
@@ -149,6 +150,36 @@ DROP TYPE "public"."group_notification_level__pgdelta_replaced";
 
 ALTER TABLE "public"."groups"
   ADD COLUMN "default_notification_level" public.group_notification_level NOT NULL DEFAULT 'all'::public.group_notification_level;
+
+-- 앱 관리자는 모든 공식 그룹의 그룹 관리자다(ADR-0004). 알림 수준을 옮긴 뒤에 넣어 그룹 기본값을
+-- 따르게 한다. 소유자는 그대로 둔다.
+UPDATE public.group_memberships AS membership
+SET role = 'admin'
+FROM public.groups AS group_record, public.profiles AS profile
+WHERE membership.group_id = group_record.id
+  AND profile.id = membership.profile_id
+  AND group_record.kind = 'official'
+  AND profile.role = 'admin'
+  AND membership.role IN ('manager', 'member');
+
+INSERT INTO public.group_memberships (group_id, profile_id, role)
+SELECT group_record.id, profile.id, 'admin'
+FROM public.groups AS group_record
+CROSS JOIN public.profiles AS profile
+WHERE group_record.kind = 'official'
+  AND profile.role = 'admin'
+  AND profile.status = 'accepted'
+  AND profile.deleted_at IS NULL
+ON CONFLICT (group_id, profile_id) DO NOTHING;
+
+-- 이 시점에는 가입할 때 수준을 채우는 옛 트리거가 아직 남아 있어 방금 넣은 행이 `all`이 된다.
+-- 위의 이전 규칙(공식 그룹의 `all`은 기본값)대로 비운다. 트리거는 세 번째 migration이 지운다.
+UPDATE public.group_memberships AS membership
+SET notification_level = NULL
+FROM public.groups AS group_record
+WHERE membership.group_id = group_record.id
+  AND group_record.kind = 'official'
+  AND membership.notification_level = 'all';
 
 ALTER TYPE "public"."notification_kind" ADD VALUE 'official_group_left' BEFORE 'group_policy_changed';
 

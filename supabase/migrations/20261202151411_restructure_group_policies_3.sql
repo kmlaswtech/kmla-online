@@ -2023,3 +2023,302 @@ begin
   from private.sync_official_group_members(p_group_id) as synced;
 end;
 $function$;
+
+DROP TRIGGER "profiles_sync_official_memberships" ON "public"."profiles";
+
+CREATE OR REPLACE FUNCTION private.initialize_group_memberships()
+  RETURNS TRIGGER
+  LANGUAGE plpgsql
+  SECURITY DEFINER
+  SET search_path TO ''
+  AS $function$
+declare
+  creator public.profiles;
+begin
+  select profile.*
+  into creator
+  from public.profiles as profile
+  where profile.id = new.created_by
+    and profile.status = 'accepted'
+    and profile.deleted_at is null;
+
+  if creator.id is null then
+    raise exception 'accepted profile required' using errcode = '42501';
+  end if;
+
+  if new.kind = 'official'
+    and (creator.role <> 'admin' or creator.type = 'teacher') then
+    raise exception 'official group creation is not allowed' using errcode = '42501';
+  end if;
+
+  if new.kind = 'official' then
+    perform pg_catalog.pg_advisory_xact_lock(4815162342);
+
+    insert into public.group_memberships (group_id, profile_id, role)
+    select new.id, profile.id,
+      case when profile.role = 'admin' then 'admin' else 'member' end::public.group_member_role
+    from public.profiles as profile
+    where private.official_group_eligible(new, profile)
+    on conflict on constraint group_memberships_pkey do nothing;
+  end if;
+
+  insert into public.group_memberships (group_id, profile_id, role)
+  values (new.id, creator.id, 'owner')
+  on conflict on constraint group_memberships_pkey do update set role = excluded.role;
+
+  return new;
+end;
+$function$;
+
+CREATE OR REPLACE FUNCTION private.official_group_eligible (
+  p_group   public.groups,
+  p_profile public.profiles
+)
+  RETURNS boolean
+  LANGUAGE sql
+  IMMUTABLE
+  SET search_path TO ''
+  AS $function$
+  -- 기수 판정은 관련 기수를 따른다. 복학생은 원래 기수와 함께 생활하는 기수(`cohort + 1`)에 모두 속하고,
+  -- 기수가 없는 교사는 기수 대상에 들지 않는다(§7.1). 앱 관리자는 대상과 관계없이 든다(ADR-0004).
+  select p_group.kind = 'official'
+    and p_profile.status = 'accepted'
+    and p_profile.deleted_at is null
+    and (p_profile.role = 'admin' or coalesce(
+      case p_group.eligibility
+        when 'everyone' then true
+        when 'profile_types' then p_profile.type = any(p_group.eligible_profile_types)
+        when 'cohorts' then p_profile.type in ('student', 'alumni')
+          and (
+            p_profile.cohort = any(p_group.eligible_cohorts)
+            or (
+              p_profile.is_returning_student
+              and (p_profile.cohort + 1)::smallint = any(p_group.eligible_cohorts)
+            )
+          )
+      end,
+      false
+    ));
+$function$;
+
+CREATE OR REPLACE FUNCTION private.sync_official_group_members (
+  p_group_id uuid,
+  OUT        added_count bigint,
+  OUT        removed_count bigint
+)
+  RETURNS record
+  LANGUAGE plpgsql
+  SECURITY DEFINER
+  SET search_path TO ''
+  AS $function$
+declare
+  target_group public.groups;
+  removed record;
+begin
+  perform pg_catalog.pg_advisory_xact_lock(4815162342);
+
+  select group_record.* into target_group
+  from public.groups as group_record
+  where group_record.id = p_group_id and group_record.kind = 'official';
+
+  if target_group.id is null then
+    raise exception 'official group not found' using errcode = 'P0002';
+  end if;
+
+  insert into public.group_memberships (group_id, profile_id, role)
+  select target_group.id, profile.id,
+    case when profile.role = 'admin' then 'admin' else 'member' end::public.group_member_role
+  from public.profiles as profile
+  where private.official_group_eligible(target_group, profile)
+  on conflict on constraint group_memberships_pkey do nothing;
+  get diagnostics added_count = row_count;
+
+  -- 멤버십은 가입 대상을 양방향으로 따른다. 소유자만 대상 밖에 남는다(§7.1).
+  removed_count := 0;
+  for removed in
+    delete from public.group_memberships as membership
+    using public.profiles as profile
+    where membership.group_id = target_group.id
+      and profile.id = membership.profile_id
+      and membership.role <> 'owner'
+      and not private.official_group_eligible(target_group, profile)
+    returning membership.profile_id
+  loop
+    removed_count := removed_count + 1;
+    perform private.notify_official_groups_left(removed.profile_id, array[target_group.name]);
+  end loop;
+end;
+$function$;
+
+CREATE OR REPLACE FUNCTION private.sync_profile_official_memberships()
+  RETURNS TRIGGER
+  LANGUAGE plpgsql
+  SECURITY DEFINER
+  SET search_path TO ''
+  AS $function$
+declare
+  removed_group_names text[];
+begin
+  if not (
+    tg_op = 'INSERT'
+    or old.status is distinct from new.status
+    or old.type is distinct from new.type
+    or old.cohort is distinct from new.cohort
+    or old.is_returning_student is distinct from new.is_returning_student
+    or old.deleted_at is distinct from new.deleted_at
+    or old.role is distinct from new.role
+  ) then
+    return new;
+  end if;
+
+  perform pg_catalog.pg_advisory_xact_lock(4815162342);
+
+  if new.status = 'accepted' and new.deleted_at is null then
+    -- 앱 관리자는 모든 공식 그룹의 그룹 관리자다(ADR-0004). 물러나면 그 관리자 역할을 거두고 아래의
+    -- 대상 판정으로 남길지 정한다. 소유자는 건드리지 않는다.
+    if new.role = 'admin' then
+      update public.group_memberships as membership
+      set role = 'admin'
+      from public.groups as group_record
+      where membership.group_id = group_record.id
+        and membership.profile_id = new.id
+        and group_record.kind = 'official'
+        and membership.role in ('manager', 'member');
+    elsif tg_op = 'UPDATE' and old.role = 'admin' then
+      update public.group_memberships as membership
+      set role = 'member'
+      from public.groups as group_record
+      where membership.group_id = group_record.id
+        and membership.profile_id = new.id
+        and group_record.kind = 'official'
+        and membership.role = 'admin';
+    end if;
+
+    insert into public.group_memberships (group_id, profile_id, role)
+    select group_record.id, new.id,
+      case when new.role = 'admin' then 'admin' else 'member' end::public.group_member_role
+    from public.groups as group_record
+    where private.official_group_eligible(group_record, new)
+    on conflict on constraint group_memberships_pkey do nothing;
+
+    -- 졸업도 예외가 아니다. 대상에서 벗어나면 소유자가 아닌 멤버십을 모두 지우고, 한 번의
+    -- 변경으로 빠진 그룹들을 알림 하나로 묶는다(§7.1, §14.4).
+    with removed as (
+      delete from public.group_memberships as membership
+      using public.groups as group_record
+      where membership.group_id = group_record.id
+        and membership.profile_id = new.id
+        and group_record.kind = 'official'
+        and membership.role <> 'owner'
+        and not private.official_group_eligible(group_record, new)
+      returning group_record.name
+    )
+    select array_agg(removed.name order by removed.name)
+    into removed_group_names
+    from removed;
+
+    if removed_group_names is not null then
+      perform private.notify_official_groups_left(new.id, removed_group_names);
+    end if;
+  else
+    if exists (
+      select 1
+      from public.group_memberships as membership
+      join public.groups as group_record on group_record.id = membership.group_id
+      where membership.profile_id = new.id
+        and membership.role = 'owner'
+        and group_record.kind = 'official'
+    ) then
+      raise exception 'official group owner must transfer ownership before losing eligibility'
+        using errcode = '23514';
+    end if;
+
+    delete from public.group_memberships as membership
+    using public.groups as group_record
+    where membership.group_id = group_record.id
+      and membership.profile_id = new.id
+      and group_record.kind = 'official';
+  end if;
+
+  return new;
+end;
+$function$;
+
+CREATE OR REPLACE FUNCTION public.update_group_member_role (
+  p_group_id      uuid,
+  p_membership_id uuid,
+  p_role          public.group_member_role
+)
+  RETURNS void
+  LANGUAGE plpgsql
+  SECURITY DEFINER
+  SET search_path TO ''
+  AS $function$
+declare
+  caller_profile_id bigint := private.current_profile_id();
+  caller_role public.group_member_role;
+  target_role public.group_member_role;
+  target_profile_id bigint;
+begin
+  if auth.uid() is null or caller_profile_id is null or p_role = 'owner' then
+    raise exception 'role change is not allowed' using errcode = '42501';
+  end if;
+
+  select membership.role
+  into caller_role
+  from public.group_memberships as membership
+  where membership.group_id = p_group_id
+    and membership.profile_id = caller_profile_id
+  for update;
+
+  select membership.role, membership.profile_id
+  into target_role, target_profile_id
+  from public.group_memberships as membership
+  where membership.group_id = p_group_id
+    and membership.id = p_membership_id
+  for update;
+
+  if caller_role not in ('owner', 'admin') or target_role is null or target_role = 'owner' then
+    raise exception 'role change is not allowed' using errcode = '42501';
+  end if;
+
+  -- 공식 그룹에서 앱 관리자의 관리자 역할은 앱 관리자 권한에서 나온다. 강등해도 다음 동기화가
+  -- 되돌리므로 바꾸지 못하게 한다(ADR-0004).
+  if exists (
+    select 1
+    from public.groups as group_record, public.profiles as profile
+    where group_record.id = p_group_id
+      and group_record.kind = 'official'
+      and profile.id = target_profile_id
+      and profile.role = 'admin'
+  ) then
+    raise exception 'app administrators keep their official group role' using errcode = '42501';
+  end if;
+
+  if p_role = 'admin' and caller_role <> 'owner' then
+    raise exception 'only the owner can appoint an administrator' using errcode = '42501';
+  end if;
+
+  if target_role = 'admin' and caller_role <> 'owner' then
+    raise exception 'only the owner can change an administrator' using errcode = '42501';
+  end if;
+
+  update public.group_memberships
+  set role = p_role
+  where group_id = p_group_id
+    and id = p_membership_id;
+
+  if target_role is distinct from p_role then
+    perform private.emit_notification(
+      'group-role:' || p_membership_id::text || ':' || txid_current()::text,
+      target_profile_id, 'group_role_changed', 'normal', 'group', 'staff',
+      caller_profile_id, '운영진', null, '그룹 역할이 변경되었습니다.', p_group_id
+    );
+  end if;
+end;
+$function$;
+
+CREATE TRIGGER profiles_sync_official_memberships
+  AFTER INSERT OR UPDATE OF status, TYPE, cohort, is_returning_student, deleted_at, ROLE ON public.profiles
+  FOR EACH ROW
+  EXECUTE FUNCTION private.sync_profile_official_memberships();
