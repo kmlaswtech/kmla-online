@@ -226,8 +226,9 @@ begin
   if new.kind = 'official' then
     perform pg_catalog.pg_advisory_xact_lock(4815162342);
 
-    insert into public.group_memberships (group_id, profile_id)
-    select new.id, profile.id
+    insert into public.group_memberships (group_id, profile_id, role)
+    select new.id, profile.id,
+      case when profile.role = 'admin' then 'admin' else 'member' end::public.group_member_role
     from public.profiles as profile
     where private.official_group_eligible(new, profile)
     on conflict on constraint group_memberships_pkey do nothing;
@@ -352,8 +353,9 @@ begin
     raise exception 'official group not found' using errcode = 'P0002';
   end if;
 
-  insert into public.group_memberships (group_id, profile_id)
-  select target_group.id, profile.id
+  insert into public.group_memberships (group_id, profile_id, role)
+  select target_group.id, profile.id,
+    case when profile.role = 'admin' then 'admin' else 'member' end::public.group_member_role
   from public.profiles as profile
   where private.official_group_eligible(target_group, profile)
   on conflict on constraint group_memberships_pkey do nothing;
@@ -392,6 +394,7 @@ begin
     or old.cohort is distinct from new.cohort
     or old.is_returning_student is distinct from new.is_returning_student
     or old.deleted_at is distinct from new.deleted_at
+    or old.role is distinct from new.role
   ) then
     return new;
   end if;
@@ -399,8 +402,29 @@ begin
   perform pg_catalog.pg_advisory_xact_lock(4815162342);
 
   if new.status = 'accepted' and new.deleted_at is null then
-    insert into public.group_memberships (group_id, profile_id)
-    select group_record.id, new.id
+    -- 앱 관리자는 모든 공식 그룹의 그룹 관리자다(ADR-0004). 물러나면 그 관리자 역할을 거두고 아래의
+    -- 대상 판정으로 남길지 정한다. 소유자는 건드리지 않는다.
+    if new.role = 'admin' then
+      update public.group_memberships as membership
+      set role = 'admin'
+      from public.groups as group_record
+      where membership.group_id = group_record.id
+        and membership.profile_id = new.id
+        and group_record.kind = 'official'
+        and membership.role in ('manager', 'member');
+    elsif tg_op = 'UPDATE' and old.role = 'admin' then
+      update public.group_memberships as membership
+      set role = 'member'
+      from public.groups as group_record
+      where membership.group_id = group_record.id
+        and membership.profile_id = new.id
+        and group_record.kind = 'official'
+        and membership.role = 'admin';
+    end if;
+
+    insert into public.group_memberships (group_id, profile_id, role)
+    select group_record.id, new.id,
+      case when new.role = 'admin' then 'admin' else 'member' end::public.group_member_role
     from public.groups as group_record
     where private.official_group_eligible(group_record, new)
     on conflict on constraint group_memberships_pkey do nothing;
@@ -1473,6 +1497,19 @@ begin
     raise exception 'role change is not allowed' using errcode = '42501';
   end if;
 
+  -- 공식 그룹에서 앱 관리자의 관리자 역할은 앱 관리자 권한에서 나온다. 강등해도 다음 동기화가
+  -- 되돌리므로 바꾸지 못하게 한다(ADR-0004).
+  if exists (
+    select 1
+    from public.groups as group_record, public.profiles as profile
+    where group_record.id = p_group_id
+      and group_record.kind = 'official'
+      and profile.id = target_profile_id
+      and profile.role = 'admin'
+  ) then
+    raise exception 'app administrators keep their official group role' using errcode = '42501';
+  end if;
+
   if p_role = 'admin' and caller_role <> 'owner' then
     raise exception 'only the owner can appoint an administrator' using errcode = '42501';
   end if;
@@ -1754,11 +1791,11 @@ CREATE OR REPLACE FUNCTION "private"."official_group_eligible"("p_group" "public
     SET "search_path" TO ''
     AS $$
   -- 기수 판정은 관련 기수를 따른다. 복학생은 원래 기수와 함께 생활하는 기수(`cohort + 1`)에 모두 속하고,
-  -- 기수가 없는 교사는 기수 대상에 들지 않는다(§7.1).
+  -- 기수가 없는 교사는 기수 대상에 들지 않는다(§7.1). 앱 관리자는 대상과 관계없이 든다(ADR-0004).
   select p_group.kind = 'official'
     and p_profile.status = 'accepted'
     and p_profile.deleted_at is null
-    and coalesce(
+    and (p_profile.role = 'admin' or coalesce(
       case p_group.eligibility
         when 'everyone' then true
         when 'profile_types' then p_profile.type = any(p_group.eligible_profile_types)
@@ -1772,7 +1809,7 @@ CREATE OR REPLACE FUNCTION "private"."official_group_eligible"("p_group" "public
           )
       end,
       false
-    );
+    ));
 $$;
 
 ALTER FUNCTION "private"."official_group_eligible"("p_group" "public"."groups", "p_profile" "public"."profiles") OWNER TO "postgres";
@@ -1907,7 +1944,7 @@ CREATE OR REPLACE TRIGGER "groups_prevent_identity_changes" BEFORE UPDATE ON "pu
 
 CREATE OR REPLACE TRIGGER "groups_set_updated_at" BEFORE UPDATE ON "public"."groups" FOR EACH ROW EXECUTE FUNCTION "private"."set_updated_at"();
 
-CREATE OR REPLACE TRIGGER "profiles_sync_official_memberships" AFTER INSERT OR UPDATE OF "status", "type", "cohort", "is_returning_student", "deleted_at" ON "public"."profiles" FOR EACH ROW EXECUTE FUNCTION "private"."sync_profile_official_memberships"();
+CREATE OR REPLACE TRIGGER "profiles_sync_official_memberships" AFTER INSERT OR UPDATE OF "status", "type", "cohort", "is_returning_student", "deleted_at", "role" ON "public"."profiles" FOR EACH ROW EXECUTE FUNCTION "private"."sync_profile_official_memberships"();
 
 ALTER TABLE ONLY "private"."group_invites"
     ADD CONSTRAINT "group_invites_created_by_fkey" FOREIGN KEY ("created_by") REFERENCES "public"."profiles"("id") ON DELETE CASCADE;

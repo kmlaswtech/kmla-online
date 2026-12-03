@@ -786,17 +786,17 @@ set local role authenticated;
 select is(
   (select count(*) from public.groups where id = '50000000-0000-0000-0000-000000000006'),
   1::bigint,
-  'a teacher app admin can read an official group without membership'
+  'a teacher app admin can read the official group'
 );
 select is(
   (
-    select count(*)
+    select role
     from public.group_memberships
     where group_id = '50000000-0000-0000-0000-000000000006'
       and profile_id = private.current_profile_id()
   ),
-  0::bigint,
-  'the teacher app admin is not a member of the official group'
+  'admin'::public.group_member_role,
+  'a teacher app admin is a group admin of every official group (ADR-0004)'
 );
 select lives_ok(
   $$select public.delete_group('50000000-0000-0000-0000-000000000006')$$,

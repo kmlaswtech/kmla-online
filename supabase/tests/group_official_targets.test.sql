@@ -248,6 +248,10 @@ set role = 'admin'
 where group_id = (select group_id from official_targets where label = 'cohort-29')
   and profile_id = (select id from public.profiles where pub_id = 'jung-teacher');
 
+-- 앱 관리자는 대상과 관계없이 모든 공식 그룹에 남는다(ADR-0004). 대상 밖 이전 소유자가 빠지는 것을
+-- 보려고 kim-admin을 잠시 앱 관리자에서 내리고, 소유권 이전 전에 같은 트랜잭션에서 그대로 쓴다.
+update public.profiles set role = 'member' where pub_id = 'kim-admin';
+
 insert into official_targets
 select 'teacher-membership', membership.id
 from public.group_memberships as membership
@@ -271,6 +275,11 @@ select set_eq(
   array['jung-teacher:owner'],
   'the former owner leaves once they are no longer the owner'
 );
+
+reset role;
+update public.profiles set role = 'admin' where pub_id = 'kim-admin';
+select set_config('request.jwt.claim.sub', '10000000-0000-0000-0000-000000000098', true);
+set local role authenticated;
 
 select throws_ok(
   $$select * from public.update_official_group_eligibility(

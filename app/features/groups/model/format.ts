@@ -142,7 +142,12 @@ export function getGroupErrorMessage(error: unknown): string {
     }
     return "입력한 그룹 정보를 다시 확인해 주세요.";
   }
-  if (candidate.code === "42501") return "이 작업을 수행할 권한이 없습니다.";
+  if (candidate.code === "42501") {
+    if (candidate.message?.includes("app administrators keep")) {
+      return "앱 관리자의 공식 그룹 역할은 바꿀 수 없습니다.";
+    }
+    return "이 작업을 수행할 권한이 없습니다.";
+  }
   if (candidate.code === "P0002") {
     if (candidate.message?.includes("invite not found")) {
       return "사용할 수 없는 초대 링크입니다.";
