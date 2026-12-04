@@ -7,7 +7,7 @@ import {
 } from "@tanstack/react-query";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useFetcher, useSearchParams } from "react-router";
-import { toast } from "sonner";
+import { toast } from "~/shared/lib/toast";
 
 import { useAppShell } from "~/features/app-shell";
 import {

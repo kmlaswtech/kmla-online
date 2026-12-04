@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { toast } from "sonner";
+import { toast } from "~/shared/lib/toast";
 
 import { useAppShell } from "~/features/app-shell";
 import {

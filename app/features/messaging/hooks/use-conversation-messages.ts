@@ -9,7 +9,7 @@ import {
 } from "@tanstack/react-query";
 import { useEffect, useMemo, useRef } from "react";
 import { randomUUID } from "~/shared/lib/random-uuid";
-import { toast } from "sonner";
+import { toast } from "~/shared/lib/toast";
 
 import {
   appendMessage,

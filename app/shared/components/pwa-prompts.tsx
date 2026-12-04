@@ -1,5 +1,3 @@
-import { WifiOffIcon } from "lucide-react";
-
 import { InstallPrompt } from "~/shared/components/install-prompt";
 import { RequiredUpdateDialog } from "~/shared/components/required-update-dialog";
 import { useRequiredUpdate } from "~/shared/hooks/use-required-update";
@@ -7,28 +5,25 @@ import { useInAppEscape } from "~/shared/hooks/use-in-app-escape";
 import { useOffline } from "~/shared/hooks/use-offline";
 import { useServiceWorker } from "~/shared/hooks/use-service-worker";
 import { useStaleChunkRecovery } from "~/shared/hooks/use-stale-chunk-recovery";
-import { useEffect } from "react";
+import { useCallback, useEffect, useState } from "react";
 import {
   setPromptActive,
   usePromptActive,
 } from "~/shared/lib/prompt-coordinator";
+import { toast } from "~/shared/lib/toast";
 
-/**
- * 두 배너는 같은 자리를 쓴다. 겹치지 않는 것은 아래 우선순위가 보장한다 — 연결이 끊긴
- * 동안에는 서비스 워커 배너를 아예 그리지 않는다.
- */
-const BANNER_CLASS =
-  "fixed inset-x-0 top-[calc(var(--app-safe-t)+1rem)] z-50 mx-auto flex w-[min(28rem,calc(100%-2rem))] items-center gap-3 rounded-lg border bg-card p-3 text-card-foreground shadow-lg md:top-auto md:bottom-4";
+const OFFLINE_TOAST_ID = "pwa-offline";
+const UPDATE_TOAST_ID = "pwa-update";
 
 /**
  * 루트에서 렌더하는 PWA 안내를 한자리에 모은다.
  *
- *  - 연결 끊김 배너: 브라우저가 연결이 없다고 말하는 동안만 나타난다.
- *  - 서비스 워커 배너: 새 빌드가 대기 중일 때만 나타난다.
+ *  - 연결 끊김 토스트: 브라우저가 연결이 없다고 말하는 동안만 나타나며 닫을 수 없다.
+ *  - 새 버전 토스트: 새 빌드가 대기 중일 때만 나타나며 닫을 수 없다.
  *  - 홈 화면 추가 다이얼로그: 스스로 뜰 때를 판단하므로 항상 렌더한다.
  *
- * 한 컴포넌트에 둔 이유는 서로 자리를 다투기 때문이다. 셋 다 같은 구석에 뜨는 데다,
- * 배너가 떠 있는 동안에는 설치 모달을 미뤄야 한다. 상태를 아는 곳이 여기뿐이라
+ * 한 컴포넌트에 둔 이유는 서로 자리를 다투기 때문이다. 두 토스트는 동시에 띄우지 않고,
+ * 토스트가 떠 있는 동안에는 설치 모달을 미뤄야 한다. 상태를 아는 곳이 여기뿐이라
  * `blocked`를 여기서 내려 준다.
  *
  * 우선순위는 연결 끊김 > 서비스 워커 > 설치다. 연결이 없으면 다른 둘은 지금 할 수
@@ -51,6 +46,17 @@ export function PwaPrompts() {
   const showOffline = offline && !requiredUpdate.visible;
   const showServiceWorkerPrompt =
     !offline && updateReady && !requiredUpdate.required;
+  // 두 안내는 닫을 수 없지만 Base UI는 포커스한 토스트를 Escape로 닫는다. 닫히면 이 값을 올려 다시
+  // 띄운다. 닫힌 토스트는 퇴장이 끝날 때 자기 id로 지워지므로, 다시 띄울 때는 새 id를 쓴다.
+  const [reopenCount, setReopenCount] = useState(0);
+  const reopen = useCallback(() => setReopenCount((count) => count + 1), []);
+  const offlineToastId = `${OFFLINE_TOAST_ID}-${reopenCount}`;
+  const updateToastId = `${UPDATE_TOAST_ID}-${reopenCount}`;
+  const updateMessage = applyingUpdate
+    ? "업데이트를 적용하고 있습니다."
+    : updateAppliedElsewhere
+      ? "새 버전이 적용됐습니다. 새로고침하면 사용할 수 있습니다."
+      : "새 버전이 준비됐습니다.";
   // 알림 권한 안내는 로그인한 셸이 띄운다(`NotificationPermissionPrompt`). 설치보다 앞선다.
   const notificationPromptActive = usePromptActive("notification");
   const termsPromptActive = usePromptActive("terms");
@@ -70,40 +76,51 @@ export function PwaPrompts() {
     return () => setPromptActive("service-worker", false);
   }, [showServiceWorkerPrompt]);
 
+  useEffect(() => {
+    if (!showOffline) return;
+    // 오프라인 큐가 없으니 나중에 올라간다는 뜻으로 읽힐 말은 넣지 않는다.
+    toast("인터넷에 연결되어 있지 않아요.", {
+      id: offlineToastId,
+      persistent: true,
+      dismissible: false,
+      onClose: reopen,
+    });
+    return () => toast.dismiss(offlineToastId);
+  }, [offlineToastId, reopen, showOffline]);
+
+  // 같은 id로 다시 띄우면 그 자리의 문구만 바뀐다(적용 중 등). 그래서 닫기는 따로 둔다.
+  useEffect(() => {
+    if (!showServiceWorkerPrompt) return;
+    toast(updateMessage, {
+      id: updateToastId,
+      persistent: true,
+      action: {
+        label: applyingUpdate ? "적용 중" : "새로고침",
+        onClick: applyUpdate,
+        disabled: applyingUpdate,
+        keepOpen: true,
+      },
+      dismissible: false,
+      onClose: reopen,
+    });
+  }, [
+    applyUpdate,
+    applyingUpdate,
+    reopen,
+    showServiceWorkerPrompt,
+    updateMessage,
+    updateToastId,
+  ]);
+
+  useEffect(() => {
+    if (!showServiceWorkerPrompt) return;
+    return () => toast.dismiss(updateToastId);
+  }, [showServiceWorkerPrompt, updateToastId]);
+
   return (
     <>
       <RequiredUpdate requiredUpdate={requiredUpdate} />
 
-      {showOffline && (
-        <div role="status" className={BANNER_CLASS}>
-          <WifiOffIcon
-            aria-hidden
-            className="size-4 shrink-0 text-muted-foreground"
-          />
-          {/* 오프라인 큐가 없으니 나중에 올라간다는 뜻으로 읽힐 말은 넣지 않는다. */}
-          <p className="flex-1 text-sm">인터넷에 연결되어 있지 않아요.</p>
-        </div>
-      )}
-
-      {showServiceWorkerPrompt && (
-        <div role="status" className={BANNER_CLASS}>
-          <p className="flex-1 text-sm">
-            {applyingUpdate
-              ? "업데이트를 적용하고 있습니다."
-              : updateAppliedElsewhere
-                ? "새 버전이 적용됐습니다. 새로고침하면 사용할 수 있습니다."
-                : "새 버전이 준비됐습니다."}
-          </p>
-          <button
-            type="button"
-            onClick={applyUpdate}
-            disabled={applyingUpdate}
-            className="rounded-md bg-action px-3 py-1.5 text-sm font-medium text-action-foreground disabled:opacity-60"
-          >
-            {applyingUpdate ? "적용 중" : "새로고침"}
-          </button>
-        </div>
-      )}
       <InstallPrompt
         blocked={
           requiredUpdate.visible ||

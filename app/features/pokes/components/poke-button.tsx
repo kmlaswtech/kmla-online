@@ -1,6 +1,6 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
-import { toast } from "sonner";
+import { toast } from "~/shared/lib/toast";
 
 import { StrongPokeBurst } from "~/features/pokes/components/strong-poke-burst";
 import { pokeKeys } from "~/features/pokes/data/cache";
