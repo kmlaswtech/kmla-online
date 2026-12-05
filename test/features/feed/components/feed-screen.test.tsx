@@ -633,7 +633,10 @@ describe("FeedScreen detail re-entry", () => {
     expect(
       await screen.findByText("detail:post-a:comments:editable"),
     ).toBeInTheDocument();
-    expect(markPostOpened).toHaveBeenCalledExactlyOnceWith("post-a");
+    // 기록은 상세가 그려진 뒤의 effect에서 나가므로, 느린 CI에서는 렌더 직후에 아직 호출 전일 수 있다.
+    await waitFor(() =>
+      expect(markPostOpened).toHaveBeenCalledExactlyOnceWith("post-a"),
+    );
   });
 
   /**
