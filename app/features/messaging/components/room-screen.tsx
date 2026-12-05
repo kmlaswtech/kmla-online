@@ -2478,10 +2478,13 @@ function ComposerShell({
           // 보내도 키보드가 접히지 않게 한다. 누르는 순간 입력창이 포커스를 잃지 않도록 기본 동작을
           // 막고, 그래도 잃는 iOS Safari에서는 키보드가 떠 있었으면 누른 뒤 다시 돌려준다. 태블릿에서
           // 키보드만 내려 두면 포커스가 입력창에 남아 있어, 그때 돌려주면 내려 둔 키보드가 다시 올라온다.
+          // 키보드가 떠 있는지는 태블릿에서 틀릴 수 있어, 쓰던 글이 없는 좋아요는 터치로 돌려주지 않는다.
           onPointerDown={(event) => {
             refocusAfterSend.current =
               document.activeElement === textareaRef.current &&
-              (event.pointerType === "mouse" || keyboardOpenOnIOS);
+              (event.pointerType === "mouse" ||
+                (keyboardOpenOnIOS &&
+                  (hasDraft || hasStaged || editTarget !== undefined)));
           }}
           onMouseDown={(event) => event.preventDefault()}
           onClick={() => {
