@@ -31,7 +31,7 @@ The [source structure](docs/structure.md) is the detailed source of truth.
 - Dependencies flow `routes → features → shared`. Features never import routes; shared never imports routes or features. oxlint enforces these outer boundaries and blocks direct Supabase imports in routes.
 - `app/routes/` contains thin route modules; `app/features/<feature>/` owns product UI/data/model code; `app/shared/` is domain-free. Generic utilities belong in `app/shared/lib/`, not a top-level `app/lib/`.
 - Prefer another feature's narrow `index.ts` API. A stable direct module import is acceptable when it avoids a broad barrel, cycle, or unnecessary public API expansion.
-- Product Supabase I/O belongs in the owning feature's `data/`. Existing shared client infrastructure, signed URL batching, and `QueryProvider` Auth synchronization are infrastructure exceptions, not permission to add direct Supabase access to ordinary routes, components, hooks, or models.
+- Product Supabase I/O belongs in the owning feature's `data/`. Existing shared client infrastructure, signed URL batching, `QueryProvider` Auth synchronization, and the required-update check (`app/shared/supabase/client-compat.ts`) are infrastructure exceptions, not permission to add direct Supabase access to ordinary routes, components, hooks, or models.
 - Use `queries.ts`, `mutations.ts`, `subscriptions.ts`, and `files.ts` for query, mutation, realtime, and Storage I/O. Do not pre-split a small feature by domain. Keep multi-step browser I/O such as prepare/upload/finalize/retry coherent in `data/`.
 - A feature read may join other domains but must not call another feature's query function.
 - A `mock.ts` represents tables/RPCs without migrations and is read by exactly one `data/queries.ts`. Remove it when the migration lands and switch that query to real I/O.
@@ -53,7 +53,7 @@ The [source structure](docs/structure.md) is the detailed source of truth.
 - Every mutation specifies its refresh path: revalidation, canonical-result merge, or optimistic update with rollback. Prefer `clientAction` for route-shaped forms; keep file processing, progress, and retries in the owning feature.
 - Read [cache policy](docs/DATA_CACHE_POLICY.md) when changing caches, signed URLs, storage keys, or mutation invalidation. Feed sessions and comment/reaction updates have distinct refresh rules.
 - Feed query results are not persisted. The service worker caches the app shell, fonts, and policy-limited Storage image bodies. Preserve account-change cleanup and the screen gate that waits for protected storage synchronization.
-- Service-worker updates wait for user acceptance rather than activating immediately.
+- Service-worker updates wait for user acceptance rather than activating immediately. The one exception is a required update: when `public.get_min_client_version()` exceeds the build's `CLIENT_COMPAT_VERSION`, a blocking dialog makes the user update (spec §3.7). A change that breaks clients already in use bumps both values in the same PR.
 
 ## Database and Security
 

@@ -40,7 +40,9 @@ viewport 메타의 빈 `itemProp`은 React의 메타데이터 hoisting을 끈다
 - 애플리케이션 코드는 `~/*` alias를 사용하고 테스트는 `test/` 아래에 둔다.
 
 제품별 Supabase I/O는 `features/<feature>/data/**`에 둔다. 기존 공용 클라이언트 인프라,
-signed URL 배치, `QueryProvider`의 Auth 동기화는 공유 인프라 예외다.
+signed URL 배치, `QueryProvider`의 Auth 동기화, 필수 업데이트 확인(`shared/supabase/client-compat.ts`의
+`get_min_client_version`, 기능 명세 §3.7)은 공유 인프라 예외다. 마지막 것은 로그인 전 화면도 쓰는
+루트 안내라 feature에 둘 수 없다. Agent Map의 RPC 표는 `app/features/`만 모으므로 이 호출은 표에 없다.
 이 예외를 근거로 일반 route, component, hook, model에 직접 Supabase 접근을 추가하지 않는다.
 oxlint가 모든 내부 경계를 강제하지는 않으므로 이 경계는 코드 검토에서도 확인한다.
 

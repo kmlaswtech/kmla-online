@@ -151,6 +151,7 @@ Run Supabase CLI commands sequentially on Windows. Concurrent commands can race 
 ## Mandatory migration review
 
 - Confirm every `drop table`, `drop column`, `drop type`, destructive cast, and new `not null` constraint is intentional and has the required data migration.
+- If the change breaks a client already in use (a dropped or renamed column a released build selects, a changed RPC signature or return shape), raise `public.get_min_client_version()` in `supabase/schemas/01-foundation.sql` and `CLIENT_COMPAT_VERSION` in `app/shared/lib/client-compat.ts` to the same new value in the same PR. Released builds then show the required-update dialog (spec §3.7) instead of failing. Ship the required-update mechanism to users before the first release that depends on it.
 - Check enum replacement and value removal manually. Preserve dependent functions, transform existing values, and restore privileges explicitly.
 - Check every `drop function` and replacement signature, including parameter types, parameter names, defaults, overloads, and `returns table` column names, types, and order.
 - When a function is recreated, restore its intended `security invoker` or `security definer`, volatility, `parallel` setting, `search_path`, `revoke`, and `grant execute` statements.
