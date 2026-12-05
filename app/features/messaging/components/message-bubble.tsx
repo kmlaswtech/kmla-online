@@ -73,6 +73,9 @@ export function MessageBubble({
   const showEdited = Boolean(message.editedAt) && !message.deleted;
   // 내 메시지의 primary 버블 위에서만 밝은 글자색을 쓴다. 첨부만 있는 메시지는 글 버블이 없다.
   const onPrimary = isOwn && hasText && !isEmojiOnly && !message.deleted;
+  // 답장 인용은 맨 위 조각이 글 버블이면 그 안에, 첨부나 게시물 카드면 그 위 옅은 띠에 둔다. 카드 안에
+  // 넣으면 카드 전체가 링크라 누를 곳이 겹친다.
+  const quoteInStrip = attachments.length > 0 || Boolean(sharedPost);
   const quoteRef = useRef<HTMLButtonElement>(null);
   // 삭제된 답장은 인용 없이 삭제 문구만 남긴다.
   const showReplyQuote = replyTarget && onViewReply && !message.deleted;
@@ -90,7 +93,7 @@ export function MessageBubble({
         // 계산에 들지 않으므로 인용은 언제나 버블 폭과 같다. 줄임표 줄은 줄바꿈하지 않아 `w-fit`이
         // 원문 전체 길이를 최소 폭으로 삼으므로, 최대 폭에도 버블 폭을 넣어야 좁은 버블 밖으로 넘치지 않는다.
         "mb-1.5 block w-fit max-w-[min(14rem,100%)] min-w-full border-l-2 pl-2 text-left text-xs leading-4",
-        onPrimary
+        onPrimary && !quoteInStrip
           ? "border-action-foreground/50 text-action-foreground/90 hover:bg-action-foreground/10"
           : "border-primary text-muted-foreground hover:bg-background/60",
       )}
@@ -136,7 +139,7 @@ export function MessageBubble({
   // 첨부, 게시물 카드(위 답장 인용 띠 포함), 글 버블이 차례로 쌓인 조각이다. 조각끼리, 그리고 묶음의
   // 앞뒤 메시지와 맞닿는 쪽의 모서리를 덜 둥글게 해 하나로 잇는다.
   const hasAttachments = attachments.length > 0;
-  const quoteStripJoin = { above: !startsGroup || hasAttachments, below: true };
+  const quoteStrip = quoteInStrip ? replyQuote : null;
   const cardJoin = {
     above: !startsGroup || hasAttachments || Boolean(replyQuote),
     below: !endsGroup,
@@ -176,13 +179,23 @@ export function MessageBubble({
             "ring-1 ring-primary ring-offset-1 ring-offset-background",
         )}
       >
+        {quoteStrip ? (
+          <div
+            className={cn(
+              "mb-0.5 w-fit max-w-full rounded-2xl bg-muted px-3.5 pt-2 pb-0.5",
+              groupCornerClass(isOwn, { above: !startsGroup, below: true }),
+            )}
+          >
+            {quoteStrip}
+          </div>
+        ) : null}
         {hasAttachments ? (
           <MessageAttachments
             attachments={attachments}
             isOwn={isOwn}
             pending={message.pending}
             join={{
-              above: !startsGroup,
+              above: !startsGroup || Boolean(quoteStrip),
               // 배경 없는 이모지 글은 맞닿을 버블이 아니다.
               below:
                 !endsGroup || (hasText && !isEmojiOnly) || Boolean(sharedPost),
@@ -191,17 +204,6 @@ export function MessageBubble({
         ) : null}
         {sharedPost ? (
           <>
-            {/* 답장 인용은 카드 위 옅은 띠에 둔다. 카드 안에 넣으면 카드 전체가 링크라 누를 곳이 겹친다. */}
-            {replyQuote ? (
-              <div
-                className={cn(
-                  "mb-0.5 w-fit max-w-full rounded-2xl bg-muted px-3.5 pt-2 pb-0.5",
-                  groupCornerClass(isOwn, quoteStripJoin),
-                )}
-              >
-                {replyQuote}
-              </div>
-            ) : null}
             <PostPreviewCard
               postId={sharedPost.postId}
               path={sharedPost.path}
@@ -239,7 +241,7 @@ export function MessageBubble({
               !isEmojiOnly && groupCornerClass(isOwn, textJoin),
             )}
           >
-            {replyQuote}
+            {quoteStrip ? null : replyQuote}
             {message.deleted ? (
               // inline-flex는 바깥 줄의 글자 기준선에 얹혀 아래에 빈 줄 높이가 남아 글이 위로 뜬다.
               <span className="flex items-center gap-1.5">
