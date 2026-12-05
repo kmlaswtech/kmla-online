@@ -436,6 +436,10 @@ declare
   timeline_post_ids uuid[];
   poked_profile_ids bigint[];
 begin
+  -- 이 프로필의 공식 그룹 멤버십 동기화가 트리거로 따라온다. 동기화 잠금을 프로필 행보다 먼저 잡아
+  -- 가입 대상 변경과 잠금 순서를 맞춘다.
+  perform private.lock_official_group_memberships();
+
   select profile.* into caller
   from public.profiles as profile
   where profile.auth_user_id = caller_auth_user_id
@@ -908,6 +912,10 @@ begin
     raise exception 'current terms agreement required' using errcode = '22023';
   end if;
 
+  -- 이 프로필의 공식 그룹 멤버십 동기화가 트리거로 따라온다. 동기화 잠금을 프로필 행보다 먼저 잡아
+  -- 가입 대상 변경과 잠금 순서를 맞춘다.
+  perform private.lock_official_group_memberships();
+
   select profile.*
   into existing_profile
   from public.profiles as profile
@@ -975,6 +983,10 @@ begin
   if caller_id is null then
     raise exception 'authentication required' using errcode = '42501';
   end if;
+
+  -- 이 프로필의 공식 그룹 멤버십 동기화가 트리거로 따라온다. 동기화 잠금을 프로필 행보다 먼저 잡아
+  -- 가입 대상 변경과 잠금 순서를 맞춘다.
+  perform private.lock_official_group_memberships();
 
   select profile.*
   into current_profile

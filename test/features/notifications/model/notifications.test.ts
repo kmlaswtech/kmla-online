@@ -1,7 +1,6 @@
 import { describe, expect, it } from "vitest";
 
 import {
-  getDefaultGroupNotificationLevel,
   getNotificationCursor,
   groupNotifications,
   isDefaultGroupNotificationPreference,
@@ -94,60 +93,22 @@ describe("notification destination safety", () => {
 });
 
 describe("group notification defaults", () => {
-  it("uses all for official groups and direct for unofficial groups", () => {
-    expect(getDefaultGroupNotificationLevel("official")).toBe("all");
-    expect(getDefaultGroupNotificationLevel("unofficial")).toBe("direct");
-  });
+  it("treats a group as default only while the member has not chosen a level", () => {
+    const base = {
+      groupId: "g",
+      groupName: "그룹",
+      defaultLevel: "all",
+    } as const;
 
-  it("treats a group as default only when both fields match", () => {
-    const base = { groupId: "g", groupName: "그룹" } as const;
-
+    expect(isDefaultGroupNotificationPreference({ ...base, level: null })).toBe(
+      true,
+    );
+    // 기본값과 같은 값이라도 직접 고르면 기본값을 바꿔도 따라가지 않는다.
     expect(
-      isDefaultGroupNotificationPreference({
-        ...base,
-        groupKind: "official",
-        level: "all",
-        contentPushEnabled: true,
-        newPostPushEnabled: false,
-      }),
-    ).toBe(true);
-    expect(
-      isDefaultGroupNotificationPreference({
-        ...base,
-        groupKind: "unofficial",
-        level: "direct",
-        contentPushEnabled: true,
-        newPostPushEnabled: false,
-      }),
-    ).toBe(true);
-
-    // 수준은 기본값이어도 새 게시물 Push를 켰다면 사용자가 손댄 그룹이다.
-    expect(
-      isDefaultGroupNotificationPreference({
-        ...base,
-        groupKind: "official",
-        level: "all",
-        contentPushEnabled: true,
-        newPostPushEnabled: true,
-      }),
+      isDefaultGroupNotificationPreference({ ...base, level: "all" }),
     ).toBe(false);
     expect(
-      isDefaultGroupNotificationPreference({
-        ...base,
-        groupKind: "unofficial",
-        level: "none",
-        contentPushEnabled: false,
-        newPostPushEnabled: false,
-      }),
-    ).toBe(false);
-    expect(
-      isDefaultGroupNotificationPreference({
-        ...base,
-        groupKind: "unofficial",
-        level: "direct",
-        contentPushEnabled: false,
-        newPostPushEnabled: false,
-      }),
+      isDefaultGroupNotificationPreference({ ...base, level: "direct" }),
     ).toBe(false);
   });
 });

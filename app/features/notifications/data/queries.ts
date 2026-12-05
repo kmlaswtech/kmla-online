@@ -65,7 +65,7 @@ export async function getRecentUnreadNotificationCount(): Promise<number> {
 }
 
 const GROUP_PREFERENCE_COLUMNS =
-  "group_id, notification_level, content_push_enabled, new_post_push_enabled, groups!inner(name, kind)";
+  "group_id, notification_level, groups!inner(name, default_notification_level)";
 
 export async function listMyGroupNotificationPreferences(): Promise<
   GroupNotificationPreference[]
@@ -79,10 +79,8 @@ export async function listMyGroupNotificationPreferences(): Promise<
   return data.map((item) => ({
     groupId: item.group_id,
     groupName: item.groups.name,
-    groupKind: item.groups.kind,
+    defaultLevel: item.groups.default_notification_level,
     level: item.notification_level,
-    contentPushEnabled: item.content_push_enabled,
-    newPostPushEnabled: item.new_post_push_enabled,
   }));
 }
 
@@ -103,10 +101,8 @@ export async function getMyGroupNotificationPreference(
   return {
     groupId: data.group_id,
     groupName: data.groups.name,
-    groupKind: data.groups.kind,
+    defaultLevel: data.groups.default_notification_level,
     level: data.notification_level,
-    contentPushEnabled: data.content_push_enabled,
-    newPostPushEnabled: data.new_post_push_enabled,
   };
 }
 

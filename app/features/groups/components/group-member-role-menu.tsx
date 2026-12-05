@@ -43,7 +43,9 @@ export function MemberRoleMenu({
   const pending = fetcher.state !== "idle";
   // 관리자는 새 매니저·관리자를 세우지만 기존 관리자는 못 건드린다(서로 강등하면 그룹이 정리하지 못한다).
   // 소유자의 역할은 소유권 이전으로만 바뀌고, 매니저 이하는 아무 역할도 못 바꾼다.
+  // 공식 그룹에서 앱 관리자의 역할은 앱 관리자 권한에서 나와 바꿀 수 없다(ADR-0004). 소유권은 이전받는다.
   const canSetRole =
+    !member.role_locked &&
     member.role !== "owner" &&
     (viewerRole === "owner" ||
       (viewerRole === "admin" && member.role !== "admin"));
@@ -53,7 +55,7 @@ export function MemberRoleMenu({
     (role) => role !== "admin" || viewerRole === "owner",
   );
 
-  if (!canSetRole) return null;
+  if (!canSetRole && !canTransfer) return null;
 
   return (
     <div className="flex shrink-0 flex-col items-end">
@@ -71,21 +73,23 @@ export function MemberRoleMenu({
           {pending ? <Spinner aria-hidden /> : <MoreHorizontalIcon />}
         </DropdownMenuTrigger>
         <DropdownMenuContent align="end" className="w-40">
-          <DropdownMenuGroup>
-            <DropdownMenuLabel>역할 변경</DropdownMenuLabel>
-            {assignableRoles.map((role) => (
-              <DropdownMenuItem
-                key={role}
-                disabled={role === member.role || pending}
-                onClick={() => setPendingRole(role)}
-              >
-                {getGroupMemberRoleLabel(role)}
-              </DropdownMenuItem>
-            ))}
-          </DropdownMenuGroup>
+          {canSetRole ? (
+            <DropdownMenuGroup>
+              <DropdownMenuLabel>역할 변경</DropdownMenuLabel>
+              {assignableRoles.map((role) => (
+                <DropdownMenuItem
+                  key={role}
+                  disabled={role === member.role || pending}
+                  onClick={() => setPendingRole(role)}
+                >
+                  {getGroupMemberRoleLabel(role)}
+                </DropdownMenuItem>
+              ))}
+            </DropdownMenuGroup>
+          ) : null}
           {canTransfer ? (
             <>
-              <DropdownMenuSeparator />
+              {canSetRole ? <DropdownMenuSeparator /> : null}
               <DropdownMenuItem onClick={() => setTransferOpen(true)}>
                 <ShieldCheckIcon /> 소유권 이전
               </DropdownMenuItem>

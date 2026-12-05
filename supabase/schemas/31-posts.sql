@@ -36,6 +36,39 @@ $$;
 REVOKE ALL ON FUNCTION public.get_my_group_new_post_counts() FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.get_my_group_new_post_counts() TO authenticated;
 
+-- 그룹 목록의 최근 게시물 활동 순서(기능 명세 §7.3). 저장하지 않고 읽을 때 계산한다. 발행할 때 그룹
+-- 행에 써 두면 `create_group_post`의 공유 잠금과 맞물려 같은 그룹의 동시 발행이 교착에 빠진다.
+-- `posts_group_recent_idx`가 그룹마다 최신 글 하나만 읽게 한다.
+CREATE OR REPLACE FUNCTION public.get_my_group_last_posted_at()
+RETURNS TABLE (group_id uuid, last_posted_at timestamptz)
+LANGUAGE plpgsql STABLE SECURITY DEFINER
+SET search_path = ''
+AS $$
+declare
+  caller_id bigint := private.current_profile_id();
+begin
+  if auth.uid() is null or caller_id is null then
+    raise exception 'accepted profile required' using errcode = '42501';
+  end if;
+
+  return query
+  select membership.group_id, (
+    select post.published_at
+    from public.posts as post
+    where post.group_id = membership.group_id
+      and post.kind = 'group'
+      and post.published_at is not null
+    order by post.published_at desc
+    limit 1
+  )
+  from public.group_memberships as membership
+  where membership.profile_id = caller_id;
+end;
+$$;
+
+REVOKE ALL ON FUNCTION public.get_my_group_last_posted_at() FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.get_my_group_last_posted_at() TO authenticated;
+
 -- The watermark is the newest post the list actually showed, not the call time: a list drawn from
 -- cache would otherwise mark posts published since then as seen. Server time caps it, so a client
 -- cannot move it into the future, and `greatest` keeps it from moving back.
