@@ -41,6 +41,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "~/shared/ui/dialog";
+import { returnFocusOnKeyboardClose } from "~/shared/lib/dialog-focus";
 import { PendingRegion, Skeleton } from "~/shared/ui/skeleton";
 
 /** 모바일은 전체화면, 데스크톱은 가운데 모달. 높이를 `90svh`로 고정해 게시물마다 크기가 출렁이지 않게 한다. */
@@ -270,6 +271,7 @@ export function PostDetailDialog({
     <Dialog open onOpenChange={(open) => !open && onClose()}>
       <DialogContent
         showCloseButton={false}
+        finalFocus={returnFocusOnKeyboardClose}
         onFocusCapture={(event) => {
           if (event.target.isSameNode(composerRef.current))
             prepareComposerFocus();
