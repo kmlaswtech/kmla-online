@@ -17,6 +17,7 @@ import {
   DialogDescription,
   DialogTitle,
 } from "~/shared/ui/dialog";
+import { returnFocusOnKeyboardClose } from "~/shared/lib/dialog-focus";
 import { ListRowSkeleton } from "~/shared/ui/skeleton";
 
 function ReactionTab({
@@ -119,6 +120,7 @@ function ReactionListContent({
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent
         showCloseButton={false}
+        finalFocus={returnFocusOnKeyboardClose}
         className={cn(
           "flex h-[70svh] flex-col gap-0 overflow-hidden p-0 sm:max-w-xl",
           sheet

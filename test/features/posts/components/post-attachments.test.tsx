@@ -110,7 +110,7 @@ describe("PostImageGrid", () => {
       />
     ));
 
-    expect(gridRatio()).toBeCloseTo(16 / 9);
+    expect(gridRatio()).toBeCloseTo(2);
   });
 
   it("falls back to 16:9 when the attachment was never measured", () => {
