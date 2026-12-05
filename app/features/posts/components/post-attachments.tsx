@@ -45,8 +45,8 @@ function containerClass(count: number): string {
   return "grid aspect-[4/3] grid-cols-6 grid-rows-2 gap-1";
 }
 
-/** 한 장일 때 허용하는 가로세로비 범위. 16:9 고정은 세로 사진이 잘리고 원본 그대로는 9:16 캡처가 피드를 밀어내 이 범위로 자른다(하한 3:4는 폰 기본 세로비). */
-const SINGLE_IMAGE_WIDEST = 16 / 9;
+/** 한 장일 때 허용하는 가로세로비 범위: 2:1(더 넓으면 카드가 납작하다) ~ 3:4(폰 기본 세로비). 원본 그대로면 9:16 캡처가 피드를 밀어낸다. */
+const SINGLE_IMAGE_WIDEST = 2;
 const SINGLE_IMAGE_TALLEST = 3 / 4;
 
 /** 한 장일 때 컨테이너 가로세로비. 치수가 없으면 null이고 `containerClass`의 `aspect-video`가 남는다. */
