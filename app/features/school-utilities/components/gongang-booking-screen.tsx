@@ -1,6 +1,6 @@
 import { useMemo, useState } from "react";
 import { Link } from "react-router";
-import { toast } from "sonner";
+import { toast } from "~/shared/lib/toast";
 import { useAppShell } from "~/features/app-shell";
 import { requestGongangRepeat } from "../data/gongang-repeat-requests";
 import {

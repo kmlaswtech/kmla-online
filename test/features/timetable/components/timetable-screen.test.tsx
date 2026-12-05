@@ -16,7 +16,7 @@ vi.mock("~/features/app-shell", () => ({
 vi.mock("~/features/timetable/data/timetable", () => timetableData);
 
 const toast = vi.hoisted(() => ({ success: vi.fn(), error: vi.fn() }));
-vi.mock("sonner", () => ({ toast }));
+vi.mock("~/shared/lib/toast", () => ({ toast }));
 
 describe("TimetableScreen colors", () => {
   beforeEach(() => {

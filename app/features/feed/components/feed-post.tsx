@@ -1,7 +1,7 @@
 import { ChevronRightIcon, HeartIcon, MessageSquareIcon } from "lucide-react";
 import { useEffect } from "react";
 import { Link, useFetcher } from "react-router";
-import { toast } from "sonner";
+import { toast } from "~/shared/lib/toast";
 
 import { canHideProfileActivity } from "~/features/feed/model/hidden-profile-activities";
 import type { FeedPost, GroupFeedPost } from "~/features/feed/model/types";

@@ -1,6 +1,6 @@
 import { act, renderHook, waitFor } from "@testing-library/react";
 import { ReadableStream } from "node:stream/web";
-import { toast } from "sonner";
+import { toast } from "~/shared/lib/toast";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
@@ -9,7 +9,9 @@ import {
 } from "~/shared/hooks/use-managed-download";
 import { fetchFiles, fileTypeFor } from "~/shared/lib/file-download";
 
-vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
+vi.mock("~/shared/lib/toast", () => ({
+  toast: { success: vi.fn(), error: vi.fn() },
+}));
 
 const IPHONE_SAFARI =
   "Mozilla/5.0 (iPhone; CPU iPhone OS 17_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.5 Mobile/15E148 Safari/604.1";
