@@ -71,6 +71,26 @@ describe("toast", () => {
     );
   });
 
+  it("fills an emphasized action and outlines the others", async () => {
+    renderToaster();
+
+    act(() => {
+      toast("새 버전이 준비됐습니다.", {
+        action: { label: "새로고침", onClick: vi.fn(), emphasized: true },
+      });
+      toast("게시물을 가렸습니다.", {
+        action: { label: "실행 취소", onClick: vi.fn() },
+      });
+    });
+
+    expect(await screen.findByRole("button", { name: "새로고침" })).toHaveClass(
+      "bg-action",
+    );
+    expect(screen.getByRole("button", { name: "실행 취소" })).not.toHaveClass(
+      "bg-action",
+    );
+  });
+
   // 연결 끊김처럼 상황이 끝날 때까지 떠 있어야 하는 안내(기능 명세 §3.7).
   it("keeps a persistent notice in one place until it is dismissed", async () => {
     renderToaster();

@@ -197,7 +197,16 @@ function ToastList() {
             <ToastTitle />
             <ToastDescription />
           </div>
-          <ToastAction />
+          <ToastAction
+            render={
+              <Button
+                variant={
+                  toastItem.data?.emphasizedAction ? "default" : "outline"
+                }
+                size="sm"
+              />
+            }
+          />
           {dismissible ? <ToastClose /> : null}
         </ToastContent>
       </Toast>

@@ -5,6 +5,8 @@ import type { ReactNode } from "react";
 export interface ToastData {
   /** 닫기 버튼과 밀어서 닫기를 둘지. */
   dismissible: boolean;
+  /** 액션 버튼을 채워 보여 줄지. */
+  emphasizedAction: boolean;
 }
 
 export interface ToastOptions {
@@ -16,6 +18,8 @@ export interface ToastOptions {
     disabled?: boolean;
     /** 누른 뒤에도 토스트를 남긴다. 진행 상태를 같은 자리에 이어서 보여 줄 때 쓴다. */
     keepOpen?: boolean;
+    /** 채운 버튼으로 보여 준다. 기본은 테두리 버튼이다. 안내의 목적이 그 버튼을 누르게 하는 것일 때 쓴다. */
+    emphasized?: boolean;
   };
   /** 시간이 지나도 사라지지 않는다. `toast.dismiss(id)`로 닫는다. */
   persistent?: boolean;
@@ -86,7 +90,10 @@ function show(
           }
         : undefined,
       onClose: options.onClose,
-      data: { dismissible: options.dismissible ?? true },
+      data: {
+        dismissible: options.dismissible ?? true,
+        emphasizedAction: action?.emphasized ?? false,
+      },
     });
   });
   return id;

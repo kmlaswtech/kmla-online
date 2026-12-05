@@ -99,6 +99,7 @@ export function PwaPrompts() {
         onClick: applyUpdate,
         disabled: applyingUpdate,
         keepOpen: true,
+        emphasized: true,
       },
       dismissible: false,
       onClose: reopen,
