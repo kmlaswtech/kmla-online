@@ -1165,10 +1165,6 @@ begin
       caller_profile_id, p_conversation_id, p_message_id
     );
     if attachment_count > 0 then
-      if p_reply_to_id is not null then
-        raise exception 'attachments cannot be sent as a reply'
-          using errcode = '22023';
-      end if;
       normalized_body := pg_catalog.regexp_replace(coalesce(p_body, ''), '[\r\n]+$', '');
       if normalized_body !~ '[^[:space:]]' then
         normalized_body := '';
