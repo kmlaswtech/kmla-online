@@ -11,7 +11,7 @@ vi.mock("~/features/posts/data/mutations", () => ({ setPostReaction }));
 vi.mock("~/features/posts/data/queries", () => ({
   listPostReactors: vi.fn(),
 }));
-vi.mock("sonner", () => ({ toast: { error: vi.fn() } }));
+vi.mock("~/shared/lib/toast", () => ({ toast: { error: vi.fn() } }));
 
 import { usePostReaction } from "~/features/posts/hooks/use-post-reaction";
 import type { ReactionSummary } from "~/features/posts/model/types";

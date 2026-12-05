@@ -415,6 +415,30 @@ export type Database = {
         }
         Relationships: []
       }
+      gongang_repeat_requests: {
+        Row: {
+          reservation_id: number
+          status: string
+        }
+        ComputedFields: never
+        Insert: {
+          reservation_id: number
+          status?: string
+        }
+        Update: {
+          reservation_id?: number
+          status?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "gongang_repeat_requests_reservation_id_fkey"
+            columns: ["reservation_id"]
+            isOneToOne: true
+            referencedRelation: "utility_reservations"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       gongang_schedule: {
         Row: {
           configured_by: number | null
@@ -1668,6 +1692,7 @@ export type Database = {
           profile_id: number
           recurring: boolean
           recurring_until: string | null
+          repeat_request_id: number | null
           reservation_date: string
           slot: string
         }
@@ -1683,6 +1708,7 @@ export type Database = {
           profile_id: number
           recurring?: boolean
           recurring_until?: string | null
+          repeat_request_id?: number | null
           reservation_date: string
           slot: string
         }
@@ -1697,6 +1723,7 @@ export type Database = {
           profile_id?: number
           recurring?: boolean
           recurring_until?: string | null
+          repeat_request_id?: number | null
           reservation_date?: string
           slot?: string
         }
@@ -1707,6 +1734,13 @@ export type Database = {
             isOneToOne: false
             referencedRelation: "profiles"
             referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "utility_reservations_repeat_request_id_fkey"
+            columns: ["repeat_request_id"]
+            isOneToOne: false
+            referencedRelation: "gongang_repeat_requests"
+            referencedColumns: ["reservation_id"]
           },
         ]
       }
@@ -2428,6 +2462,10 @@ export type Database = {
           title: string
           top_reactions: Database["public"]["Enums"]["post_reaction"][]
         }[]
+      }
+      get_min_client_version: {
+        Args: Record<PropertyKey, never>
+        Returns: number
       }
       get_my_application_rejection: {
         Args: Record<PropertyKey, never>
@@ -3483,6 +3521,15 @@ export type Database = {
         }
         Returns: undefined
       }
+      request_gongang_repeat: {
+        Args: {
+          p_date: string
+          p_detail: string
+          p_location: string
+          p_slot: string
+        }
+        Returns: undefined
+      }
       resolve_my_notification_destination: {
         Args: { p_notification_id: string }
         Returns: string
@@ -3498,6 +3545,10 @@ export type Database = {
           expires_at: string
           restriction_id: string
         }[]
+      }
+      review_gongang_repeat: {
+        Args: { p_approve: boolean; p_reservation_id: number }
+        Returns: undefined
       }
       revoke_group_invite: { Args: { p_group_id: string }; Returns: undefined }
       save_gongang_schedule: { Args: { p_entries: Json }; Returns: undefined }

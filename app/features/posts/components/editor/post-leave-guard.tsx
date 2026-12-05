@@ -2,6 +2,7 @@ import { useCallback, useState, type RefObject } from "react";
 import { useBeforeUnload, useBlocker } from "react-router";
 
 import { ConfirmDialog } from "~/shared/components/confirm-dialog";
+import { useUnsavedWork } from "~/shared/lib/unsaved-work";
 
 /** 작성 중인 글을 두고 나가려 할 때 확인을 받는다. 저장 중에는 풀어 두고, 나가면 올려 둔 파일을 치운다(실패해도 막지 않는다). */
 export function PostLeaveGuard({
@@ -19,6 +20,8 @@ export function PostLeaveGuard({
   discard: () => Promise<void>;
 }) {
   const [discarding, setDiscarding] = useState(false);
+  // 필수 업데이트 창(§3.7)이 다시 불러오기 전에 한 번 미룰 수 있게 알린다.
+  useUnsavedWork("post-editor", dirty && !saving);
   const blocker = useBlocker(
     ({ currentLocation, nextLocation }) =>
       dirty && !saving && currentLocation.pathname !== nextLocation.pathname,

@@ -1,7 +1,7 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, renderHook, waitFor } from "@testing-library/react";
 import type { ReactNode } from "react";
-import { toast } from "sonner";
+import { toast } from "~/shared/lib/toast";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import * as mutations from "~/features/messaging/data/mutations";
@@ -17,7 +17,7 @@ vi.mock("~/features/messaging/data/queries", () => import("../fake-api"));
 afterEach(() => resetFakeMessaging());
 vi.mock("~/features/messaging/data/mutations", () => import("../fake-api"));
 
-vi.mock("sonner", () => ({ toast: { error: vi.fn() } }));
+vi.mock("~/shared/lib/toast", () => ({ toast: { error: vi.fn() } }));
 vi.mock("~/features/messaging/data/files", () => ({
   prepareAttachment: vi.fn((file: File) =>
     Promise.resolve({

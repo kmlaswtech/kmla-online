@@ -4,7 +4,7 @@ import { act, fireEvent, waitFor } from "@testing-library/react";
 import { type ComponentProps, useEffect, useState } from "react";
 import type * as ContextMenuModule from "@base-ui/react/context-menu";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { toast } from "sonner";
+import { toast } from "~/shared/lib/toast";
 
 import { RoomScreen } from "~/features/messaging/components/room-screen";
 import { mergeServerMessages } from "~/features/messaging/data/cache";

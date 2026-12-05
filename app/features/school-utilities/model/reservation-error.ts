@@ -41,6 +41,34 @@ export function reservationCreateErrorMessage(
   return "예약하지 못했습니다. 잠시 후 다시 시도해 주세요.";
 }
 
+export function gongangRepeatReviewErrorMessage(error: unknown): {
+  message: string;
+  alreadyReviewed: boolean;
+} {
+  const { code, text } = readError(error);
+  if (code === "22023" && text.includes("no longer pending")) {
+    return {
+      message: "이미 처리됐거나 취소된 신청이에요.",
+      alreadyReviewed: true,
+    };
+  }
+  return {
+    message: repeatReviewFailure(error, code, text),
+    alreadyReviewed: false,
+  };
+}
+
+function repeatReviewFailure(error: unknown, code: unknown, text: string) {
+  if (code === "23505") return reservationCreateErrorMessage(error, true);
+  if (code === "42501") {
+    return text.includes("accepted profile")
+      ? "신청자가 현재 예약할 수 없는 상태예요."
+      : "반복 신청을 처리할 권한이 없어요.";
+  }
+  if (isNetworkError(error)) return NETWORK_MESSAGE;
+  return "신청을 처리하지 못했어요. 잠시 후 다시 시도해 주세요.";
+}
+
 /**
  * 예약 취소 실패를 옮긴다. 같은 schema 파일의 `cancel_utility_reservation`이 던지는 값이다.
  *

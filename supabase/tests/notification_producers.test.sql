@@ -151,6 +151,9 @@ select ok(
   'permission administration notifies the affected user'
 );
 
+insert into public.profile_permissions (profile_id, permission_key)
+select id, 'gongang.manage' from public.profiles where pub_id = 'hanbyeol-25';
+
 select set_config('request.jwt.claim.sub', '10000000-0000-0000-0000-000000000003', true);
 set local role authenticated;
 insert into public.utility_reservations (

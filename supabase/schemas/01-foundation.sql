@@ -76,6 +76,22 @@ ALTER FUNCTION "private"."assert_uploaded_gif"("p_bucket" "text", "p_object_path
 
 REVOKE ALL ON FUNCTION "private"."assert_uploaded_gif"("p_bucket" "text", "p_object_path" "text") FROM PUBLIC;
 
+-- 필수 업데이트 기준(기능 명세 §3.7). 이미 쓰이는 앱과 호환이 깨지는 변경은 이 값과 앱의
+-- `CLIENT_COMPAT_VERSION`(`app/shared/lib/client-compat.ts`)을 같은 PR에서 함께 올린다. 이 값보다
+-- 작은 빌드는 닫을 수 없는 업데이트 창을 띄운다. 로그인 전 화면도 확인하므로 `anon`도 부른다.
+CREATE OR REPLACE FUNCTION "public"."get_min_client_version"() RETURNS integer
+    LANGUAGE "sql" STABLE
+    SET "search_path" TO ''
+    AS $$
+  select 1;
+$$;
+
+ALTER FUNCTION "public"."get_min_client_version"() OWNER TO "postgres";
+
+REVOKE ALL ON FUNCTION "public"."get_min_client_version"() FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."get_min_client_version"() TO "anon";
+GRANT ALL ON FUNCTION "public"."get_min_client_version"() TO "authenticated";
+
 GRANT USAGE ON SCHEMA "private" TO "authenticated";
 GRANT USAGE ON SCHEMA "private" TO "service_role";
 

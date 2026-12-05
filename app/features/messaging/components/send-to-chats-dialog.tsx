@@ -1,7 +1,7 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { SearchIcon, XIcon } from "lucide-react";
 import { useRef, useState, type ReactNode } from "react";
-import { toast } from "sonner";
+import { toast } from "~/shared/lib/toast";
 
 import {
   Centered,
@@ -30,6 +30,7 @@ import {
   DialogTitle,
 } from "~/shared/ui/dialog";
 import { Input } from "~/shared/ui/input";
+import { returnFocusOnKeyboardClose } from "~/shared/lib/dialog-focus";
 import { Spinner } from "~/shared/ui/spinner";
 import { canSendToConversation } from "~/features/messaging/model/system-message";
 
@@ -169,7 +170,10 @@ export function SendToChatsDialog({
         onOpenChange(next);
       }}
     >
-      <DialogContent className={SHEET_CLASS}>
+      <DialogContent
+        className={SHEET_CLASS}
+        finalFocus={returnFocusOnKeyboardClose}
+      >
         <DialogHeader>
           <DialogTitle>보내기</DialogTitle>
           <DialogDescription className="sr-only">

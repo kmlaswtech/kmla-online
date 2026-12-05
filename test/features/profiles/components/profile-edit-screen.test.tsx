@@ -1,7 +1,7 @@
 import { screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useActionData, useNavigationType, useParams } from "react-router";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
 
 import {
   ProfileEditScreen,
@@ -12,6 +12,10 @@ import type {
   EditableProfile,
   ProfileEditActionData,
 } from "~/features/profiles/model/types";
+import {
+  hasUnsavedWork,
+  resetUnsavedWorkForTests,
+} from "~/shared/lib/unsaved-work";
 import { renderRoute } from "../../../router";
 
 const student: EditableProfile = {
@@ -85,6 +89,18 @@ function renderScreen(actionData?: ProfileEditActionData) {
 }
 
 describe("ProfileEditScreen", () => {
+  afterEach(() => resetUnsavedWorkForTests());
+
+  // 필수 업데이트 창(§3.7)이 고치던 프로필을 알고 한 번 미룰 수 있게 한다.
+  it("announces edited fields as unsaved work", async () => {
+    renderScreen();
+    expect(hasUnsavedWork()).toBe(false);
+
+    await userEvent.setup().type(screen.getByLabelText("반"), "3");
+
+    expect(hasUnsavedWork()).toBe(true);
+  });
+
   /** 프로필 → 편집으로 들어온 history에서 저장한다. 프로필 화면은 어떤 이동으로 왔는지 보여 준다. */
   function renderFromProfile(savedPubId: string) {
     function Profile() {

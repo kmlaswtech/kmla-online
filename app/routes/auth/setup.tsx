@@ -75,12 +75,13 @@ function initialValues(state: AuthState): ProfileFormValues {
 
 export async function clientLoader() {
   // 반려 안내는 부가 정보라 조회가 실패해도 양식은 연다. 세션이 없으면 RPC가 거부되지만 그때는
-  // 어차피 `/signup`으로 보낸다.
+  // 어차피 `/login`으로 보낸다. 이 화면은 이메일 인증을 마친 뒤에만 오므로, 세션이 끊겼으면 가입이
+  // 아니라 로그인으로 돌아가야 한다.
   const [state, loadedRejection] = await Promise.all([
     loadAuthState(),
     loadMyApplicationRejection().catch(() => null),
   ]);
-  if (!state) throw redirect("/signup");
+  if (!state) throw redirect("/login");
 
   if (state.profile && state.profile.status !== "draft") {
     const destination = getProfileDestination(state.profile);
