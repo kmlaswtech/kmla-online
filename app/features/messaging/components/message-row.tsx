@@ -1,4 +1,5 @@
 import { ContextMenu } from "@base-ui/react/context-menu";
+import { Menu } from "@base-ui/react/menu";
 import { ReplyIcon } from "lucide-react";
 import { Link } from "react-router";
 import {
@@ -62,6 +63,90 @@ const REPLY_SWIPE_OVERSHOOT_RATIO = 0.3;
 /** 스와이프로 밀리는 부분. 끄는 동안은 손가락을 바로 따르고, 손을 떼면 transition으로 제자리에 돌아온다. */
 const REPLY_SWIPE_SHIFT =
   "translate-x-(--reply-swipe-x) transition-transform duration-200 ease-out group-data-swiping/message:transition-none motion-reduce:transition-none";
+
+/**
+ * 메뉴를 연 메시지를 화면 가운데로 옮길 거리와 메뉴를 붙일 상자를 잰다. 행에 이미 걸린 이동은 빼고
+ * 원래 자리에서 계산하므로, 메뉴가 열린 동안 다시 재도 같은 화면이면 같은 값이 나온다.
+ */
+function measureContextMenuLayout({
+  row,
+  bubble,
+  viewport,
+  hasReactionBar,
+  actionCount,
+  withInlineTime,
+}: {
+  row: HTMLElement;
+  bubble: HTMLElement;
+  viewport: HTMLElement | null | undefined;
+  hasReactionBar: boolean;
+  actionCount: number;
+  withInlineTime: boolean;
+}): ContextMenuLayout {
+  const rowRect = row.getBoundingClientRect();
+  const bubbleRect = bubble.getBoundingClientRect();
+  const viewportRect =
+    viewport?.getBoundingClientRect() ??
+    DOMRect.fromRect({ width: window.innerWidth, height: window.innerHeight });
+  const rowTop = rowRect.top - appliedTranslateY(row);
+  const reactionSpace = hasReactionBar
+    ? REACTION_BAR_HEIGHT + CONTEXT_MENU_SURFACE_GAP
+    : 0;
+  const actionSpace = actionCount
+    ? actionCount * CONTEXT_ACTION_HEIGHT + CONTEXT_MENU_SURFACE_GAP
+    : 0;
+  const messageHeight =
+    rowRect.height + (withInlineTime ? INLINE_TIMESTAMP_HEIGHT : 0);
+  const rowHalfHeight = messageHeight / 2;
+  const viewportCenter = viewportRect.top + viewportRect.height / 2;
+  const availableMessageHeight = Math.max(
+    0,
+    viewportRect.height -
+      CONTEXT_MENU_EDGE_GAP * 2 -
+      reactionSpace -
+      actionSpace,
+  );
+  const constrainedToViewport = messageHeight > availableMessageHeight;
+  const minimumCenter =
+    viewportRect.top + CONTEXT_MENU_EDGE_GAP + reactionSpace + rowHalfHeight;
+  const maximumCenter =
+    viewportRect.bottom - CONTEXT_MENU_EDGE_GAP - actionSpace - rowHalfHeight;
+  const targetCenter =
+    !constrainedToViewport && minimumCenter <= maximumCenter
+      ? Math.min(Math.max(viewportCenter, minimumCenter), maximumCenter)
+      : viewportCenter;
+  const translateY = targetCenter - (rowTop + rowHalfHeight);
+
+  return {
+    anchor: {
+      x: bubbleRect.left,
+      y: constrainedToViewport
+        ? viewportRect.top + CONTEXT_MENU_EDGE_GAP + reactionSpace
+        : rowTop + translateY,
+      width: bubbleRect.width,
+      height: constrainedToViewport ? availableMessageHeight : messageHeight,
+    },
+    translateY,
+    constrainedToViewport,
+    flowHeight: rowRect.height,
+  };
+}
+
+/** 잴 때마다 생기는 소수점 차이로 행을 다시 옮기면, 옮김이 끝날 때 또 재며 계속 흔들린다. */
+function nearlyEqual(a: number, b: number): boolean {
+  return Math.abs(a - b) < 0.5;
+}
+
+/** 지금 행에 걸린 세로 이동. 옮겨 가는 중이면 그 순간의 값이라 `getBoundingClientRect`와 맞는다. */
+function appliedTranslateY(row: HTMLElement): number {
+  const transform = getComputedStyle(row).transform;
+  if (!transform || transform === "none") return 0;
+  try {
+    return new DOMMatrixReadOnly(transform).m42;
+  } catch {
+    return 0;
+  }
+}
 
 export function MessageRow({
   message,
@@ -297,67 +382,16 @@ export function MessageRow({
         return;
       }
 
-      const rowRect = row.getBoundingClientRect();
-      const bubbleRect = bubble.getBoundingClientRect();
-      const viewportRect =
-        contextViewportRef?.current?.getBoundingClientRect() ??
-        DOMRect.fromRect({
-          width: window.innerWidth,
-          height: window.innerHeight,
-        });
-      const reactionSpace = onSelectReaction
-        ? REACTION_BAR_HEIGHT + CONTEXT_MENU_SURFACE_GAP
-        : 0;
-      const actionSpace = contextActions?.length
-        ? contextActions.length * CONTEXT_ACTION_HEIGHT +
-          CONTEXT_MENU_SURFACE_GAP
-        : 0;
-      const messageHeight =
-        rowRect.height +
-        (contextTouchActiveRef.current && !timeVisible
-          ? INLINE_TIMESTAMP_HEIGHT
-          : 0);
-      const rowHalfHeight = messageHeight / 2;
-      const viewportCenter = viewportRect.top + viewportRect.height / 2;
-      const availableMessageHeight = Math.max(
-        0,
-        viewportRect.height -
-          CONTEXT_MENU_EDGE_GAP * 2 -
-          reactionSpace -
-          actionSpace,
+      setContextMenuLayout(
+        measureContextMenuLayout({
+          row,
+          bubble,
+          viewport: contextViewportRef?.current,
+          hasReactionBar,
+          actionCount: contextActions?.length ?? 0,
+          withInlineTime: contextTouchActiveRef.current && !timeVisible,
+        }),
       );
-      const constrainedToViewport = messageHeight > availableMessageHeight;
-      const minimumCenter =
-        viewportRect.top +
-        CONTEXT_MENU_EDGE_GAP +
-        reactionSpace +
-        rowHalfHeight;
-      const maximumCenter =
-        viewportRect.bottom -
-        CONTEXT_MENU_EDGE_GAP -
-        actionSpace -
-        rowHalfHeight;
-      const targetCenter =
-        !constrainedToViewport && minimumCenter <= maximumCenter
-          ? Math.min(Math.max(viewportCenter, minimumCenter), maximumCenter)
-          : viewportCenter;
-      const translateY = targetCenter - (rowRect.top + rowHalfHeight);
-
-      setContextMenuLayout({
-        anchor: {
-          x: bubbleRect.left,
-          y: constrainedToViewport
-            ? viewportRect.top + CONTEXT_MENU_EDGE_GAP + reactionSpace
-            : rowRect.top + translateY,
-          width: bubbleRect.width,
-          height: constrainedToViewport
-            ? availableMessageHeight
-            : messageHeight,
-        },
-        translateY,
-        constrainedToViewport,
-        flowHeight: rowRect.height,
-      });
     } else {
       contextInteractionReadyRef.current = false;
       setContextOpenedByTouch(false);
@@ -390,58 +424,31 @@ export function MessageRow({
       const bubble = bubbleRef.current;
       if (!currentRow || !bubble) return;
 
-      const rowRect = currentRow.getBoundingClientRect();
-      const bubbleRect = bubble.getBoundingClientRect();
-      const viewportRect =
-        contextViewportRef?.current?.getBoundingClientRect() ??
-        DOMRect.fromRect({
-          width: window.innerWidth,
-          height: window.innerHeight,
-        });
-      const reactionSpace = hasReactionBar
-        ? REACTION_BAR_HEIGHT + CONTEXT_MENU_SURFACE_GAP
-        : 0;
-      const actionSpace = contextActions?.length
-        ? contextActions.length * CONTEXT_ACTION_HEIGHT +
-          CONTEXT_MENU_SURFACE_GAP
-        : 0;
-      const availableMessageHeight = Math.max(
-        0,
-        viewportRect.height -
-          CONTEXT_MENU_EDGE_GAP * 2 -
-          reactionSpace -
-          actionSpace,
-      );
-      const messageHeight =
-        rowRect.height +
-        (contextOpenedByTouch && !timeVisible ? INLINE_TIMESTAMP_HEIGHT : 0);
-      const constrainedToViewport = messageHeight > availableMessageHeight;
-      const nextAnchor = {
-        x: bubbleRect.left,
-        y: constrainedToViewport
-          ? viewportRect.top + CONTEXT_MENU_EDGE_GAP + reactionSpace
-          : rowRect.top,
-        width: bubbleRect.width,
-        height: constrainedToViewport ? availableMessageHeight : messageHeight,
-      };
+      // 키보드가 내려가며 화면이 넓어지면 열 때 잰 가운데가 틀어진다. 옮길 거리까지 다시 잰다.
+      const next = measureContextMenuLayout({
+        row: currentRow,
+        bubble,
+        viewport: contextViewportRef?.current,
+        hasReactionBar,
+        actionCount: contextActions?.length ?? 0,
+        withInlineTime: contextOpenedByTouch && !timeVisible,
+      });
 
       setContextMenuLayout((current) => {
         if (!current) return current;
         const anchor = current.anchor;
         if (
-          anchor.x === nextAnchor.x &&
-          anchor.y === nextAnchor.y &&
-          anchor.width === nextAnchor.width &&
-          anchor.height === nextAnchor.height &&
-          current.constrainedToViewport === constrainedToViewport
+          nearlyEqual(anchor.x, next.anchor.x) &&
+          nearlyEqual(anchor.y, next.anchor.y) &&
+          nearlyEqual(anchor.width, next.anchor.width) &&
+          nearlyEqual(anchor.height, next.anchor.height) &&
+          nearlyEqual(current.translateY, next.translateY) &&
+          current.constrainedToViewport === next.constrainedToViewport
         ) {
           return current;
         }
-        return {
-          ...current,
-          anchor: nextAnchor,
-          constrainedToViewport,
-        };
+        // 행 높이를 고정해 둔 값은 열 때 것을 그대로 쓴다.
+        return { ...next, flowHeight: current.flowHeight };
       });
     }
 
@@ -723,41 +730,45 @@ export function MessageRow({
                 } as CSSProperties
               }
             >
-              {onSelectReaction ? (
-                <div className="rounded-full bg-popover p-1 text-popover-foreground shadow-md ring-1 ring-foreground/10">
-                  <QuickReactionBar
-                    current={message.myReaction}
-                    onSelect={(reaction) => {
-                      onSelectReaction(reaction);
-                      changeContextMenuOpen(false);
-                    }}
-                  />
-                </div>
-              ) : null}
-              {contextActions?.length ? (
-                <ContextMenu.Group
-                  className={cn(
-                    "absolute top-[calc(100%+var(--message-context-height)+1rem)] min-w-56 rounded-xl bg-popover p-1 text-popover-foreground shadow-md ring-1 ring-foreground/10",
-                    isOwn ? "right-0" : "left-0",
-                  )}
-                >
-                  {contextActions.map((action) => (
-                    <ContextMenu.Item
-                      key={action.label}
-                      className={cn(
-                        "flex cursor-pointer items-center gap-3 rounded-lg px-3 py-2.5 text-sm outline-hidden select-none [&_svg]:size-5 [&_svg]:shrink-0",
-                        action.destructive
-                          ? "text-destructive data-highlighted:bg-destructive/10 dark:data-highlighted:bg-destructive/20"
-                          : "data-highlighted:bg-accent data-highlighted:text-accent-foreground",
-                      )}
-                      onClick={action.onSelect}
-                    >
-                      {action.icon}
-                      {action.label}
-                    </ContextMenu.Item>
-                  ))}
-                </ContextMenu.Group>
-              ) : null}
+              {/* 목록이 있으면 Base UI가 꾹 누르기·오른쪽 클릭으로 연 메뉴의 첫 포커스를 목록에 준다. 없으면
+                  첫 버튼(반응 줄의 좋아요)이 받아 `:focus-visible`로 떠오르고 이름표가 뜬다. */}
+              <Menu.List className="outline-none">
+                {onSelectReaction ? (
+                  <div className="rounded-full bg-popover p-1 text-popover-foreground shadow-md ring-1 ring-foreground/10">
+                    <QuickReactionBar
+                      current={message.myReaction}
+                      onSelect={(reaction) => {
+                        onSelectReaction(reaction);
+                        changeContextMenuOpen(false);
+                      }}
+                    />
+                  </div>
+                ) : null}
+                {contextActions?.length ? (
+                  <ContextMenu.Group
+                    className={cn(
+                      "absolute top-[calc(100%+var(--message-context-height)+1rem)] min-w-56 rounded-xl bg-popover p-1 text-popover-foreground shadow-md ring-1 ring-foreground/10",
+                      isOwn ? "right-0" : "left-0",
+                    )}
+                  >
+                    {contextActions.map((action) => (
+                      <ContextMenu.Item
+                        key={action.label}
+                        className={cn(
+                          "flex cursor-pointer items-center gap-3 rounded-lg px-3 py-2.5 text-sm outline-hidden select-none [&_svg]:size-5 [&_svg]:shrink-0",
+                          action.destructive
+                            ? "text-destructive data-highlighted:bg-destructive/10 dark:data-highlighted:bg-destructive/20"
+                            : "data-highlighted:bg-accent data-highlighted:text-accent-foreground",
+                        )}
+                        onClick={action.onSelect}
+                      >
+                        {action.icon}
+                        {action.label}
+                      </ContextMenu.Item>
+                    ))}
+                  </ContextMenu.Group>
+                ) : null}
+              </Menu.List>
             </ContextMenu.Popup>
           </ContextMenu.Positioner>
         ) : null}
