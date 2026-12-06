@@ -3,7 +3,7 @@
  * `public.get_min_client_version()`(`supabase/schemas/01-foundation.sql`)을 같은 PR에서 함께 올린다.
  * 서버 값이 이보다 크면 이 빌드는 필수 업데이트 창을 띄운다.
  */
-export const CLIENT_COMPAT_VERSION = 1;
+export const CLIENT_COMPAT_VERSION = 2;
 
 export function needsClientUpdate(
   minVersion: number,

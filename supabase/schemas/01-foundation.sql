@@ -83,7 +83,7 @@ CREATE OR REPLACE FUNCTION "public"."get_min_client_version"() RETURNS integer
     LANGUAGE "sql" STABLE
     SET "search_path" TO ''
     AS $$
-  select 1;
+  select 2;
 $$;
 
 ALTER FUNCTION "public"."get_min_client_version"() OWNER TO "postgres";

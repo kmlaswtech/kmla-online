@@ -1,5 +1,4 @@
 import { getSupabase } from "~/shared/supabase/client";
-import type { Database } from "~/shared/supabase/database.types";
 import type {
   DiscoverGroupItem,
   GroupDiscoveryCursor,
@@ -13,17 +12,18 @@ import type {
   GroupMemberCursor,
   GroupMemberPage,
   GroupMemberRole,
-  GroupMembershipState,
   GroupNewPostCounts,
   GroupSummary,
+  OfficialGroupEligibilityChange,
+  OfficialGroupEligibilityValues,
 } from "~/features/groups/model/types";
 import { createGroupMediaUrls } from "~/features/groups/data/files";
+import { eligibilityArgs } from "~/features/groups/data/rpc-args";
+import { sqlNull } from "~/shared/supabase/rpc";
 import { createProfileMediaUrls } from "~/features/profiles/data/media";
 
-type GroupRow = Database["public"]["Tables"]["groups"]["Row"];
-
 const GROUP_COLUMNS =
-  "id, slug, name, description, kind, join_policy, identity_policy, posting_policy, icon_path, cover_path, member_count" as const;
+  "id, slug, name, description, kind, visibility, join_method, audience_profile_types, eligibility, eligible_profile_types, eligible_cohorts, default_notification_level, identity_policy, posting_policy, icon_path, cover_path, member_count" as const;
 const GROUP_DETAIL_COLUMNS = `${GROUP_COLUMNS}, hide_staff_roles` as const;
 /** `create_group`이 비공개 그룹에 붙이는 임의 주소(7바이트 hex). 사용자 지정 주소는 15자까지라 겹칠 수 있다. */
 const GENERATED_SLUG_PATTERN = /^[0-9a-f]{14}$/;
@@ -34,84 +34,40 @@ interface MembershipWithGroup {
   groups: GroupSummary;
 }
 
-function asHomeItem(
-  group: GroupSummary,
-  values: {
-    section: GroupHomeItem["section"];
-    state: GroupMembershipState;
-    role?: GroupMemberRole | null;
-    pinnedAt?: string | null;
-  },
-): GroupHomeItem {
-  return {
-    ...group,
-    group_id: group.id,
-    section: values.section,
-    membership_state: values.state,
-    member_role: values.role ?? null,
-    pinned_at: values.pinnedAt ?? null,
-  };
-}
-
+/**
+ * 가입한 공식·비공식 그룹을 한 목록으로 읽는다(§7.2). 정렬은 화면이 `sortGroupHomeItems`로 한다.
+ * 가입하지 않은 그룹은 목록에 없다. 공식 그룹도 가입 대상이면 이미 멤버다.
+ */
 export async function loadGroupHome(): Promise<GroupHomeItem[]> {
   const supabase = getSupabase();
-  const [officialResult, membershipsResult, requestsResult] = await Promise.all(
-    [
-      supabase
-        .from("groups")
-        .select(GROUP_COLUMNS)
-        .eq("kind", "official")
-        .order("created_at", { ascending: false }),
-      supabase
-        .from("group_memberships")
-        .select(`role, pinned_at, groups!inner(${GROUP_COLUMNS})`)
-        .order("pinned_at", { ascending: false, nullsFirst: false }),
-      supabase.from("group_join_requests").select("group_id, requested_at"),
-    ],
-  );
-
-  if (officialResult.error) throw officialResult.error;
+  const [membershipsResult, lastPostsResult] = await Promise.all([
+    supabase
+      .from("group_memberships")
+      .select(`role, pinned_at, groups!inner(${GROUP_COLUMNS})`),
+    supabase.rpc("get_my_group_last_posted_at"),
+  ]);
   if (membershipsResult.error) throw membershipsResult.error;
-  if (requestsResult.error) throw requestsResult.error;
+  if (lastPostsResult.error) throw lastPostsResult.error;
 
   const memberships = membershipsResult.data as MembershipWithGroup[];
-  const membershipByGroup = new Map(
-    memberships.map((membership) => [membership.groups.id, membership]),
+  // 최신 글이 없는 그룹은 `null`로 온다. 생성 타입은 `returns table` 열을 non-null로 적는다.
+  const lastPostedAt = new Map<string, string | null>(
+    (lastPostsResult.data ?? []).map((row) => [
+      row.group_id,
+      row.last_posted_at,
+    ]),
   );
-  const requestedGroups = new Set(
-    requestsResult.data.map((request) => request.group_id),
+  const urls = await createGroupMediaUrls(
+    memberships.map((membership) => membership.groups.icon_path),
   );
-
-  const official = (officialResult.data as GroupRow[]).map((group) => {
-    const membership = membershipByGroup.get(group.id);
-    return asHomeItem(group, {
-      section: "official",
-      state: membership
-        ? "member"
-        : requestedGroups.has(group.id)
-          ? "requested"
-          : "none",
-      role: membership?.role,
-      pinnedAt: membership?.pinned_at,
-    });
-  });
-
-  const mine = memberships
-    .filter((membership) => membership.groups.kind === "unofficial")
-    .map((membership) =>
-      asHomeItem(membership.groups, {
-        section: "mine",
-        state: "member",
-        role: membership.role,
-        pinnedAt: membership.pinned_at,
-      }),
-    );
-
-  const items = [...official, ...mine];
-  const urls = await createGroupMediaUrls(items.map((item) => item.icon_path));
-  return items.map((item) => ({
-    ...item,
-    icon_path: item.icon_path ? (urls.get(item.icon_path) ?? null) : null,
+  return memberships.map(({ groups: group, role, pinned_at }) => ({
+    ...group,
+    group_id: group.id,
+    membership_state: "member",
+    member_role: role,
+    pinned_at,
+    last_posted_at: lastPostedAt.get(group.id) ?? null,
+    icon_path: group.icon_path ? (urls.get(group.icon_path) ?? null) : null,
     cover_path: null,
   }));
 }
@@ -176,7 +132,7 @@ export async function discoverGroups({
 
 /**
  * `onFound`는 그룹 행을 찾은 직후, 아이콘·커버 서명을 기다리기 전에 불린다. 그룹 ID만 있으면 되는
- * 다음 요청(게시물 목록 등)을 서명 왕복과 겹쳐 띄우는 데 쓴다. 미리보기(비멤버 비공개 그룹)에는 부르지 않는다.
+ * 다음 요청(게시물 목록 등)을 서명 왕복과 겹쳐 띄우는 데 쓴다. 미리보기(RLS에 가려진 그룹)에는 부르지 않는다.
  */
 export async function loadGroupDetail(
   slug: string,
@@ -188,7 +144,8 @@ export async function loadGroupDetail(
 ): Promise<GroupDetail | null> {
   const supabase = getSupabase();
   // 미리보기는 그룹 행이 RLS에 가려질 때만 쓰지만, 행 조회를 기다렸다가 부르면 순차 요청이 된다.
-  // 비공개 그룹은 언제나 임의 주소라, 그 모양의 주소에만 처음부터 함께 묻는다.
+  // 비공개 그룹은 언제나 임의 주소라, 그 모양의 주소에만 처음부터 함께 묻는다. 공개 대상 밖의
+  // 공개 그룹은 사용자 지정 주소일 수 있어 행이 없을 때 한 번 더 묻는다(§7.4).
   const [groupResult, membershipResult, requestResult, preview] =
     await Promise.all([
       supabase
@@ -214,7 +171,11 @@ export async function loadGroupDetail(
   if (groupResult.error) throw groupResult.error;
   if (membershipResult.error) throw membershipResult.error;
   if (requestResult.error) throw requestResult.error;
-  if (!groupResult.data) return preview;
+  if (!groupResult.data) {
+    return GENERATED_SLUG_PATTERN.test(slug)
+      ? preview
+      : loadGroupLinkPreview(slug);
+  }
 
   const membership = membershipResult.data;
   const request = requestResult.data;
@@ -244,12 +205,14 @@ export async function loadGroupDetail(
     member_role: membership?.role ?? null,
     pinned_at: membership?.pinned_at ?? null,
     requested_at: request?.requested_at ?? null,
+    access: "full",
   };
 }
 
 /**
- * 비공개 승인 가입 그룹은 비멤버의 RLS에 보이지 않는다. 주소를 아는 사람에게는 초대 미리보기와
- * 같은 정보만 상세 모양으로 채워 돌려준다(§7.5). 이미지와 명부는 없다.
+ * RLS에 가려진 비공식 그룹을 주소로 연 비멤버에게 줄 수 있는 만큼만 상세 모양으로 채운다.
+ * 비공개 그룹은 초대 미리보기와 같은 정보를(§7.5), 공개 대상 밖의 공개 그룹은 공개 대상만 준다(§7.4).
+ * 이미지와 명부는 없다.
  */
 async function loadGroupLinkPreview(slug: string): Promise<GroupDetail | null> {
   const { data, error } = await getSupabase()
@@ -258,25 +221,35 @@ async function loadGroupLinkPreview(slug: string): Promise<GroupDetail | null> {
   if (error) throw error;
   if (!data) return null;
 
+  // 생성 타입은 `returns table` 열을 모두 non-null로 적지만, 공개 대상 밖이면 이름·설명·정책·인원이
+  // `null`로 온다. 화면은 `access`를 보고 공개 대상만 안내하므로 문자열·숫자 자리만 채워 둔다.
+  const preview: Partial<typeof data> = data;
   const requestedAt = data.requested_at as string | null;
   return {
     id: data.group_id,
     group_id: data.group_id,
     slug: data.slug,
-    name: data.name,
-    description: data.description,
+    name: preview.name ?? "",
+    description: preview.description ?? "",
     kind: "unofficial",
-    join_policy: data.join_policy,
+    visibility: data.visibility,
+    join_method: data.join_method,
+    audience_profile_types: data.audience_profile_types,
+    eligibility: null,
+    eligible_profile_types: null,
+    eligible_cohorts: null,
+    default_notification_level: "all",
     identity_policy: data.identity_policy,
     posting_policy: data.posting_policy,
     icon_path: null,
     cover_path: null,
-    member_count: data.member_count,
+    member_count: preview.member_count ?? 0,
     hide_staff_roles: false,
     membership_state: requestedAt ? "requested" : "none",
     member_role: null,
     pinned_at: null,
     requested_at: requestedAt,
+    access: data.audience_allowed ? "preview" : "audience_only",
   };
 }
 
@@ -353,4 +326,24 @@ export async function getGroupInvitePreview(
   });
   if (error) throw error;
   return data?.[0] ?? null;
+}
+
+/**
+ * 가입 대상을 바꾸면 자동 가입·제거될 인원(§7.14). 그룹을 만들기 전이면 `groupId`를 비운다(§7.7).
+ * 앱 관리자만 부를 수 있다.
+ */
+export async function previewOfficialGroupEligibility(
+  groupId: string | null,
+  values: OfficialGroupEligibilityValues,
+): Promise<OfficialGroupEligibilityChange> {
+  const { data, error } = await getSupabase().rpc(
+    "preview_official_group_eligibility",
+    { p_group_id: sqlNull(groupId), ...eligibilityArgs(values) },
+  );
+  if (error) throw error;
+  const counts = data?.[0];
+  return {
+    addedCount: counts?.added_count ?? 0,
+    removedCount: counts?.removed_count ?? 0,
+  };
 }

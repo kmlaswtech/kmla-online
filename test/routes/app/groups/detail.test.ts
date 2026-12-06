@@ -7,6 +7,9 @@ const mutations = vi.hoisted(() => ({
   setGroupMemberRole: vi.fn(),
   transferGroupOwnership: vi.fn(),
   updateGroupSettings: vi.fn(),
+  updateOfficialGroupEligibility: vi.fn(),
+  convertGroupToOfficial: vi.fn(),
+  convertGroupToUnofficial: vi.fn(),
   loadGroupDetail: vi.fn(),
   listGroupCategories: vi.fn(),
   listGroupPosts: vi.fn(),
@@ -58,7 +61,14 @@ const group = {
   name: "테스트 그룹",
   description: "",
   kind: "official",
-  join_policy: "open",
+  access: "full",
+  visibility: null,
+  join_method: null,
+  audience_profile_types: null,
+  eligibility: "profile_types",
+  eligible_profile_types: ["student"],
+  eligible_cohorts: null,
+  default_notification_level: "all",
   identity_policy: "identified",
   posting_policy: "members",
   hide_staff_roles: false,
@@ -213,7 +223,9 @@ describe("group detail management action", () => {
         groupId: "group",
         name: "새 이름",
         description: "설명",
-        joinPolicy: "request",
+        visibility: "private",
+        joinMethod: "approval",
+        defaultNotificationLevel: "all",
         identityPolicy: "optional_anonymous",
         postingPolicy: "staff",
         hideStaffRoles: "true",
@@ -223,12 +235,162 @@ describe("group detail management action", () => {
     expect(mutations.updateGroupSettings).toHaveBeenCalledWith("group", {
       name: "새 이름",
       description: "설명",
-      joinPolicy: "request",
+      visibility: "private",
+      joinMethod: "approval",
+      audienceProfileTypes: null,
+      defaultNotificationLevel: "all",
       identityPolicy: "optional_anonymous",
       postingPolicy: "staff",
       hideStaffRoles: true,
     });
   });
+
+  it("dispatches an official target change with parsed cohorts", async () => {
+    const result = await action(
+      new URLSearchParams({
+        intent: "update-eligibility",
+        groupId: "group",
+        eligibility: "cohorts",
+        eligibleCohorts: "30,29",
+      }),
+    );
+
+    expect(result).toMatchObject({ data: { ok: true } });
+    expect(mutations.updateOfficialGroupEligibility).toHaveBeenCalledWith(
+      "group",
+      { eligibility: "cohorts", profileTypes: [], cohorts: [29, 30] },
+    );
+  });
+
+  it.each<Record<string, string>>([
+    { eligibility: "cohorts", eligibleCohorts: "29기" },
+    { eligibility: "cohorts", eligibleCohorts: "" },
+    { eligibility: "profile_types" },
+    { eligibility: "nobody" },
+  ])("rejects an official target that names no one: %j", async (fields) => {
+    const result = await action(
+      new URLSearchParams({
+        intent: "update-eligibility",
+        groupId: "group",
+        ...fields,
+      }),
+    );
+
+    expect(result).toMatchObject({ init: { status: 400 } });
+    expect(mutations.updateOfficialGroupEligibility).not.toHaveBeenCalled();
+  });
+
+  it("converts to official with the chosen target", async () => {
+    const result = await action(
+      new URLSearchParams([
+        ["intent", "convert-to-official"],
+        ["groupId", "group"],
+        ["eligibility", "profile_types"],
+        ["eligibleProfileTypes", "student"],
+      ]),
+    );
+
+    expect(result).toMatchObject({ data: { ok: true } });
+    expect(mutations.convertGroupToOfficial).toHaveBeenCalledWith("group", {
+      eligibility: "profile_types",
+      profileTypes: ["student"],
+      cohorts: [],
+    });
+  });
+
+  it("rejects a conversion to official without a target", async () => {
+    const result = await action(
+      new URLSearchParams({
+        intent: "convert-to-official",
+        groupId: "group",
+        eligibility: "profile_types",
+      }),
+    );
+
+    expect(result).toMatchObject({ init: { status: 400 } });
+    expect(mutations.convertGroupToOfficial).not.toHaveBeenCalled();
+  });
+
+  it("converts to a public unofficial group with its audience", async () => {
+    const result = await action(
+      new URLSearchParams([
+        ["intent", "convert-to-unofficial"],
+        ["groupId", "group"],
+        ["visibility", "public"],
+        ["joinMethod", "open"],
+        ["audienceProfileTypes", "student"],
+        ["audienceProfileTypes", "alumni"],
+      ]),
+    );
+
+    expect(result).toMatchObject({ data: { ok: true } });
+    expect(mutations.convertGroupToUnofficial).toHaveBeenCalledWith("group", {
+      visibility: "public",
+      joinMethod: "open",
+      audienceProfileTypes: ["student", "alumni"],
+    });
+  });
+
+  it("converts to a private unofficial group without an audience", async () => {
+    await action(
+      new URLSearchParams([
+        ["intent", "convert-to-unofficial"],
+        ["groupId", "group"],
+        ["visibility", "private"],
+        ["joinMethod", "approval"],
+        ["audienceProfileTypes", "student"],
+      ]),
+    );
+
+    expect(mutations.convertGroupToUnofficial).toHaveBeenCalledWith("group", {
+      visibility: "private",
+      joinMethod: "approval",
+      audienceProfileTypes: null,
+    });
+  });
+
+  it.each<Record<string, string>>([
+    { visibility: "private", joinMethod: "open" },
+    { visibility: "public", joinMethod: "open" },
+    { visibility: "hidden", joinMethod: "approval" },
+    { joinMethod: "approval" },
+  ])("rejects an unofficial access that cannot exist: %j", async (fields) => {
+    const result = await action(
+      new URLSearchParams({
+        intent: "convert-to-unofficial",
+        groupId: "group",
+        ...fields,
+      }),
+    );
+
+    expect(result).toMatchObject({ init: { status: 400 } });
+    expect(mutations.convertGroupToUnofficial).not.toHaveBeenCalled();
+  });
+
+  it.each(["convert-to-official", "convert-to-unofficial"])(
+    "marks group lists and discovery stale after %s",
+    async (intent) => {
+      const queryClient = getQueryClient();
+      queryClient.setQueryData(groupKeys.home(), []);
+      queryClient.setQueryData(groupKeys.discoveries(), []);
+      await action(
+        new URLSearchParams([
+          ["intent", intent],
+          ["groupId", "group"],
+          ["eligibility", "everyone"],
+          ["visibility", "private"],
+          ["joinMethod", "approval"],
+        ]),
+      );
+
+      expect(queryClient.getQueryState(groupKeys.home())?.isInvalidated).toBe(
+        true,
+      );
+      expect(
+        queryClient.getQueryState(groupKeys.discoveries())?.isInvalidated,
+      ).toBe(true);
+    },
+  );
 
   it("rejects an owner role through the ordinary role action", async () => {
     const result = await action(
@@ -255,7 +417,9 @@ describe("group detail management action", () => {
         groupId: "group",
         name,
         description,
-        joinPolicy: "request",
+        visibility: "private",
+        joinMethod: "approval",
+        defaultNotificationLevel: "all",
         identityPolicy: "identified",
         postingPolicy: "members",
         hideStaffRoles: "false",

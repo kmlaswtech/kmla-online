@@ -32,7 +32,13 @@ import {
   setGroupPinned,
   setGroupMemberRole,
   transferGroupOwnership,
+  readGroupSettingsForm,
+  readOfficialEligibilityForm,
+  readUnofficialAccessForm,
+  convertGroupToOfficial,
+  convertGroupToUnofficial,
   updateGroupSettings,
+  updateOfficialGroupEligibility,
 } from "~/features/groups";
 import {
   dismissGroupPostReports,
@@ -373,70 +379,33 @@ export async function clientAction({
         return data({ error: "멤버를 찾을 수 없습니다." }, { status: 400 });
       await transferGroupOwnership(groupId, memberId);
     } else if (intent === "update-settings") {
-      const rawName = formData.get("name");
-      const description = formData.get("description");
-      const joinPolicy = formData.get("joinPolicy");
-      const identityPolicy = formData.get("identityPolicy");
-      const settingsSection = formData.get("settingsSection");
-      const rawPostingPolicy = formData.get("postingPolicy");
-      const postingPolicy =
-        rawPostingPolicy === "staff"
-          ? "staff"
-          : rawPostingPolicy === "members" ||
-              (rawPostingPolicy === null && settingsSection === "posting")
-            ? "members"
-            : null;
-      const rawHideStaffRoles = formData.get("hideStaffRoles");
-      const hideStaffRoles =
-        rawHideStaffRoles === "true"
-          ? true
-          : rawHideStaffRoles === "false" ||
-              (rawHideStaffRoles === null && settingsSection === "staffRoles")
-            ? false
-            : null;
-      if (
-        typeof groupId !== "string" ||
-        typeof rawName !== "string" ||
-        typeof description !== "string" ||
-        (settingsSection !== "basic" &&
-          settingsSection !== "join" &&
-          settingsSection !== "identity" &&
-          settingsSection !== "posting" &&
-          settingsSection !== "staffRoles") ||
-        (joinPolicy !== "open" &&
-          joinPolicy !== "request" &&
-          joinPolicy !== "invite_only") ||
-        (identityPolicy !== "identified" &&
-          identityPolicy !== "optional_anonymous") ||
-        (postingPolicy !== "members" && postingPolicy !== "staff") ||
-        typeof hideStaffRoles !== "boolean"
-      )
-        return data(
-          { error: "그룹 설정을 다시 확인해 주세요." },
-          { status: 400 },
-        );
-      const name = rawName.trim();
-      if (
-        !name ||
-        Array.from(name).length > 50 ||
-        Array.from(description).length > 2000
-      ) {
-        return data(
-          {
-            error:
-              "그룹 이름은 1자 이상 50자 이하, 설명은 2,000자 이하로 입력해 주세요.",
-          },
-          { status: 400 },
-        );
-      }
-      await updateGroupSettings(groupId, {
-        name,
-        description,
-        joinPolicy,
-        identityPolicy,
-        postingPolicy,
-        hideStaffRoles,
-      });
+      if (typeof groupId !== "string")
+        return data({ error: "그룹을 찾을 수 없습니다." }, { status: 400 });
+      const settings = readGroupSettingsForm(formData);
+      if ("error" in settings)
+        return data({ error: settings.error }, { status: 400 });
+      await updateGroupSettings(groupId, settings.values);
+    } else if (intent === "update-eligibility") {
+      if (typeof groupId !== "string")
+        return data({ error: "그룹을 찾을 수 없습니다." }, { status: 400 });
+      const target = readOfficialEligibilityForm(formData);
+      if ("error" in target)
+        return data({ error: target.error }, { status: 400 });
+      await updateOfficialGroupEligibility(groupId, target.values);
+    } else if (intent === "convert-to-official") {
+      if (typeof groupId !== "string")
+        return data({ error: "그룹을 찾을 수 없습니다." }, { status: 400 });
+      const target = readOfficialEligibilityForm(formData);
+      if ("error" in target)
+        return data({ error: target.error }, { status: 400 });
+      await convertGroupToOfficial(groupId, target.values);
+    } else if (intent === "convert-to-unofficial") {
+      if (typeof groupId !== "string")
+        return data({ error: "그룹을 찾을 수 없습니다." }, { status: 400 });
+      const access = readUnofficialAccessForm(formData);
+      if ("error" in access)
+        return data({ error: access.error }, { status: 400 });
+      await convertGroupToUnofficial(groupId, access.values);
     } else if (intent === "pin") {
       if (typeof groupId !== "string")
         return data({ error: "그룹을 찾을 수 없습니다." }, { status: 400 });
@@ -595,6 +564,26 @@ async function invalidateGroupMutation(
       invalidate(groupKeys.joinRequests(groupId)),
       invalidate(groupKeys.home()),
     );
+  } else if (intent === "update-eligibility") {
+    // 가입 대상이 바뀌면 멤버가 늘거나 준다. 빠진 사람의 목록·피드는 다음 접근 확인이 정리한다.
+    tasks.push(
+      invalidate(groupKeys.detail(slug)),
+      invalidate(groupKeys.memberLists(groupId)),
+      invalidate(groupKeys.home()),
+    );
+  } else if (
+    intent === "convert-to-official" ||
+    intent === "convert-to-unofficial"
+  ) {
+    // 종류가 바뀌면 찾기 노출, 목록 배지, 멤버, 가입 요청과 초대 링크가 함께 바뀐다(§7.21).
+    tasks.push(
+      invalidate(groupKeys.detail(slug)),
+      invalidate(groupKeys.memberLists(groupId)),
+      invalidate(groupKeys.joinRequests(groupId)),
+      invalidate(groupKeys.invite(groupId)),
+      invalidate(groupKeys.home()),
+      invalidate(groupKeys.discoveries()),
+    );
   } else if (intent === "update-settings") {
     tasks.push(
       invalidate(groupKeys.detail(slug)),
@@ -632,7 +621,7 @@ export default function GroupPage({ loaderData }: Route.ComponentProps) {
   return (
     <>
       <GroupDetailMobileHeader
-        name={loaderData.group.name}
+        name={loaderData.group.name || "그룹"}
         iconPath={loaderData.group.icon_path}
         canSearch={loaderData.group.membership_state === "member"}
       />
@@ -641,8 +630,10 @@ export default function GroupPage({ loaderData }: Route.ComponentProps) {
         profileId={profile.id}
         viewerName={profile.name}
         viewerAvatarUrl={profile.avatar_url}
-        isTeacher={profile.type === "teacher"}
         canDeleteOfficial={profile.role === "admin"}
+        canCreateOfficial={
+          profile.role === "admin" && profile.type !== "teacher"
+        }
         categories={loaderData.categories}
         posts={loaderData.posts}
         memberPage={loaderData.memberPage}

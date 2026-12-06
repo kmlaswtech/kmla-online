@@ -217,6 +217,10 @@ begin
     raise exception 'application ids must be unique and nonnull' using errcode = '22023';
   end if;
 
+  -- 이 프로필의 공식 그룹 멤버십 동기화가 트리거로 따라온다. 동기화 잠금을 프로필 행보다 먼저 잡아
+  -- 가입 대상 변경과 잠금 순서를 맞춘다.
+  perform private.lock_official_group_memberships();
+
   select count(*)
   into locked_count
   from (
@@ -264,6 +268,10 @@ begin
     raise exception 'reason must be 5 to 300 characters' using errcode = '22023';
   end if;
 
+  -- 이 프로필의 공식 그룹 멤버십 동기화가 트리거로 따라온다. 동기화 잠금을 프로필 행보다 먼저 잡아
+  -- 가입 대상 변경과 잠금 순서를 맞춘다.
+  perform private.lock_official_group_memberships();
+
   perform 1
   from public.profiles as profile
   where profile.id = p_profile_id
@@ -301,6 +309,10 @@ begin
   perform pg_advisory_xact_lock(hashtextextended('app-admin-role-mutations', 0));
   perform private.require_app_admin();
   perform private.require_recent_password_auth();
+
+  -- 이 프로필의 공식 그룹 멤버십 동기화가 트리거로 따라온다. 동기화 잠금을 프로필 행보다 먼저 잡아
+  -- 가입 대상 변경과 잠금 순서를 맞춘다.
+  perform private.lock_official_group_memberships();
 
   if p_enabled is null then
     raise exception 'enabled must not be null' using errcode = '22023';

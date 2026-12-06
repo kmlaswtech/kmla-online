@@ -27,6 +27,7 @@ create type public.notification_kind as enum (
   'group_role_changed',
   'group_ownership_transferred',
   'official_group_joined',
+  'official_group_left',
   'group_policy_changed',
   'group_deleted',
   'post_moderated',
@@ -44,12 +45,10 @@ create type public.notification_kind as enum (
   'gongang_preempted',
   'post_mentioned',
   'comment_mentioned',
-  'poked'
+  'poked',
+  'group_kind_changed'
 );
 alter type public.notification_kind owner to postgres;
-
-create type public.group_notification_level as enum ('none', 'direct', 'all');
-alter type public.group_notification_level owner to postgres;
 
 create type private.notification_delivery_channel as enum ('web_push', 'email');
 alter type private.notification_delivery_channel owner to postgres;
@@ -138,14 +137,10 @@ create table public.notification_preferences (
 );
 alter table public.notification_preferences owner to postgres;
 
+-- 멤버가 고른 그룹 알림 수준(§7.16). 비어 있으면 그룹의 알림 기본값을 따르므로, 기본값을 바꾸면
+-- 고르지 않은 멤버에게 바로 적용된다(§7.14). 실제 수준은 `coalesce(멤버 값, 그룹 기본값)`이다.
 alter table public.group_memberships
-  add column notification_level public.group_notification_level not null default 'direct',
-  add column content_push_enabled boolean not null default true,
-  add column new_post_push_enabled boolean not null default false,
-  add constraint group_memberships_content_push_requires_in_app
-    check (not content_push_enabled or notification_level <> 'none'),
-  add constraint group_memberships_new_post_push_requires_all
-    check (not new_post_push_enabled or notification_level = 'all');
+  add column notification_level public.group_notification_level;
 
 create table private.web_push_subscriptions (
   id uuid primary key default gen_random_uuid(),
@@ -283,27 +278,16 @@ as $$
         when 'moderation' then true
       end
     )
-    and (
-      p_notification.group_id is null
-      or p_notification.category <> 'content'
-      or exists (
-        select 1
-        from public.group_memberships as membership
-        where membership.group_id = p_notification.group_id
-          and membership.profile_id = p_notification.recipient_profile_id
-          and membership.notification_level <> 'none'
-          and membership.content_push_enabled
-      )
-    )
+    -- 그룹 알림 수준 하나가 인앱과 Push를 함께 정한다. 새 게시물은 `all`에서만 간다(§7.16).
     and (
       p_notification.kind <> 'group_posted'
       or exists (
         select 1
         from public.group_memberships as membership
+        join public.groups as group_record on group_record.id = membership.group_id
         where membership.group_id = p_notification.group_id
           and membership.profile_id = p_notification.recipient_profile_id
-          and membership.notification_level = 'all'
-          and membership.new_post_push_enabled
+          and coalesce(membership.notification_level, group_record.default_notification_level) = 'all'
       )
     )
   from (select 1) as singleton
@@ -501,16 +485,6 @@ begin
   if p_recipient_profile_id is null
     or p_event_key is null
     or p_actor_profile_id = p_recipient_profile_id then
-    return null;
-  end if;
-
-  if p_group_id is not null and p_category = 'content' and exists (
-    select 1
-    from public.group_memberships as membership
-    where membership.group_id = p_group_id
-      and membership.profile_id = p_recipient_profile_id
-      and membership.notification_level = 'none'
-  ) then
     return null;
   end if;
 
@@ -900,11 +874,10 @@ end;
 $$;
 alter function public.set_my_message_preview_hidden(boolean) owner to postgres;
 
-create or replace function public.set_my_group_notification_preferences(
+-- `p_level`이 null이면 멤버가 고른 값을 지워 그룹의 알림 기본값을 따르게 한다(§7.16).
+create or replace function public.set_my_group_notification_level(
   p_group_id uuid,
-  p_notification_level public.group_notification_level,
-  p_content_push_enabled boolean,
-  p_new_post_push_enabled boolean
+  p_level public.group_notification_level
 ) returns void
 language plpgsql security definer
 set search_path = ''
@@ -913,22 +886,15 @@ begin
   if auth.uid() is null or private.current_profile_id() is null then
     raise exception 'accepted profile required' using errcode = '42501';
   end if;
-  if p_notification_level is null
-    or p_content_push_enabled is null
-    or p_new_post_push_enabled is null then
-    raise exception 'group notification preferences must not be null' using errcode = '22023';
-  end if;
   update public.group_memberships
-  set notification_level = p_notification_level,
-    content_push_enabled = p_notification_level <> 'none' and p_content_push_enabled,
-    new_post_push_enabled = p_notification_level = 'all' and p_new_post_push_enabled
+  set notification_level = p_level
   where group_id = p_group_id and profile_id = private.current_profile_id();
   if not found then
     raise exception 'group membership required' using errcode = '42501';
   end if;
 end;
 $$;
-alter function public.set_my_group_notification_preferences(uuid, public.group_notification_level, boolean, boolean) owner to postgres;
+alter function public.set_my_group_notification_level(uuid, public.group_notification_level) owner to postgres;
 
 create or replace function public.register_my_web_push_subscription(
   p_endpoint text,
@@ -1123,6 +1089,8 @@ as $$
           then '운영 조치'
         when source.kind = 'gongang_preempted' then '공강 예약'
         when source.kind = 'poked' then '콕 찌르기'
+        -- 빠진 그룹은 더 열 수 없어 `group_id`가 없다. 그룹 이름은 표시 이름에 실려 있다.
+        when source.kind = 'official_group_left' then source.actor
         when source.group_name is not null then source.group_name
         else 'KMLA Online'
       end as title,
@@ -1588,23 +1556,6 @@ as $$
 $$;
 alter function public.next_message_delivery_at(integer) owner to postgres;
 
-create or replace function private.prepare_group_notification_preferences()
-returns trigger
-language plpgsql security definer
-set search_path = ''
-as $$
-begin
-  if exists (
-    select 1 from public.groups as group_record
-    where group_record.id = new.group_id and group_record.kind = 'official'
-  ) then
-    new.notification_level := 'all';
-  end if;
-  return new;
-end;
-$$;
-alter function private.prepare_group_notification_preferences() owner to postgres;
-
 -- 댓글·답글 알림에 싣는 작성자 표시명(기능 명세 §14.8). 익명 댓글은 실제 신원 대신 `익명`이다.
 create or replace function private.comment_actor_display_name(
   p_identity public.notification_actor_identity,
@@ -2023,8 +1974,9 @@ begin
     for recipient in
       select membership.profile_id
       from public.group_memberships as membership
+      join public.groups as group_record on group_record.id = membership.group_id
       where membership.group_id = new.group_id
-        and membership.notification_level = 'all'
+        and coalesce(membership.notification_level, group_record.default_notification_level) = 'all'
     loop
       perform private.emit_notification(
         'group-post:' || new.id::text || ':recipient:' || recipient.profile_id::text,
@@ -2095,11 +2047,17 @@ declare
 begin
   select group_data.* into group_record
   from public.groups as group_data where group_data.id = new.group_id;
+  -- 앱 관리자는 모든 공식 그룹에 들어가므로(ADR-0004) 그룹마다 알리지 않는다. 임명 알림이 따로 간다.
   if group_record.kind = 'official'
     and private.current_profile_id() is not null
-    and private.current_profile_id() is distinct from new.profile_id then
+    and private.current_profile_id() is distinct from new.profile_id
+    and not exists (
+      select 1 from public.profiles as profile
+      where profile.id = new.profile_id and profile.role = 'admin'
+    ) then
     perform private.emit_notification(
-      'official-group-joined:' || new.group_id::text || ':' || new.profile_id::text,
+      -- 가입 대상에서 빠졌다 다시 들어오면 새 알림이다. 멤버십마다 새로 생기는 ID로 구분한다.
+      'official-group-joined:' || new.id::text,
       new.profile_id, 'official_group_joined', 'normal', 'group', 'system', null,
       group_record.name, null, '공식 그룹에 자동 가입되었습니다.', new.group_id
     );
@@ -2108,6 +2066,35 @@ begin
 end;
 $$;
 alter function private.notify_official_group_joined() owner to postgres;
+
+-- 가입 대상에서 벗어나 공식 그룹에서 빠졌음을 알린다(§7.1, §14.4). 한 번의 변경으로 여러 그룹에서
+-- 빠지면 하나로 묶는다. 더는 열 수 없는 그룹이라 `group_id`를 남기지 않고 이름을 싣는다.
+create or replace function private.notify_official_groups_left(
+  p_profile_id bigint,
+  p_group_names text[]
+) returns void
+language plpgsql security definer
+set search_path = ''
+as $$
+declare
+  group_count integer := coalesce(cardinality(p_group_names), 0);
+begin
+  if group_count = 0 then
+    return;
+  end if;
+  perform private.emit_notification(
+    'official-group-left:' || p_profile_id::text || ':' || gen_random_uuid()::text,
+    p_profile_id, 'official_group_left', 'normal', 'group', 'system', null,
+    case
+      when group_count = 1 then p_group_names[1]
+      else p_group_names[1] || ' 외 ' || (group_count - 1)::text || '개'
+    end,
+    null,
+    '가입 대상에서 벗어나 공식 그룹에서 제외되었습니다.'
+  );
+end;
+$$;
+alter function private.notify_official_groups_left(bigint, text[]) owner to postgres;
 
 create or replace function private.notify_group_changed()
 returns trigger
@@ -2122,9 +2109,13 @@ declare
   event_title text;
 begin
   if actor_profile_id is null then return new; end if;
+  -- 종류 전환은 공개 여부·가입 방식도 함께 바꾸지만, 전환 RPC가 남은 멤버에게만 전환 알림을 보낸다.
+  if old.kind is distinct from new.kind then return new; end if;
   -- 그룹 삭제 알림은 여기서 보내지 않는다. 삭제가 UPDATE 가 아니라 DELETE 라 트리거가 볼 수
   -- 없고, 알림이 그룹 이름을 제목에 실어야 하기 때문이다. public.delete_group 이 보낸다.
-  if old.join_policy is distinct from new.join_policy
+  if old.visibility is distinct from new.visibility
+    or old.join_method is distinct from new.join_method
+    or old.audience_profile_types is distinct from new.audience_profile_types
     or old.identity_policy is distinct from new.identity_policy
     or old.posting_policy is distinct from new.posting_policy
     or old.hide_staff_roles is distinct from new.hide_staff_roles then
@@ -2253,9 +2244,6 @@ end;
 $$;
 alter function private.notify_group_anonymous_activity_restricted() owner to postgres;
 
-create trigger group_memberships_prepare_notification_preferences
-before insert on public.group_memberships
-for each row execute function private.prepare_group_notification_preferences();
 create trigger post_comments_notify_created
 after insert on public.post_comments
 for each row execute function private.notify_comment_created();
@@ -2281,7 +2269,7 @@ create trigger group_memberships_notify_official_join
 after insert on public.group_memberships
 for each row execute function private.notify_official_group_joined();
 create trigger groups_notify_changed
-after update of join_policy, identity_policy, posting_policy, hide_staff_roles on public.groups
+after update of visibility, join_method, audience_profile_types, identity_policy, posting_policy, hide_staff_roles on public.groups
 for each row execute function private.notify_group_changed();
 create trigger profiles_notify_changed
 after update of status, role on public.profiles
@@ -2331,7 +2319,6 @@ revoke all on function private.emit_notification(
 revoke all on function private.cleanup_expired_notifications() from public;
 revoke all on function private.invoke_notification_dispatcher() from public;
 revoke all on function private.invoke_notification_dispatcher_if_due() from public;
-revoke all on function private.prepare_group_notification_preferences() from public;
 revoke all on function private.comment_actor_display_name(public.notification_actor_identity, text) from public;
 revoke all on function private.comment_reply_aggregate_key(uuid) from public;
 revoke all on function private.sync_comment_reply_notification(uuid, uuid, bigint, uuid) from public;
@@ -2344,6 +2331,7 @@ revoke all on function private.notify_reaction_created() from public;
 revoke all on function private.notify_post_published() from public;
 revoke all on function private.notify_group_join_requested() from public;
 revoke all on function private.notify_official_group_joined() from public;
+revoke all on function private.notify_official_groups_left(bigint, text[]) from public;
 revoke all on function private.notify_group_changed() from public;
 revoke all on function private.notify_profile_changed() from public;
 revoke all on function private.notify_profile_permission_changed() from public;
@@ -2363,8 +2351,8 @@ revoke all on function public.get_my_notification_preferences() from public;
 grant execute on function public.get_my_notification_preferences() to authenticated;
 revoke all on function public.update_my_notification_preferences(boolean, boolean, boolean, boolean, boolean, boolean) from public;
 grant execute on function public.update_my_notification_preferences(boolean, boolean, boolean, boolean, boolean, boolean) to authenticated;
-revoke all on function public.set_my_group_notification_preferences(uuid, public.group_notification_level, boolean, boolean) from public;
-grant execute on function public.set_my_group_notification_preferences(uuid, public.group_notification_level, boolean, boolean) to authenticated;
+revoke all on function public.set_my_group_notification_level(uuid, public.group_notification_level) from public;
+grant execute on function public.set_my_group_notification_level(uuid, public.group_notification_level) to authenticated;
 revoke all on function public.register_my_web_push_subscription(text, text, text, double precision) from public;
 grant execute on function public.register_my_web_push_subscription(text, text, text, double precision) to authenticated;
 revoke all on function public.unregister_my_web_push_subscription(text) from public;
