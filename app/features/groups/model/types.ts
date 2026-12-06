@@ -184,6 +184,14 @@ export interface OfficialGroupEligibilityValues {
   cohorts: number[];
 }
 
+/** 비공식 그룹으로 전환할 때 고르는 공개 여부·가입 방식·공개 대상(§7.21). */
+export interface UnofficialGroupAccessValues {
+  visibility: GroupVisibility;
+  joinMethod: GroupJoinMethod;
+  /** 공개 그룹에만 있다. 비공개 그룹은 `null`이다. */
+  audienceProfileTypes: GroupProfileType[] | null;
+}
+
 /** 가입 대상을 바꿀 때 자동 가입·제거될 인원. */
 export interface OfficialGroupEligibilityChange {
   addedCount: number;

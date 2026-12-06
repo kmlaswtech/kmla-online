@@ -296,10 +296,11 @@ CREATE OR REPLACE FUNCTION "private"."prevent_group_identity_changes"() RETURNS 
     SET "search_path" TO ''
     AS $$
 begin
+  -- 그룹 종류는 `convert_group_to_official`·`convert_group_to_unofficial`만 바꾼다(§7.21).
+  -- 클라이언트에는 그룹 행 UPDATE 권한이 없으므로 여기서 막지 않는다.
   if new.id <> old.id
     or new.slug <> old.slug
-    or new.slug_is_custom <> old.slug_is_custom
-    or new.kind <> old.kind then
+    or new.slug_is_custom <> old.slug_is_custom then
     raise exception 'group identity cannot be changed' using errcode = '55000';
   end if;
 
@@ -519,10 +520,13 @@ begin
     raise exception 'invite expired' using errcode = '55000';
   end if;
 
+  -- 그룹 종류가 전환될 수 있으므로(§7.21) 행을 잠근 뒤 읽는다. 진행 중인 공식 전환이 커밋되면 그 뒤의
+  -- 종류를 본다.
   select group_record.*
   into invited_group
   from public.groups as group_record
-  where group_record.id = invite_record.group_id;
+  where group_record.id = invite_record.group_id
+  for update;
 
   if invited_group.id is null then
     raise exception 'invite not found' using errcode = 'P0002';
@@ -618,6 +622,168 @@ $$;
 ALTER FUNCTION "public"."approve_group_join_request"("p_group_id" "uuid", "p_request_id" "uuid") OWNER TO "postgres";
 
 
+
+CREATE OR REPLACE FUNCTION "public"."convert_group_to_official"("p_group_id" "uuid", "p_eligibility" "public"."group_eligibility", "p_eligible_profile_types" "public"."profile_type"[], "p_eligible_cohorts" smallint[]) RETURNS TABLE("added_count" bigint, "removed_count" bigint)
+    LANGUAGE "plpgsql" SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+declare
+  caller_profile_id bigint := private.require_app_admin();
+  target_group public.groups;
+  previous_member_ids bigint[];
+  synced record;
+  request record;
+  recipient record;
+begin
+  -- 동기화가 잡는 잠금을 그룹 행보다 먼저 잡는다. 순서를 맞추지 않으면 프로필 동기화와 교착한다.
+  perform private.lock_official_group_memberships();
+
+  select group_record.* into target_group
+  from public.groups as group_record
+  where group_record.id = p_group_id
+  for update;
+  if target_group.id is null then
+    raise exception 'group not found' using errcode = 'P0002';
+  end if;
+
+  -- 비공식 그룹에서 앱 관리자는 특별 권한이 없다. 앱 관리자를 운영진으로 들인 것을 소유자의 동의로
+  -- 본다(§7.21).
+  if not exists (
+    select 1
+    from public.group_memberships as membership
+    where membership.group_id = p_group_id
+      and membership.profile_id = caller_profile_id
+      and membership.role in ('owner', 'admin')
+  ) then
+    raise exception 'group administrator required' using errcode = '42501';
+  end if;
+  if target_group.kind <> 'unofficial' then
+    raise exception 'only unofficial groups can become official' using errcode = '55000';
+  end if;
+  -- 공식 전환은 공식 그룹을 새로 여는 것과 같다. 생성과 같이 교사 앱 관리자는 막는다(§7.1).
+  if exists (
+    select 1 from public.profiles as profile
+    where profile.id = caller_profile_id and profile.type = 'teacher'
+  ) then
+    raise exception 'official group creation is not allowed' using errcode = '42501';
+  end if;
+
+  select coalesce(array_agg(membership.profile_id), '{}') into previous_member_ids
+  from public.group_memberships as membership
+  where membership.group_id = p_group_id;
+
+  -- 같은 이름의 공식 그룹이 있으면 `groups_official_name_unique_idx`가 23505로 막는다.
+  update public.groups as group_record
+  set kind = 'official',
+    visibility = null,
+    join_method = null,
+    audience_profile_types = null,
+    eligibility = target.eligibility,
+    eligible_profile_types = target.profile_types,
+    eligible_cohorts = target.cohorts
+  from private.normalize_group_eligibility(p_eligibility, p_eligible_profile_types, p_eligible_cohorts) as target
+  where group_record.id = p_group_id;
+
+  delete from private.group_invites as invite where invite.group_id = p_group_id;
+
+  select * into synced from private.sync_official_group_members(p_group_id);
+
+  -- 가입 대상 안 요청자는 동기화로 이미 자동 가입했다. 나머지에게는 거절로 알린다.
+  for request in
+    delete from public.group_join_requests as join_request
+    where join_request.group_id = p_group_id
+    returning join_request.id, join_request.profile_id
+  loop
+    if not exists (
+      select 1 from public.group_memberships as membership
+      where membership.group_id = p_group_id and membership.profile_id = request.profile_id
+    ) then
+      perform private.emit_notification(
+        'group-join-rejected:' || request.id::text,
+        request.profile_id, 'group_join_rejected', 'normal', 'group', 'staff',
+        caller_profile_id, '운영진', null, '그룹 가입 요청이 거절되었습니다.', p_group_id
+      );
+    end if;
+  end loop;
+
+  -- 이번 전환으로 들어오거나 나간 사람은 자동 가입·제거 알림을 따로 받는다.
+  for recipient in
+    select membership.profile_id
+    from public.group_memberships as membership
+    where membership.group_id = p_group_id
+      and membership.profile_id = any(previous_member_ids)
+      and membership.profile_id <> caller_profile_id
+  loop
+    perform private.emit_notification(
+      -- 다시 전환하면 새 알림이다. 같은 트랜잭션에서 오가도 겹치지 않게 매번 새 키를 쓴다.
+      'group-kind:' || p_group_id::text || ':' || gen_random_uuid()::text || ':' || recipient.profile_id::text,
+      recipient.profile_id, 'group_kind_changed', 'normal', 'group', 'staff',
+      caller_profile_id, '운영진', null, '공식 그룹으로 전환되었습니다.', p_group_id
+    );
+  end loop;
+
+  return query select synced.added_count, synced.removed_count;
+end;
+$$;
+
+ALTER FUNCTION "public"."convert_group_to_official"("p_group_id" "uuid", "p_eligibility" "public"."group_eligibility", "p_eligible_profile_types" "public"."profile_type"[], "p_eligible_cohorts" smallint[]) OWNER TO "postgres";
+
+CREATE OR REPLACE FUNCTION "public"."convert_group_to_unofficial"("p_group_id" "uuid", "p_visibility" "public"."group_visibility", "p_join_method" "public"."group_join_method", "p_audience_profile_types" "public"."profile_type"[]) RETURNS "void"
+    LANGUAGE "plpgsql" SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+declare
+  caller_profile_id bigint := private.require_app_admin();
+  target_group public.groups;
+  next_audience public.profile_type[];
+  recipient record;
+begin
+  -- 프로필 동기화가 공식 그룹 멤버십을 건드리는 중일 수 있다. 같은 순서로 잠근다.
+  perform private.lock_official_group_memberships();
+
+  select group_record.* into target_group
+  from public.groups as group_record
+  where group_record.id = p_group_id
+  for update;
+  if target_group.id is null then
+    raise exception 'group not found' using errcode = 'P0002';
+  end if;
+  if target_group.kind <> 'official' then
+    raise exception 'only official groups can become unofficial' using errcode = '55000';
+  end if;
+  if p_visibility is null or p_join_method is null then
+    raise exception 'visibility and joining method are required' using errcode = '22023';
+  end if;
+  next_audience := private.normalize_group_audience(p_visibility, p_join_method, p_audience_profile_types);
+
+  -- 멤버십과 역할은 그대로 둔다. 앱 관리자의 관리자 역할도 이제 평범한 그룹 역할이다(§7.21).
+  update public.groups as group_record
+  set kind = 'unofficial',
+    visibility = p_visibility,
+    join_method = p_join_method,
+    audience_profile_types = next_audience,
+    eligibility = null,
+    eligible_profile_types = null,
+    eligible_cohorts = null
+  where group_record.id = p_group_id;
+
+  for recipient in
+    select membership.profile_id
+    from public.group_memberships as membership
+    where membership.group_id = p_group_id
+      and membership.profile_id <> caller_profile_id
+  loop
+    perform private.emit_notification(
+      -- 다시 전환하면 새 알림이다. 같은 트랜잭션에서 오가도 겹치지 않게 매번 새 키를 쓴다.
+      'group-kind:' || p_group_id::text || ':' || gen_random_uuid()::text || ':' || recipient.profile_id::text,
+      recipient.profile_id, 'group_kind_changed', 'normal', 'group', 'staff',
+      caller_profile_id, '운영진', null, '비공식 그룹으로 전환되었습니다.', p_group_id
+    );
+  end loop;
+end;
+$$;
+
+ALTER FUNCTION "public"."convert_group_to_unofficial"("p_group_id" "uuid", "p_visibility" "public"."group_visibility", "p_join_method" "public"."group_join_method", "p_audience_profile_types" "public"."profile_type"[]) OWNER TO "postgres";
 
 CREATE OR REPLACE FUNCTION "public"."create_group"("p_kind" "public"."group_kind", "p_name" "text", "p_description" "text" DEFAULT ''::"text", "p_slug" "text" DEFAULT NULL::"text", "p_visibility" "public"."group_visibility" DEFAULT NULL::"public"."group_visibility", "p_join_method" "public"."group_join_method" DEFAULT NULL::"public"."group_join_method", "p_audience_profile_types" "public"."profile_type"[] DEFAULT NULL::"public"."profile_type"[], "p_eligibility" "public"."group_eligibility" DEFAULT NULL::"public"."group_eligibility", "p_eligible_profile_types" "public"."profile_type"[] DEFAULT NULL::"public"."profile_type"[], "p_eligible_cohorts" smallint[] DEFAULT NULL::smallint[], "p_default_notification_level" "public"."group_notification_level" DEFAULT 'all'::"public"."group_notification_level", "p_identity_policy" "public"."group_identity_policy" DEFAULT 'optional_anonymous'::"public"."group_identity_policy", "p_posting_policy" "public"."group_posting_policy" DEFAULT 'members'::"public"."group_posting_policy", "p_hide_staff_roles" boolean DEFAULT false) RETURNS TABLE("group_id" "uuid", "slug" "text")
     LANGUAGE "plpgsql" SECURITY DEFINER
@@ -1424,10 +1590,8 @@ begin
   end if;
 
   -- 공식 그룹은 이전 뒤 멤버십을 동기화한다. 동기화 잠금을 그룹 행보다 먼저 잡아 프로필 동기화와
-  -- 잠금 순서를 맞춘다.
-  if exists (select 1 from public.groups where id = p_group_id and kind = 'official') then
-    perform private.lock_official_group_memberships();
-  end if;
+  -- 잠금 순서를 맞춘다. 행을 기다리는 사이 공식으로 전환될 수 있어(§7.21) 종류와 관계없이 잡는다.
+  perform private.lock_official_group_memberships();
 
   perform 1 from public.groups where id = p_group_id for update;
 
@@ -1634,14 +1798,14 @@ begin
     if target_group.id is null then
       raise exception 'group not found' using errcode = 'P0002';
     end if;
-    if target_group.kind <> 'official' then
-      raise exception 'only official groups have an eligibility target' using errcode = '55000';
+    -- 비공식 그룹은 공식 전환(§7.21) 전에 동기화될 인원을 센다. 전환과 같이 그 그룹 운영진만 센다.
+    if target_group.kind = 'unofficial' and not private.can_manage_group(p_group_id) then
+      raise exception 'group administrator required' using errcode = '42501';
     end if;
     candidate := target_group;
-  else
-    -- 생성 전 확인 단계(§7.7)는 아직 없는 그룹의 가입 인원을 센다.
-    candidate.kind := 'official';
   end if;
+  -- 생성 전 확인 단계(§7.7)는 아직 없는 그룹의 가입 인원을 센다.
+  candidate.kind := 'official';
 
   select target.eligibility, target.profile_types, target.cohorts
   into candidate.eligibility, candidate.eligible_profile_types, candidate.eligible_cohorts
@@ -2136,6 +2300,12 @@ GRANT ALL ON FUNCTION "public"."update_group_member_role"("p_group_id" "uuid", "
 
 REVOKE ALL ON FUNCTION "public"."update_group_settings"("p_group_id" "uuid", "p_name" "text", "p_description" "text", "p_visibility" "public"."group_visibility", "p_join_method" "public"."group_join_method", "p_audience_profile_types" "public"."profile_type"[], "p_default_notification_level" "public"."group_notification_level", "p_identity_policy" "public"."group_identity_policy", "p_posting_policy" "public"."group_posting_policy", "p_hide_staff_roles" boolean) FROM PUBLIC;
 GRANT ALL ON FUNCTION "public"."update_group_settings"("p_group_id" "uuid", "p_name" "text", "p_description" "text", "p_visibility" "public"."group_visibility", "p_join_method" "public"."group_join_method", "p_audience_profile_types" "public"."profile_type"[], "p_default_notification_level" "public"."group_notification_level", "p_identity_policy" "public"."group_identity_policy", "p_posting_policy" "public"."group_posting_policy", "p_hide_staff_roles" boolean) TO "authenticated";
+
+REVOKE ALL ON FUNCTION "public"."convert_group_to_official"("p_group_id" "uuid", "p_eligibility" "public"."group_eligibility", "p_eligible_profile_types" "public"."profile_type"[], "p_eligible_cohorts" smallint[]) FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."convert_group_to_official"("p_group_id" "uuid", "p_eligibility" "public"."group_eligibility", "p_eligible_profile_types" "public"."profile_type"[], "p_eligible_cohorts" smallint[]) TO "authenticated";
+
+REVOKE ALL ON FUNCTION "public"."convert_group_to_unofficial"("p_group_id" "uuid", "p_visibility" "public"."group_visibility", "p_join_method" "public"."group_join_method", "p_audience_profile_types" "public"."profile_type"[]) FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."convert_group_to_unofficial"("p_group_id" "uuid", "p_visibility" "public"."group_visibility", "p_join_method" "public"."group_join_method", "p_audience_profile_types" "public"."profile_type"[]) TO "authenticated";
 
 REVOKE ALL ON FUNCTION "public"."preview_official_group_eligibility"("p_group_id" "uuid", "p_eligibility" "public"."group_eligibility", "p_eligible_profile_types" "public"."profile_type"[], "p_eligible_cohorts" smallint[]) FROM PUBLIC;
 GRANT ALL ON FUNCTION "public"."preview_official_group_eligibility"("p_group_id" "uuid", "p_eligibility" "public"."group_eligibility", "p_eligible_profile_types" "public"."profile_type"[], "p_eligible_cohorts" smallint[]) TO "authenticated";

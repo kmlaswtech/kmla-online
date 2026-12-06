@@ -2044,6 +2044,27 @@ export type Database = {
         }
         Returns: number
       }
+      convert_group_to_official: {
+        Args: {
+          p_eligibility: Database["public"]["Enums"]["group_eligibility"]
+          p_eligible_cohorts: number[]
+          p_eligible_profile_types: Database["public"]["Enums"]["profile_type"][]
+          p_group_id: string
+        }
+        Returns: {
+          added_count: number
+          removed_count: number
+        }[]
+      }
+      convert_group_to_unofficial: {
+        Args: {
+          p_audience_profile_types: Database["public"]["Enums"]["profile_type"][]
+          p_group_id: string
+          p_join_method: Database["public"]["Enums"]["group_join_method"]
+          p_visibility: Database["public"]["Enums"]["group_visibility"]
+        }
+        Returns: undefined
+      }
       create_group: {
         Args: {
           p_audience_profile_types?: Database["public"]["Enums"]["profile_type"][]
@@ -4099,6 +4120,7 @@ export type Database = {
         | "post_mentioned"
         | "comment_mentioned"
         | "poked"
+        | "group_kind_changed"
       post_attachment_status: "pending" | "ready" | "deleted"
       post_identity: "identified" | "anonymous" | "staff"
       post_kind: "group" | "profile"
@@ -4311,6 +4333,7 @@ export const Constants = {
         "post_mentioned",
         "comment_mentioned",
         "poked",
+        "group_kind_changed",
       ],
       post_attachment_status: ["pending", "ready", "deleted"],
       post_identity: ["identified", "anonymous", "staff"],
