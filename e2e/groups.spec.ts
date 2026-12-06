@@ -36,6 +36,13 @@ test("그룹 홈, 찾기, 공개 상세가 실제 데이터로 이어진다", as
   ).toBeVisible();
   await expect(page.getByRole("link", { name: "그룹 찾아보기" })).toBeVisible();
   await page.getByRole("link", { name: "학교 공지" }).click();
+  // 목록 행에도 같은 공식 배지가 있어 배지만으로는 상세 도착을 확인할 수 없다. 이동이 끝나기 전에
+  // 아래 goto가 시작되면 WebKit이 중단된 route module import를 실패로 보고, React Router가
+  // 그 실패를 받아 /groups를 새로고침해 goto를 끊는다.
+  await expect(page).toHaveURL(/\/groups\/school-notices$/);
+  await expect(
+    page.getByRole("heading", { name: "학교 공지", exact: true }).last(),
+  ).toBeVisible();
   await expect(page.getByRole("img", { name: "공식 그룹" })).toBeVisible();
 
   await page.goto("/groups/discover");
