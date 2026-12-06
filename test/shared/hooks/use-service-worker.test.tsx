@@ -9,6 +9,8 @@ import {
 
 interface WorkboxEvent {
   isUpdate?: boolean;
+  sw?: object;
+  wasWaitingBeforeRegister?: boolean;
 }
 type EventListener = (event: WorkboxEvent) => void;
 
@@ -157,6 +159,43 @@ describe("useServiceWorker", () => {
     act(() => shared.current.applyUpdate());
     expect(workbox.messageSkipWaiting).toHaveBeenCalledOnce();
     expect(shared.current.applyingUpdate).toBe(true);
+  });
+
+  it("첫 설치를 마치는 워커가 등록 직후 대기 중으로 보여도 새 버전으로 알리지 않는다", async () => {
+    // Firefox는 설치 중에 다른 문서가 부른 `register()`를 설치가 끝날 때까지 미룬다. 그래서 첫 워커가
+    // 활성화되기 직전 대기 자리에 잠깐 있을 때 workbox가 그 워커를 "이미 대기 중"으로 알린다.
+    const { emit, result } = await setupHook();
+    const firstWorker = {};
+    Object.defineProperty(navigator, "serviceWorker", {
+      configurable: true,
+      value: {
+        getRegistration: vi
+          .fn()
+          .mockResolvedValue({ active: firstWorker, waiting: null }),
+      },
+    });
+
+    emit("waiting", { sw: firstWorker, wasWaitingBeforeRegister: true });
+    await act(() => new Promise((resolve) => setTimeout(resolve, 0)));
+
+    expect(result.current.updateReady).toBe(false);
+  });
+
+  it("옛 워커가 활성인 채 등록 전부터 대기 중인 새 빌드는 알린다", async () => {
+    const { emit, result } = await setupHook();
+    const newWorker = {};
+    Object.defineProperty(navigator, "serviceWorker", {
+      configurable: true,
+      value: {
+        getRegistration: vi
+          .fn()
+          .mockResolvedValue({ active: {}, waiting: newWorker }),
+      },
+    });
+
+    emit("waiting", { sw: newWorker, wasWaitingBeforeRegister: true });
+
+    await waitFor(() => expect(result.current.updateReady).toBe(true));
   });
 
   it("첫 설치에서 현재 페이지를 새로고침하지 않는다", async () => {

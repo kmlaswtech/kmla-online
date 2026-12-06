@@ -135,13 +135,32 @@ export function useServiceWorker(reload = reloadPage) {
       });
       wbRef.current = wb;
 
-      wb.addEventListener("waiting", () => {
+      const announceWaiting = () => {
         clearApplyTimeout();
         updateAcceptedRef.current = false;
         updateAppliedElsewhereRef.current = false;
         setApplyingUpdate(false);
         setUpdateAppliedElsewhere(false);
         setUpdateReady(true);
+      };
+      wb.addEventListener("waiting", (event) => {
+        if (!event.wasWaitingBeforeRegister) {
+          announceWaiting();
+          return;
+        }
+        // Firefox는 설치 중에 다른 문서가 부른 `register()`를 설치가 끝날 때까지 미룬다. 그 순간 첫 워커가
+        // 활성화되기 직전 대기 자리에 잠깐 있어 workbox가 이를 대기 중인 업데이트로 알린다. 업데이트라면
+        // 그 워커와 다른 옛 워커가 활성 상태이므로, 그때만 새 버전으로 알린다.
+        void navigator.serviceWorker.getRegistration().then(
+          (registration) => {
+            if (cancelled) return;
+            const active = registration?.active;
+            if (active && active !== event.sw) announceWaiting();
+          },
+          () => {
+            // 등록을 읽지 못하면 첫 설치와 구분할 수 없다. 진짜 업데이트라면 다음 문서가 등록할 때 다시 대기 중으로 알려진다.
+          },
+        );
       });
       wb.addEventListener("controlling", (event) => {
         // Only updates that this tab accepted may interrupt the current page
