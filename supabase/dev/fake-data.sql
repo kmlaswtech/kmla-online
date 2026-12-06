@@ -52,7 +52,8 @@ where pub_id like 'fake-p%';
 
 -- 그룹 12개. 1–8은 내가 속한 그룹(1·2는 내가 소유), 9–12는 둘러보기에만 보인다.
 insert into public.groups (
-  id, slug, kind, name, description, join_policy, identity_policy, posting_policy, created_by
+  id, slug, kind, name, description, visibility, join_method, audience_profile_types,
+  identity_policy, posting_policy, created_by
 )
 select
   md5('fake-group-' || n)::uuid,
@@ -61,7 +62,9 @@ select
   (array['로딩 시험 동아리','긴 목록 클럽','사진 모임','코딩 스터디','밴드부','토론 모임',
          '독서회','영화 감상','등산 모임','보드게임','요리 연구회','천체 관측'])[n],
   '가짜 데이터 그룹입니다. 게시물·멤버 목록을 길게 채워 두었습니다.',
-  case when n = 2 then 'request' else 'open' end::public.group_join_policy,
+  case when n = 2 then 'private' else 'public' end::public.group_visibility,
+  case when n = 2 then 'approval' else 'open' end::public.group_join_method,
+  case when n = 2 then null else array['student', 'alumni']::public.profile_type[] end,
   case when n % 2 = 1 then 'optional_anonymous' else 'identified' end::public.group_identity_policy,
   'members',
   (select id from fake_viewer)

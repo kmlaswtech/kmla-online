@@ -27,6 +27,7 @@ import type {
   ProfileEditActionData,
   ProfileEditValues,
 } from "~/features/profiles/model/types";
+import { useUnsavedWork } from "~/shared/lib/unsaved-work";
 import { ConfirmDialog } from "~/shared/components/confirm-dialog";
 import { UserAvatar } from "~/shared/components/user-avatar";
 import { Button, buttonVariants } from "~/shared/ui/button";
@@ -95,6 +96,8 @@ export function ProfileEditScreen({
   }, [actionData, goBack, savedPubId]);
 
   const markDirty = () => setDirty(true);
+  // 필수 업데이트 창(§3.7)이 다시 불러오기 전에 한 번 미룰 수 있게 알린다. 저장하면 끈다.
+  useUnsavedWork("profile-edit", dirty && savedPubId === undefined);
 
   /**
    * 사진은 폼과 따로 바로 저장된다. 새로고침이 모든 캐시를 가장 확실히 비우지만, 고치던 값이 있으면

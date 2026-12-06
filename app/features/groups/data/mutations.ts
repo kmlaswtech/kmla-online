@@ -5,19 +5,45 @@ import type {
   GroupInviteProfileType,
   GroupMemberRole,
   GroupMediaSlot,
+  OfficialGroupEligibilityChange,
+  OfficialGroupEligibilityValues,
   UpdateGroupSettingsValues,
 } from "~/features/groups/model/types";
+import { parseCohortList } from "~/features/groups/model/validation";
 import { uploadGroupMedia } from "~/features/groups/data/files";
+import { eligibilityArgs } from "~/features/groups/data/rpc-args";
+import { sqlNull } from "~/shared/supabase/rpc";
 
 export async function createGroup(
   values: CreateGroupValues,
 ): Promise<{ groupId: string; slug: string }> {
+  const official = values.kind === "official";
   const { data, error } = await getSupabase().rpc("create_group", {
     p_kind: values.kind,
     p_name: values.name,
     p_description: values.description,
     p_slug: values.slug || undefined,
-    p_join_policy: values.joinPolicy,
+    ...(official
+      ? {
+          p_eligibility: values.eligibility,
+          p_eligible_profile_types:
+            values.eligibility === "profile_types"
+              ? values.eligibleProfileTypes
+              : undefined,
+          p_eligible_cohorts:
+            values.eligibility === "cohorts"
+              ? (parseCohortList(values.eligibleCohorts) ?? [])
+              : undefined,
+        }
+      : {
+          p_visibility: values.visibility,
+          p_join_method: values.joinMethod,
+          p_audience_profile_types:
+            values.visibility === "public"
+              ? values.audienceProfileTypes
+              : undefined,
+        }),
+    p_default_notification_level: values.defaultNotificationLevel,
     p_identity_policy: values.identityPolicy,
     p_posting_policy: values.postingPolicy,
     p_hide_staff_roles: values.hideStaffRoles,
@@ -163,12 +189,32 @@ export async function updateGroupSettings(
     p_group_id: groupId,
     p_name: values.name,
     p_description: values.description,
-    p_join_policy: values.joinPolicy,
+    p_visibility: sqlNull(values.visibility),
+    p_join_method: sqlNull(values.joinMethod),
+    p_audience_profile_types: sqlNull(values.audienceProfileTypes),
+    p_default_notification_level: values.defaultNotificationLevel,
     p_identity_policy: values.identityPolicy,
     p_posting_policy: values.postingPolicy,
     p_hide_staff_roles: values.hideStaffRoles,
   });
   if (error) throw error;
+}
+
+/** 가입 대상을 바꾸고 멤버십을 바로 맞춘다(§7.1). 앱 관리자만 부를 수 있다. */
+export async function updateOfficialGroupEligibility(
+  groupId: string,
+  values: OfficialGroupEligibilityValues,
+): Promise<OfficialGroupEligibilityChange> {
+  const { data, error } = await getSupabase().rpc(
+    "update_official_group_eligibility",
+    { p_group_id: groupId, ...eligibilityArgs(values) },
+  );
+  if (error) throw error;
+  const counts = data?.[0];
+  return {
+    addedCount: counts?.added_count ?? 0,
+    removedCount: counts?.removed_count ?? 0,
+  };
 }
 
 export async function replaceGroupMedia(

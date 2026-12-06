@@ -221,38 +221,34 @@ describe("NotificationSettings", () => {
         groupPreferences={[
           {
             groupId: "11111111-1111-4111-8111-111111111111",
-            groupName: "기본값 공식 그룹",
-            groupKind: "official",
-            level: "all",
-            contentPushEnabled: true,
-            newPostPushEnabled: false,
+            groupName: "기본값 그대로인 그룹",
+            defaultLevel: "all",
+            level: null,
           },
           {
             groupId: "22222222-2222-4222-8222-222222222222",
-            groupName: "기본값 비공식 그룹",
-            groupKind: "unofficial",
-            level: "direct",
-            contentPushEnabled: true,
-            newPostPushEnabled: false,
+            groupName: "직접 관련이 기본인 그룹",
+            defaultLevel: "direct",
+            level: null,
           },
           {
             groupId: "33333333-3333-4333-8333-333333333333",
             groupName: "직접 바꾼 그룹",
-            groupKind: "unofficial",
-            level: "none",
-            contentPushEnabled: false,
-            newPostPushEnabled: false,
+            defaultLevel: "all",
+            level: "direct",
           },
         ]}
       />
     ));
 
     expect(screen.getByText("직접 바꾼 그룹")).toBeInTheDocument();
-    expect(screen.queryByText("기본값 공식 그룹")).not.toBeInTheDocument();
-    expect(screen.queryByText("기본값 비공식 그룹")).not.toBeInTheDocument();
+    expect(screen.queryByText("기본값 그대로인 그룹")).not.toBeInTheDocument();
+    expect(
+      screen.queryByText("직접 관련이 기본인 그룹"),
+    ).not.toBeInTheDocument();
   });
 
-  it("shows inbox and group Push controls independently", () => {
+  it("sets each group's inbox and Push together with one level", () => {
     renderRoute(() => (
       <NotificationSettings
         initialPreferences={preferences}
@@ -260,32 +256,25 @@ describe("NotificationSettings", () => {
         groupPreferences={[
           {
             groupId: "11111111-1111-4111-8111-111111111111",
-            groupName: "채널 분리 그룹",
-            groupKind: "official",
-            level: "all",
-            contentPushEnabled: false,
-            newPostPushEnabled: true,
+            groupName: "한 단계 그룹",
+            defaultLevel: "all",
+            level: "direct",
           },
         ]}
       />
     ));
 
     expect(
-      screen.getByText("앱 알림함과 기기 알림을 각각 설정할 수 있습니다."),
+      screen.getByText(
+        "그룹 알림 수준은 앱 알림함과 기기 알림에 함께 적용됩니다.",
+      ),
     ).toBeVisible();
     expect(
-      screen.getByRole("combobox", { name: "채널 분리 그룹 알림 수준" }),
+      screen.getByRole("combobox", { name: "한 단계 그룹 알림 수준" }),
     ).toBeInTheDocument();
     expect(
-      screen.getByRole("switch", {
-        name: "채널 분리 그룹 관련 활동 기기 알림",
-      }),
-    ).not.toBeChecked();
-    expect(
-      screen.getByRole("switch", {
-        name: "채널 분리 그룹 새 게시물 기기 알림",
-      }),
-    ).toBeChecked();
+      screen.queryByRole("switch", { name: /한 단계 그룹/ }),
+    ).not.toBeInTheDocument();
   });
 
   it("summarizes what the current settings actually deliver", () => {

@@ -28,3 +28,17 @@ describe("group search input", () => {
     expect(hasMinimumGroupSearchLength("  한  ")).toBe(true);
   });
 });
+
+describe("group role errors", () => {
+  it("explains that an app admin's official group role is fixed", () => {
+    expect(
+      getGroupErrorMessage({
+        code: "42501",
+        message: "app administrators keep their official group role",
+      }),
+    ).toBe("앱 관리자의 공식 그룹 역할은 바꿀 수 없습니다.");
+    expect(getGroupErrorMessage({ code: "42501", message: "other" })).toBe(
+      "이 작업을 수행할 권한이 없습니다.",
+    );
+  });
+});

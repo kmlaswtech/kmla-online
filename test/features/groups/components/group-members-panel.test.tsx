@@ -15,6 +15,7 @@ const member: GroupMember = {
   name: "홍길동",
   avatar_path: null,
   avatar_url: null,
+  role_locked: false,
 };
 
 function SearchTestScreen() {
@@ -130,6 +131,46 @@ describe("GroupMembersPanel", () => {
     await user.click(screen.getByRole("button", { name: "홍길동 역할 관리" }));
     await user.click(await screen.findByText("소유권 이전"));
     expect(screen.getByRole("dialog")).toHaveTextContent("그룹 소유권 이전");
+  });
+
+  // 공식 그룹에서 앱 관리자의 역할은 바꿀 수 없다(ADR-0004). 소유권은 이전받을 수 있다.
+  it("offers only ownership transfer for an app admin in an official group", async () => {
+    const { user } = renderRoute(() => (
+      <GroupMembersPanel
+        groupId="group-1"
+        viewerRole="owner"
+        initialPage={{
+          members: [{ ...member, role: "admin", role_locked: true }],
+          nextCursor: null,
+        }}
+        memberCount={1}
+      />
+    ));
+
+    await user.click(screen.getByRole("button", { name: "홍길동 역할 관리" }));
+    expect(await screen.findByText("소유권 이전")).toBeVisible();
+    expect(screen.queryByText("역할 변경")).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("menuitem", { name: "멤버" }),
+    ).not.toBeInTheDocument();
+  });
+
+  it("hides role controls from an administrator for an app admin", () => {
+    renderRoute(() => (
+      <GroupMembersPanel
+        groupId="group-1"
+        viewerRole="admin"
+        initialPage={{
+          members: [{ ...member, role: "admin", role_locked: true }],
+          nextCursor: null,
+        }}
+        memberCount={1}
+      />
+    ));
+
+    expect(
+      screen.queryByRole("button", { name: "홍길동 역할 관리" }),
+    ).not.toBeInTheDocument();
   });
 
   it("confirms a role change before submitting it", async () => {

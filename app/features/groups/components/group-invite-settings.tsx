@@ -53,7 +53,7 @@ export function InviteSettings({
   const pending = fetcher.state !== "idle";
   const hasAllowedProfileType = allowedProfileTypes.length > 0;
 
-  // 공식 그룹에는 초대할 사람이 없다. 승인된 재학생은 트리거로 자동 가입한다.
+  // 공식 그룹에는 초대할 사람이 없다. 가입 대상은 트리거로 자동 가입한다(§7.1).
   if (group.kind === "official") return null;
   if (group.member_role !== "owner" && group.member_role !== "admin") {
     return null;

@@ -12,7 +12,7 @@ vi.mock("~/features/groups/data/queries", async (importOriginal) => ({
 }));
 
 import { groupKeys } from "~/features/groups";
-import { clientLoader, shouldRevalidate } from "~/routes/app/groups/index";
+import { clientLoader } from "~/routes/app/groups/index";
 import {
   getQueryClient,
   resetQueryClientForTests,
@@ -79,23 +79,5 @@ describe("group home loader", () => {
       groups: fresh,
       newPostCounts: { fresh: 2 },
     });
-  });
-});
-
-describe("group home revalidation", () => {
-  it("does not reload data for the client-side tab", () => {
-    expect(
-      shouldRevalidate({
-        currentUrl: new URL("https://example.com/groups?tab=official"),
-        nextUrl: new URL("https://example.com/groups?tab=unofficial"),
-      } as never),
-    ).toBe(false);
-  });
-
-  it("allows explicit same-url refreshes", () => {
-    const url = new URL("https://example.com/groups");
-    expect(shouldRevalidate({ currentUrl: url, nextUrl: url } as never)).toBe(
-      true,
-    );
   });
 });

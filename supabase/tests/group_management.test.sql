@@ -93,7 +93,7 @@ select ok(
   'anonymous users cannot execute roster RPCs'
 );
 select ok(
-  has_function_privilege('authenticated', 'public.update_group_settings(uuid,text,text,public.group_join_policy,public.group_identity_policy,public.group_posting_policy,boolean)', 'EXECUTE'),
+  has_function_privilege('authenticated', 'public.update_group_settings(uuid,text,text,public.group_visibility,public.group_join_method,public.profile_type[],public.group_notification_level,public.group_identity_policy,public.group_posting_policy,boolean)', 'EXECUTE'),
   'settings RPC is explicitly granted to authenticated users'
 );
 
@@ -220,7 +220,8 @@ select lives_ok(
   $$select * from public.update_group_settings(
     '20000000-0000-0000-0000-000000000003',
     '메이커스 랩', '개발, 로보틱스, 제작 프로젝트를 함께 진행합니다.',
-    'open', 'optional_anonymous', 'members', true
+    'public', 'open', array['student', 'alumni']::public.profile_type[], 'all',
+    'optional_anonymous', 'members', true
   )$$,
   'owner can hide staff roles from the roster'
 );
@@ -356,11 +357,11 @@ select ok(
 select throws_ok(
   $$select * from public.update_group_settings(
     '20000000-0000-0000-0000-000000000004',
-    '기숙사 이야기', '', 'open', 'optional_anonymous', 'members', false
+    '기숙사 이야기', '', 'public', 'open', array['student', 'alumni']::public.profile_type[], 'all', 'optional_anonymous', 'members', false
   )$$,
   '55000',
   'pending join requests must be resolved first',
-  'pending requests block moving away from request policy'
+  'pending requests block moving to free joining'
 );
 select lives_ok(
   $$select public.reject_group_join_request(
@@ -402,7 +403,7 @@ set local role authenticated;
 select lives_ok(
   $$select * from public.update_group_settings(
     '20000000-0000-0000-0000-000000000004',
-    '새 기숙사 이야기', '새 설명', 'open', 'optional_anonymous', 'staff', false
+    '새 기숙사 이야기', '새 설명', 'public', 'open', array['student', 'alumni']::public.profile_type[], 'all', 'optional_anonymous', 'staff', false
   )$$,
   'settings can change after requests are resolved'
 );
@@ -502,14 +503,14 @@ select is(
 select lives_ok(
   $$select * from public.update_group_settings(
     '20000000-0000-0000-0000-000000000003',
-    '메이커스 랩', '실명 전용 전환', 'open', 'identified', 'members', true
+    '메이커스 랩', '실명 전용 전환', 'public', 'open', array['student', 'alumni']::public.profile_type[], 'all', 'identified', 'members', true
   )$$,
   'admin can change group settings'
 );
 select throws_ok(
   $$select * from public.update_group_settings(
     '20000000-0000-0000-0000-000000000003',
-    '메이커스 랩', '비공개 복귀', 'invite_only', 'identified', 'members', true
+    '메이커스 랩', '비공개 복귀', 'private', 'approval', null, 'all', 'identified', 'members', true
   )$$,
   '55000',
   'public groups cannot become private',
@@ -518,26 +519,26 @@ select throws_ok(
 select lives_ok(
   $$select * from public.update_group_settings(
     '20000000-0000-0000-0000-000000000001',
-    '학교 공지', '기본 정보 변경', 'open', 'identified', 'staff', false
+    '학교 공지', '기본 정보 변경', null, null, null, 'all', 'identified', 'staff', false
   )$$,
   'an official group admin can save its settings'
 );
--- 공식 그룹은 공개 그룹이고, 공개 그룹은 비공개 정책으로 갈 수 없다(§7.5).
+-- 공식 그룹은 자동 가입만 있어 공개 여부와 가입 방식을 받지 않는다(§7.1).
 select throws_ok(
   $$select * from public.update_group_settings(
     '20000000-0000-0000-0000-000000000001',
-    '학교 공지', '정책 변경', 'request', 'identified', 'staff', false
+    '학교 공지', '정책 변경', 'private', 'approval', null, 'all', 'identified', 'staff', false
   )$$,
-  '55000', 'public groups cannot become private',
-  'an official group cannot become a private request group'
+  '22023', 'official groups have no visibility or joining method',
+  'an official group cannot become a private approval group'
 );
 select is(
-  (select join_policy from public.groups where id = '20000000-0000-0000-0000-000000000001'),
-  'open'::public.group_join_policy,
-  'the official group stays open'
+  (select visibility from public.groups where id = '20000000-0000-0000-0000-000000000001'),
+  null::public.group_visibility,
+  'the official group keeps no visibility'
 );
 
--- 정책은 바꿀 수 있어도 그룹 자체를 없앨 수는 없다. 승인된 재학생이 자동으로 가입하는 공간이
+-- 정책은 바꿀 수 있어도 그룹 자체를 없앨 수는 없다. 가입 대상이 자동으로 가입하는 공간이
 -- 일반 그룹 운영 권한으로 사라지면 안 된다.
 reset role;
 select set_config('request.jwt.claim.sub', '10000000-0000-0000-0000-000000000004', true);
@@ -554,7 +555,7 @@ set local role authenticated;
 select lives_ok(
   $$select * from public.update_group_settings(
     '20000000-0000-0000-0000-000000000001',
-    '학교 공지', '선택 익명 전환', 'open', 'optional_anonymous', 'staff', false
+    '학교 공지', '선택 익명 전환', null, null, null, 'all', 'optional_anonymous', 'staff', false
   )$$,
   'an official group can enable optional anonymity'
 );
@@ -567,7 +568,7 @@ select is(
 select lives_ok(
   $$select * from public.update_group_settings(
     '20000000-0000-0000-0000-000000000003',
-    '메이커스 랩', '선택 익명 복귀', 'open', 'optional_anonymous', 'members', true
+    '메이커스 랩', '선택 익명 복귀', 'public', 'open', array['student', 'alumni']::public.profile_type[], 'all', 'optional_anonymous', 'members', true
   )$$,
   'identity policy can change back to optional-anonymous'
 );
@@ -588,7 +589,7 @@ set local role authenticated;
 select throws_ok(
   $$select * from public.update_group_settings(
     '20000000-0000-0000-0000-000000000003',
-    '권한 없음', '', 'open', 'identified', 'members', true
+    '권한 없음', '', 'public', 'open', array['student', 'alumni']::public.profile_type[], 'all', 'identified', 'members', true
   )$$,
   '42501',
   'group administrator required',
@@ -757,7 +758,7 @@ select ok(
 
 reset role;
 insert into public.groups (
-  id, slug, slug_is_custom, kind, name, description, join_policy,
+  id, slug, slug_is_custom, kind, name, description, eligibility, eligible_profile_types,
   identity_policy, posting_policy, created_by
 )
 values (
@@ -767,7 +768,8 @@ values (
   'official',
   '교사 관리자 삭제 그룹',
   '',
-  'open',
+  'profile_types',
+  array['student']::public.profile_type[],
   'identified',
   'staff',
   (select id from public.profiles where pub_id = 'kim-admin')
@@ -784,17 +786,17 @@ set local role authenticated;
 select is(
   (select count(*) from public.groups where id = '50000000-0000-0000-0000-000000000006'),
   1::bigint,
-  'a teacher app admin can read an official group without membership'
+  'a teacher app admin can read the official group'
 );
 select is(
   (
-    select count(*)
+    select role
     from public.group_memberships
     where group_id = '50000000-0000-0000-0000-000000000006'
       and profile_id = private.current_profile_id()
   ),
-  0::bigint,
-  'the teacher app admin is not a member of the official group'
+  'admin'::public.group_member_role,
+  'a teacher app admin is a group admin of every official group (ADR-0004)'
 );
 select lives_ok(
   $$select public.delete_group('50000000-0000-0000-0000-000000000006')$$,

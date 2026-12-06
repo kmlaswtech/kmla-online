@@ -2,14 +2,12 @@ import { BadgeCheckIcon, Globe2Icon, LockIcon } from "lucide-react";
 
 import { GroupAvatar } from "~/features/groups/components/group-avatar";
 import { GroupDetailActions } from "~/features/groups/components/group-detail-actions";
-import { isPrivateJoinPolicy } from "~/features/groups/model/format";
 import type { GroupDetail } from "~/features/groups/model/types";
 import { Tooltip, TooltipContent, TooltipTrigger } from "~/shared/ui/tooltip";
 
 export function GroupDetailHero({
   group,
   profileId,
-  isTeacher,
   canAccessSettings,
   onSelectPosts,
   onSelectMembers,
@@ -18,7 +16,6 @@ export function GroupDetailHero({
 }: {
   group: GroupDetail;
   profileId: number;
-  isTeacher: boolean;
   canAccessSettings: boolean;
   onSelectPosts: () => void;
   onSelectMembers: () => void;
@@ -26,7 +23,7 @@ export function GroupDetailHero({
   onSelectReports: () => void;
 }) {
   const isMember = group.membership_state === "member";
-  const isPrivate = isPrivateJoinPolicy(group.join_policy);
+  const isPrivate = group.visibility === "private";
   const VisibilityIcon = isPrivate ? LockIcon : Globe2Icon;
 
   return (
@@ -83,8 +80,14 @@ export function GroupDetailHero({
             ) : null}
           </div>
           <p className="mt-1 flex items-center gap-1.5 text-sm text-muted-foreground">
-            <VisibilityIcon aria-hidden className="size-3.5 shrink-0" />
-            {isPrivate ? "비공개 그룹" : "공개 그룹"} ·{" "}
+            {group.kind === "official" ? (
+              "공식 그룹 · "
+            ) : (
+              <>
+                <VisibilityIcon aria-hidden className="size-3.5 shrink-0" />
+                {isPrivate ? "비공개 그룹" : "공개 그룹"} ·{" "}
+              </>
+            )}
             {isMember ? (
               <button
                 type="button"
@@ -101,7 +104,6 @@ export function GroupDetailHero({
         <GroupDetailActions
           group={group}
           profileId={profileId}
-          isTeacher={isTeacher}
           canAccessSettings={canAccessSettings}
           onSelectSettings={onSelectSettings}
           onSelectReports={onSelectReports}

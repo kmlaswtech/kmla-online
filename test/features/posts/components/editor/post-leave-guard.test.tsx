@@ -1,9 +1,13 @@
 import { screen, waitFor } from "@testing-library/react";
 import { useRef } from "react";
 import { Link } from "react-router";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { PostLeaveGuard } from "~/features/posts/components/editor/post-leave-guard";
+import {
+  hasUnsavedWork,
+  resetUnsavedWorkForTests,
+} from "~/shared/lib/unsaved-work";
 import { renderRoute } from "../../../../router";
 
 function Editor({
@@ -37,6 +41,22 @@ function renderEditor(props: Parameters<typeof Editor>[0]) {
 }
 
 describe("PostLeaveGuard", () => {
+  afterEach(() => resetUnsavedWorkForTests());
+
+  // 필수 업데이트 창(§3.7)이 작성 중인 글을 알고 한 번 미룰 수 있게 한다.
+  it("announces a dirty draft as unsaved work", () => {
+    const { unmount } = renderEditor({ dirty: true, discard: vi.fn() });
+    expect(hasUnsavedWork()).toBe(true);
+
+    unmount();
+    expect(hasUnsavedWork()).toBe(false);
+  });
+
+  it("stops announcing unsaved work while the draft is being saved", () => {
+    renderEditor({ dirty: true, saving: true, discard: vi.fn() });
+    expect(hasUnsavedWork()).toBe(false);
+  });
+
   it("does not block navigation while nothing is dirty", async () => {
     const { user } = renderEditor({ dirty: false, discard: vi.fn() });
 

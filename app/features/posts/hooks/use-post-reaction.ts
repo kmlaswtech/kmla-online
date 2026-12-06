@@ -1,6 +1,6 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
-import { toast } from "sonner";
+import { toast } from "~/shared/lib/toast";
 
 import { patchPostEngagement } from "~/features/posts/data/cache";
 import { usePostEngagement } from "~/features/posts/hooks/use-post-engagement";

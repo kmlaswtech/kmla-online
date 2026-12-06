@@ -613,12 +613,11 @@ export type Database = {
       }
       group_memberships: {
         Row: {
-          content_push_enabled: boolean
           group_id: string
           id: string
           joined_at: string
-          new_post_push_enabled: boolean
-          notification_level: Database["public"]["Enums"]["group_notification_level"]
+          notification_level:
+            Database["public"]["Enums"]["group_notification_level"] | null
           pinned_at: string | null
           posts_visited_at: string
           profile_id: number
@@ -626,24 +625,22 @@ export type Database = {
         }
         ComputedFields: never
         Insert: {
-          content_push_enabled?: boolean
           group_id: string
           id?: string
           joined_at?: string
-          new_post_push_enabled?: boolean
-          notification_level?: Database["public"]["Enums"]["group_notification_level"]
+          notification_level?:
+            Database["public"]["Enums"]["group_notification_level"] | null
           pinned_at?: string | null
           posts_visited_at?: string
           profile_id: number
           role?: Database["public"]["Enums"]["group_member_role"]
         }
         Update: {
-          content_push_enabled?: boolean
           group_id?: string
           id?: string
           joined_at?: string
-          new_post_push_enabled?: boolean
-          notification_level?: Database["public"]["Enums"]["group_notification_level"]
+          notification_level?:
+            Database["public"]["Enums"]["group_notification_level"] | null
           pinned_at?: string | null
           posts_visited_at?: string
           profile_id?: number
@@ -668,15 +665,22 @@ export type Database = {
       }
       groups: {
         Row: {
+          audience_profile_types:
+            Database["public"]["Enums"]["profile_type"][] | null
           cover_path: string | null
           created_at: string
           created_by: number
+          default_notification_level: Database["public"]["Enums"]["group_notification_level"]
           description: string
+          eligibility: Database["public"]["Enums"]["group_eligibility"] | null
+          eligible_cohorts: number[] | null
+          eligible_profile_types:
+            Database["public"]["Enums"]["profile_type"][] | null
           hide_staff_roles: boolean
           icon_path: string | null
           id: string
           identity_policy: Database["public"]["Enums"]["group_identity_policy"]
-          join_policy: Database["public"]["Enums"]["group_join_policy"]
+          join_method: Database["public"]["Enums"]["group_join_method"] | null
           kind: Database["public"]["Enums"]["group_kind"]
           member_count: number
           name: string
@@ -685,18 +689,26 @@ export type Database = {
           slug: string
           slug_is_custom: boolean
           updated_at: string
+          visibility: Database["public"]["Enums"]["group_visibility"] | null
         }
         ComputedFields: never
         Insert: {
+          audience_profile_types?:
+            Database["public"]["Enums"]["profile_type"][] | null
           cover_path?: string | null
           created_at?: string
           created_by: number
+          default_notification_level?: Database["public"]["Enums"]["group_notification_level"]
           description?: string
+          eligibility?: Database["public"]["Enums"]["group_eligibility"] | null
+          eligible_cohorts?: number[] | null
+          eligible_profile_types?:
+            Database["public"]["Enums"]["profile_type"][] | null
           hide_staff_roles?: boolean
           icon_path?: string | null
           id?: string
           identity_policy: Database["public"]["Enums"]["group_identity_policy"]
-          join_policy: Database["public"]["Enums"]["group_join_policy"]
+          join_method?: Database["public"]["Enums"]["group_join_method"] | null
           kind: Database["public"]["Enums"]["group_kind"]
           member_count?: number
           name: string
@@ -705,17 +717,25 @@ export type Database = {
           slug: string
           slug_is_custom?: boolean
           updated_at?: string
+          visibility?: Database["public"]["Enums"]["group_visibility"] | null
         }
         Update: {
+          audience_profile_types?:
+            Database["public"]["Enums"]["profile_type"][] | null
           cover_path?: string | null
           created_at?: string
           created_by?: number
+          default_notification_level?: Database["public"]["Enums"]["group_notification_level"]
           description?: string
+          eligibility?: Database["public"]["Enums"]["group_eligibility"] | null
+          eligible_cohorts?: number[] | null
+          eligible_profile_types?:
+            Database["public"]["Enums"]["profile_type"][] | null
           hide_staff_roles?: boolean
           icon_path?: string | null
           id?: string
           identity_policy?: Database["public"]["Enums"]["group_identity_policy"]
-          join_policy?: Database["public"]["Enums"]["group_join_policy"]
+          join_method?: Database["public"]["Enums"]["group_join_method"] | null
           kind?: Database["public"]["Enums"]["group_kind"]
           member_count?: number
           name?: string
@@ -724,6 +744,7 @@ export type Database = {
           slug?: string
           slug_is_custom?: boolean
           updated_at?: string
+          visibility?: Database["public"]["Enums"]["group_visibility"] | null
         }
         Relationships: [
           {
@@ -2025,14 +2046,20 @@ export type Database = {
       }
       create_group: {
         Args: {
+          p_audience_profile_types?: Database["public"]["Enums"]["profile_type"][]
+          p_default_notification_level?: Database["public"]["Enums"]["group_notification_level"]
           p_description?: string
+          p_eligibility?: Database["public"]["Enums"]["group_eligibility"]
+          p_eligible_cohorts?: number[]
+          p_eligible_profile_types?: Database["public"]["Enums"]["profile_type"][]
           p_hide_staff_roles?: boolean
           p_identity_policy?: Database["public"]["Enums"]["group_identity_policy"]
-          p_join_policy?: Database["public"]["Enums"]["group_join_policy"]
+          p_join_method?: Database["public"]["Enums"]["group_join_method"]
           p_kind: Database["public"]["Enums"]["group_kind"]
           p_name: string
           p_posting_policy?: Database["public"]["Enums"]["group_posting_policy"]
           p_slug?: string
+          p_visibility?: Database["public"]["Enums"]["group_visibility"]
         }
         Returns: {
           group_id: string
@@ -2169,7 +2196,7 @@ export type Database = {
           group_id: string
           icon_path: string
           identity_policy: Database["public"]["Enums"]["group_identity_policy"]
-          join_policy: Database["public"]["Enums"]["group_join_policy"]
+          join_method: Database["public"]["Enums"]["group_join_method"]
           member_count: number
           member_role: Database["public"]["Enums"]["group_member_role"]
           membership_state: string
@@ -2410,26 +2437,30 @@ export type Database = {
           expires_at: string
           group_id: string
           identity_policy: Database["public"]["Enums"]["group_identity_policy"]
-          join_policy: Database["public"]["Enums"]["group_join_policy"]
+          join_method: Database["public"]["Enums"]["group_join_method"]
           member_count: number
           name: string
           posting_policy: Database["public"]["Enums"]["group_posting_policy"]
           profile_type_allowed: boolean
           slug: string
+          visibility: Database["public"]["Enums"]["group_visibility"]
         }[]
       }
       get_group_link_preview: {
         Args: { p_slug: string }
         Returns: {
+          audience_allowed: boolean
+          audience_profile_types: Database["public"]["Enums"]["profile_type"][]
           description: string
           group_id: string
           identity_policy: Database["public"]["Enums"]["group_identity_policy"]
-          join_policy: Database["public"]["Enums"]["group_join_policy"]
+          join_method: Database["public"]["Enums"]["group_join_method"]
           member_count: number
           name: string
           posting_policy: Database["public"]["Enums"]["group_posting_policy"]
           requested_at: string
           slug: string
+          visibility: Database["public"]["Enums"]["group_visibility"]
         }[]
       }
       get_group_post: {
@@ -2463,6 +2494,10 @@ export type Database = {
           top_reactions: Database["public"]["Enums"]["post_reaction"][]
         }[]
       }
+      get_min_client_version: {
+        Args: Record<PropertyKey, never>
+        Returns: number
+      }
       get_my_application_rejection: {
         Args: Record<PropertyKey, never>
         Returns: {
@@ -2475,6 +2510,13 @@ export type Database = {
         Returns: {
           expires_at: string
           reason: string
+        }[]
+      }
+      get_my_group_last_posted_at: {
+        Args: Record<PropertyKey, never>
+        Returns: {
+          group_id: string
+          last_posted_at: string
         }[]
       }
       get_my_group_new_post_counts: {
@@ -2791,6 +2833,7 @@ export type Database = {
           name: string
           pub_id: string
           role: Database["public"]["Enums"]["group_member_role"]
+          role_locked: boolean
         }[]
       }
       list_group_pinned_posts: {
@@ -3435,6 +3478,18 @@ export type Database = {
           object_path: string
         }[]
       }
+      preview_official_group_eligibility: {
+        Args: {
+          p_eligibility: Database["public"]["Enums"]["group_eligibility"]
+          p_eligible_cohorts: number[]
+          p_eligible_profile_types: Database["public"]["Enums"]["profile_type"][]
+          p_group_id: string
+        }
+        Returns: {
+          added_count: number
+          removed_count: number
+        }[]
+      }
       publish_image_story: { Args: { p_story_id: number }; Returns: undefined }
       record_school_notice_sync: {
         Args: { p_error: string; p_notices: Json }
@@ -3715,12 +3770,10 @@ export type Database = {
           reactions: Json
         }[]
       }
-      set_my_group_notification_preferences: {
+      set_my_group_notification_level: {
         Args: {
-          p_content_push_enabled: boolean
           p_group_id: string
-          p_new_post_push_enabled: boolean
-          p_notification_level: Database["public"]["Enums"]["group_notification_level"]
+          p_level: Database["public"]["Enums"]["group_notification_level"]
         }
         Returns: undefined
       }
@@ -3838,22 +3891,28 @@ export type Database = {
       }
       update_group_settings: {
         Args: {
+          p_audience_profile_types: Database["public"]["Enums"]["profile_type"][]
+          p_default_notification_level: Database["public"]["Enums"]["group_notification_level"]
           p_description: string
           p_group_id: string
           p_hide_staff_roles: boolean
           p_identity_policy: Database["public"]["Enums"]["group_identity_policy"]
-          p_join_policy: Database["public"]["Enums"]["group_join_policy"]
+          p_join_method: Database["public"]["Enums"]["group_join_method"]
           p_name: string
           p_posting_policy: Database["public"]["Enums"]["group_posting_policy"]
+          p_visibility: Database["public"]["Enums"]["group_visibility"]
         }
         Returns: {
+          audience_profile_types: Database["public"]["Enums"]["profile_type"][]
+          default_notification_level: Database["public"]["Enums"]["group_notification_level"]
           description: string
           hide_staff_roles: boolean
           identity_policy: Database["public"]["Enums"]["group_identity_policy"]
-          join_policy: Database["public"]["Enums"]["group_join_policy"]
+          join_method: Database["public"]["Enums"]["group_join_method"]
           name: string
           posting_policy: Database["public"]["Enums"]["group_posting_policy"]
           updated_at: string
+          visibility: Database["public"]["Enums"]["group_visibility"]
         }[]
       }
       update_my_notification_preferences: {
@@ -3927,6 +3986,18 @@ export type Database = {
           isSetofReturn: false
         }
       }
+      update_official_group_eligibility: {
+        Args: {
+          p_eligibility: Database["public"]["Enums"]["group_eligibility"]
+          p_eligible_cohorts: number[]
+          p_eligible_profile_types: Database["public"]["Enums"]["profile_type"][]
+          p_group_id: string
+        }
+        Returns: {
+          added_count: number
+          removed_count: number
+        }[]
+      }
       update_post_comment: {
         Args: {
           p_body: string
@@ -3972,16 +4043,18 @@ export type Database = {
       comment_image_status: "pending" | "finalized" | "ready" | "deleted"
       conversation_notification_level: "all" | "mentions" | "off"
       conversation_type: "direct" | "group"
+      group_eligibility: "everyone" | "profile_types" | "cohorts"
       group_identity_policy: "identified" | "optional_anonymous"
-      group_join_policy: "open" | "request" | "invite_only"
+      group_join_method: "open" | "approval"
       group_kind: "official" | "unofficial"
       group_media_slot: "icon" | "cover"
       group_media_status: "pending" | "ready" | "deleted"
       group_member_role: "owner" | "admin" | "manager" | "member"
-      group_notification_level: "none" | "direct" | "all"
+      group_notification_level: "direct" | "all"
       group_post_report_reason:
         "abuse" | "sexual" | "privacy" | "impersonation" | "spam" | "other"
       group_posting_policy: "members" | "staff"
+      group_visibility: "public" | "private"
       notification_actor_identity:
         "identified" | "anonymous" | "staff" | "system"
       notification_category:
@@ -4007,6 +4080,7 @@ export type Database = {
         | "group_role_changed"
         | "group_ownership_transferred"
         | "official_group_joined"
+        | "official_group_left"
         | "group_policy_changed"
         | "group_deleted"
         | "post_moderated"
@@ -4170,13 +4244,14 @@ export const Constants = {
       comment_image_status: ["pending", "finalized", "ready", "deleted"],
       conversation_notification_level: ["all", "mentions", "off"],
       conversation_type: ["direct", "group"],
+      group_eligibility: ["everyone", "profile_types", "cohorts"],
       group_identity_policy: ["identified", "optional_anonymous"],
-      group_join_policy: ["open", "request", "invite_only"],
+      group_join_method: ["open", "approval"],
       group_kind: ["official", "unofficial"],
       group_media_slot: ["icon", "cover"],
       group_media_status: ["pending", "ready", "deleted"],
       group_member_role: ["owner", "admin", "manager", "member"],
-      group_notification_level: ["none", "direct", "all"],
+      group_notification_level: ["direct", "all"],
       group_post_report_reason: [
         "abuse",
         "sexual",
@@ -4186,6 +4261,7 @@ export const Constants = {
         "other",
       ],
       group_posting_policy: ["members", "staff"],
+      group_visibility: ["public", "private"],
       notification_actor_identity: [
         "identified",
         "anonymous",
@@ -4216,6 +4292,7 @@ export const Constants = {
         "group_role_changed",
         "group_ownership_transferred",
         "official_group_joined",
+        "official_group_left",
         "group_policy_changed",
         "group_deleted",
         "post_moderated",

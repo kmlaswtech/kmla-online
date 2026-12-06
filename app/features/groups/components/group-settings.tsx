@@ -2,6 +2,7 @@ import { Settings2Icon } from "lucide-react";
 
 import { BasicInfoCard } from "~/features/groups/components/group-basic-settings";
 import { DangerSettings } from "~/features/groups/components/group-danger-settings";
+import { EligibilitySettings } from "~/features/groups/components/group-eligibility-settings";
 import { InviteSettings } from "~/features/groups/components/group-invite-settings";
 import { GroupMediaSettings } from "~/features/groups/components/group-media-settings";
 import { PolicySettings } from "~/features/groups/components/group-policy-settings";
@@ -55,6 +56,11 @@ export function GroupSettings({
           groupId={group.group_id}
           categories={categories}
         />
+      ) : null}
+
+      {/* 가입 대상은 운영진에게 보여 주고 앱 관리자만 바꾼다. 앱 관리자는 멤버가 아니어도 본다(§7.14). */}
+      {group.kind === "official" && (canManage || canDeleteOfficial) ? (
+        <EligibilitySettings group={group} canEdit={canDeleteOfficial} />
       ) : null}
 
       {canManage ? (

@@ -20,7 +20,8 @@ import { TermsAgreementDialog } from "~/features/auth/components/terms-agreement
 import { NotificationPermissionPrompt } from "~/features/notifications/components/notification-permission-prompt";
 import { TERMS_VERSION } from "~/features/auth/model/terms";
 import privacyNotice from "../../../../docs/legal/privacy_notice.md?raw";
-import { renderRoute, screen, waitFor } from "../../../router";
+import { setPromptActive } from "~/shared/lib/prompt-coordinator";
+import { act, renderRoute, screen, waitFor } from "../../../router";
 
 function renderDialog(onAgreed = vi.fn()) {
   const view = renderRoute(() => (
@@ -34,6 +35,16 @@ describe("existing member terms agreement", () => {
     vi.clearAllMocks();
     window.localStorage.clear();
     agreeToTerms.mockResolvedValue(undefined);
+  });
+
+  // 필수 업데이트가 앞선다(§3.7). 이전 앱으로 동의하면 저장이 실패할 수 있다.
+  it("waits behind the required update dialog", async () => {
+    setPromptActive("required-update", true);
+    renderDialog();
+
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    act(() => setPromptActive("required-update", false));
+    expect(await screen.findByRole("dialog")).toBeInTheDocument();
   });
 
   it("records the agreement only after the terms are checked", async () => {
