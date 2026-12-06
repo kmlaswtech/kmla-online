@@ -31,3 +31,14 @@ self.kmlaTrimStorageCache = async (cache, added) => {
   }
   used = total;
 };
+
+// 동영상 route가 전체를 받는 동안에는 이 워커가 한가해지지 않아, 사용자가 업데이트를 적용해도 새 워커가
+// 활성화되지 못한다(느린 연결에서 몇 분). 적용을 누른 페이지(`use-service-worker.ts`)가 이 메시지를 보내면
+// 받던 것을 끊는다. 못 담은 동영상은 다음에 다시 받는다.
+self.kmlaStorageAborts = new Set();
+
+self.addEventListener("message", (event) => {
+  if (event.data?.type !== "KMLA_RELEASE_STORAGE_FILLS") return;
+  for (const controller of self.kmlaStorageAborts) controller.abort();
+  self.kmlaStorageAborts.clear();
+});
