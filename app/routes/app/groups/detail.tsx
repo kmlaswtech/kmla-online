@@ -631,6 +631,9 @@ export default function GroupPage({ loaderData }: Route.ComponentProps) {
         viewerName={profile.name}
         viewerAvatarUrl={profile.avatar_url}
         canDeleteOfficial={profile.role === "admin"}
+        canCreateOfficial={
+          profile.role === "admin" && profile.type !== "teacher"
+        }
         categories={loaderData.categories}
         posts={loaderData.posts}
         memberPage={loaderData.memberPage}

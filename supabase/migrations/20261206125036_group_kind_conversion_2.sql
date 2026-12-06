@@ -61,6 +61,86 @@ begin
 end;
 $function$;
 
+CREATE OR REPLACE FUNCTION public.accept_group_invite (
+  p_token text
+)
+  RETURNS text
+  LANGUAGE plpgsql
+  SECURITY DEFINER
+  SET search_path TO ''
+  AS $function$
+declare
+  caller_profile public.profiles;
+  invite_record private.group_invites;
+  invited_group public.groups;
+begin
+  select profile.*
+  into caller_profile
+  from public.profiles as profile
+  where profile.auth_user_id = auth.uid()
+    and profile.status = 'accepted'
+    and profile.deleted_at is null
+    and not private.profile_suspended(profile.id);
+
+  if caller_profile.id is null then
+    raise exception 'accepted profile required' using errcode = '42501';
+  end if;
+
+  select invite.*
+  into invite_record
+  from private.group_invites as invite
+  where invite.token = p_token;
+
+  if invite_record.group_id is null then
+    raise exception 'invite not found' using errcode = 'P0002';
+  end if;
+
+  if invite_record.expires_at <= now() then
+    raise exception 'invite expired' using errcode = '55000';
+  end if;
+
+  -- 그룹 종류가 전환될 수 있으므로(§7.21) 행을 잠근 뒤 읽는다. 진행 중인 공식 전환이 커밋되면 그 뒤의
+  -- 종류를 본다.
+  select group_record.*
+  into invited_group
+  from public.groups as group_record
+  where group_record.id = invite_record.group_id
+  for update;
+
+  if invited_group.id is null then
+    raise exception 'invite not found' using errcode = 'P0002';
+  end if;
+
+  -- 발급 시점에도 막지만, 링크가 만들어진 뒤 그룹이 공식으로 바뀌는 경로가 생기더라도
+  -- 수락이 뚫리지 않도록 여기서 한 번 더 본다.
+  if invited_group.kind = 'official' then
+    raise exception 'official groups cannot be invited to' using errcode = '55000';
+  end if;
+
+  if not exists (
+    select 1
+    from public.group_memberships as membership
+    where membership.group_id = invited_group.id
+      and membership.profile_id = caller_profile.id
+  ) and not caller_profile.type = any(invite_record.allowed_profile_types) then
+    raise exception 'profile type is not allowed by invite' using errcode = '42501';
+  end if;
+
+  -- 이미 멤버면 역할을 그대로 둔다. 관리자가 자기 링크를 눌러 멤버로 강등되면 안 된다.
+  insert into public.group_memberships (group_id, profile_id, role)
+  values (invited_group.id, caller_profile.id, 'member')
+  on conflict on constraint group_memberships_pkey do nothing;
+
+  -- 대기 중이던 가입 요청을 걷어 낸다. 남겨 두면 운영진 목록에 유령이 쌓이고, 요청이 남아
+  -- 있는 동안에는 `update_group_settings`가 가입 정책 변경도 막는다.
+  delete from public.group_join_requests as join_request
+  where join_request.group_id = invited_group.id
+    and join_request.profile_id = caller_profile.id;
+
+  return invited_group.slug;
+end;
+$function$;
+
 CREATE OR REPLACE FUNCTION public.convert_group_to_official (
   p_group_id               uuid,
   p_eligibility            public.group_eligibility,
@@ -107,6 +187,13 @@ begin
   end if;
   if target_group.kind <> 'unofficial' then
     raise exception 'only unofficial groups can become official' using errcode = '55000';
+  end if;
+  -- 공식 전환은 공식 그룹을 새로 여는 것과 같다. 생성과 같이 교사 앱 관리자는 막는다(§7.1).
+  if exists (
+    select 1 from public.profiles as profile
+    where profile.id = caller_profile_id and profile.type = 'teacher'
+  ) then
+    raise exception 'official group creation is not allowed' using errcode = '42501';
   end if;
 
   select coalesce(array_agg(membership.profile_id), '{}') into previous_member_ids
@@ -261,7 +348,10 @@ begin
     if target_group.id is null then
       raise exception 'group not found' using errcode = 'P0002';
     end if;
-    -- 비공식 그룹은 공식 전환(§7.21) 전에 동기화될 인원을 센다.
+    -- 비공식 그룹은 공식 전환(§7.21) 전에 동기화될 인원을 센다. 전환과 같이 그 그룹 운영진만 센다.
+    if target_group.kind = 'unofficial' and not private.can_manage_group(p_group_id) then
+      raise exception 'group administrator required' using errcode = '42501';
+    end if;
     candidate := target_group;
   end if;
   -- 생성 전 확인 단계(§7.7)는 아직 없는 그룹의 가입 인원을 센다.
@@ -283,6 +373,78 @@ begin
   left join public.group_memberships as membership
     on membership.group_id = p_group_id
     and membership.profile_id = profile.id;
+end;
+$function$;
+
+CREATE OR REPLACE FUNCTION public.transfer_group_ownership (
+  p_group_id             uuid,
+  p_target_membership_id uuid
+)
+  RETURNS void
+  LANGUAGE plpgsql
+  SECURITY DEFINER
+  SET search_path TO ''
+  AS $function$
+declare
+  caller_profile_id bigint := private.current_profile_id();
+  owner_membership_id uuid;
+  target_role public.group_member_role;
+  target_profile_id bigint;
+begin
+  if auth.uid() is null or caller_profile_id is null then
+    raise exception 'group owner required' using errcode = '42501';
+  end if;
+
+  -- 공식 그룹은 이전 뒤 멤버십을 동기화한다. 동기화 잠금을 그룹 행보다 먼저 잡아 프로필 동기화와
+  -- 잠금 순서를 맞춘다. 행을 기다리는 사이 공식으로 전환될 수 있어(§7.21) 종류와 관계없이 잡는다.
+  perform private.lock_official_group_memberships();
+
+  perform 1 from public.groups where id = p_group_id for update;
+
+  select membership.id
+  into owner_membership_id
+  from public.group_memberships as membership
+  where membership.group_id = p_group_id
+    and membership.profile_id = caller_profile_id
+    and membership.role = 'owner'
+  for update;
+
+  select membership.role, membership.profile_id
+  into target_role, target_profile_id
+  from public.group_memberships as membership
+  where membership.group_id = p_group_id
+    and membership.id = p_target_membership_id
+  for update;
+
+  if owner_membership_id is null or target_role is distinct from 'admin' then
+    raise exception 'ownership can only be transferred to an administrator'
+      using errcode = '42501';
+  end if;
+
+  update public.group_memberships
+  set role = 'admin'
+  where id = owner_membership_id;
+
+  update public.group_memberships
+  set role = 'owner'
+  where id = p_target_membership_id;
+
+  perform private.emit_notification(
+    'group-ownership:' || p_group_id::text || ':' || txid_current()::text || ':new',
+    target_profile_id, 'group_ownership_transferred', 'high', 'group', 'staff',
+    caller_profile_id, '운영진', null, '그룹 소유권을 이전받았습니다.', p_group_id
+  );
+  perform private.emit_notification(
+    'group-ownership:' || p_group_id::text || ':' || txid_current()::text || ':old',
+    caller_profile_id, 'group_ownership_transferred', 'high', 'group', 'staff',
+    target_profile_id, '운영진', null, '그룹 소유권이 이전되었습니다.', p_group_id
+  );
+
+  -- 공식 그룹에서 대상 밖에 남는 것은 소유자뿐이다(앱 관리자는 늘 대상이다). 소유권을 넘긴 사람이
+  -- 대상 밖이면 여기서 빠진다(§7.1).
+  if exists (select 1 from public.groups where id = p_group_id and kind = 'official') then
+    perform private.sync_official_group_members(p_group_id);
+  end if;
 end;
 $function$;
 

@@ -16,11 +16,13 @@ export function GroupSettings({
   categories,
   invite = null,
   canDeleteOfficial = false,
+  canCreateOfficial = false,
 }: {
   group: GroupDetail;
   categories: GroupCategory[];
   invite?: GroupInvite | null;
   canDeleteOfficial?: boolean;
+  canCreateOfficial?: boolean;
 }) {
   const canManage =
     group.member_role === "owner" || group.member_role === "admin";
@@ -72,7 +74,11 @@ export function GroupSettings({
       ) : null}
 
       {/* `canDeleteOfficial`은 앱 관리자 여부다. 전환 권한은 카드가 그룹 종류에 따라 판단한다(§7.21). */}
-      <KindSettings group={group} isAppAdmin={canDeleteOfficial} />
+      <KindSettings
+        group={group}
+        isAppAdmin={canDeleteOfficial}
+        canCreateOfficial={canCreateOfficial}
+      />
       <DangerSettings group={group} canDeleteOfficial={canDeleteOfficial} />
     </div>
   );

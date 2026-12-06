@@ -18,14 +18,14 @@ describe("group invite errors", () => {
 });
 
 describe("group kind conversion errors", () => {
-  it("asks for a rename when an official group already has the name", () => {
+  it("names a duplicate official group name", () => {
     expect(
       getGroupErrorMessage({
         code: "23505",
         message:
           'duplicate key value violates unique constraint "groups_official_name_unique_idx"',
       }),
-    ).toBe("같은 이름의 공식 그룹이 있습니다. 그룹 이름을 먼저 바꿔 주세요.");
+    ).toBe("같은 이름의 공식 그룹이 이미 있습니다.");
     expect(
       getGroupErrorMessage({
         code: "23505",

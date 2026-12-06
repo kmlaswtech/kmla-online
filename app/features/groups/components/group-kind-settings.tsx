@@ -37,15 +37,18 @@ type PendingConversion =
   | { kind: "unofficial"; values: UnofficialGroupAccessValues };
 
 /**
- * 그룹 종류 전환(§7.21). 공식 전환은 그 그룹의 소유자·관리자인 앱 관리자, 비공식 전환은 앱 관리자에게만
+ * 그룹 종류 전환(§7.21). 공식 전환은 그 그룹의 소유자·관리자인 교사가 아닌 앱 관리자, 비공식 전환은 앱 관리자에게만
  * 보인다. 공식 전환은 공식 그룹 생성처럼 두 번 확인받는다.
  */
 export function KindSettings({
   group,
   isAppAdmin,
+  canCreateOfficial,
 }: {
   group: GroupDetail;
   isAppAdmin: boolean;
+  /** 교사가 아닌 앱 관리자. 공식 전환은 공식 그룹 생성과 같은 권한이다(§7.1). */
+  canCreateOfficial: boolean;
 }) {
   const fetcher = useFetcher<{ error?: string; ok?: boolean }>();
   const [editing, setEditing] = useState(false);
@@ -62,11 +65,10 @@ export function KindSettings({
   }, [fetcher.data, fetcher.state]);
 
   const toOfficial = group.kind === "unofficial";
-  const canConvert =
-    isAppAdmin &&
-    (!toOfficial ||
-      group.member_role === "owner" ||
-      group.member_role === "admin");
+  const canConvert = toOfficial
+    ? canCreateOfficial &&
+      (group.member_role === "owner" || group.member_role === "admin")
+    : isAppAdmin;
   if (!canConvert) return null;
 
   const target = toOfficial ? "공식 그룹" : "비공식 그룹";

@@ -6,7 +6,7 @@ create extension if not exists pgtap with schema extensions;
 -- seed 학생의 공개 ID는 reset마다 바뀐다. 이 테스트 안에서만 읽기 쉬운 ID를 붙인다.
 update public.profiles set pub_id = 'seed-student-a' where auth_user_id = '10000000-0000-0000-0000-000000000001';
 update public.profiles set pub_id = 'seed-student-b' where auth_user_id = '10000000-0000-0000-0000-000000000100';
-select plan(34);
+select plan(37);
 
 -- seed: 학생 seed-student-a·seed-student-b(29기), 앱 관리자 kim-admin(30기 학생), 졸업생, 교사 jung-teacher.
 -- saebyeok-24(졸업생)를 두 번째 앱 관리자로 세운다. 로그인 계정이 없어 테스트용으로 붙인다.
@@ -117,6 +117,16 @@ select throws_ok(
   '42501',
   null,
   'an app admin outside the group staff cannot convert to official'
+);
+
+-- 운영진이 아닌 앱 관리자에게는 비공식 그룹의 명부 구성을 세어 주지 않는다.
+select throws_ok(
+  $$select * from public.preview_official_group_eligibility(
+      (select group_id from conversion_groups where label = 'club'),
+      'profile_types', array['student']::public.profile_type[], null)$$,
+  '42501',
+  null,
+  'an app admin outside the group staff cannot preview its conversion'
 );
 
 reset role;
@@ -411,6 +421,42 @@ select ok(
   and not has_function_privilege('anon', 'public.convert_group_to_unofficial(uuid, public.group_visibility, public.group_join_method, public.profile_type[])', 'execute'),
   'anonymous callers cannot run the conversions'
 );
+
+-- 교사는 앱 관리자여도 공식 그룹을 만들 수 없으므로(§7.1) 공식으로 전환할 수도 없다.
+select set_config('request.jwt.claim.sub', '10000000-0000-0000-0000-000000000099', true);
+set local role authenticated;
+
+insert into conversion_groups
+select 'teacher-club', created.group_id
+from public.create_group(
+  p_kind => 'unofficial',
+  p_name => '교사 연구회',
+  p_visibility => 'private',
+  p_join_method => 'approval'
+) as created;
+
+reset role;
+
+update public.profiles set role = 'admin' where pub_id = 'jung-teacher';
+
+select set_config('request.jwt.claim.sub', '10000000-0000-0000-0000-000000000099', true);
+set local role authenticated;
+
+select throws_ok(
+  $$select * from public.convert_group_to_official(
+      (select group_id from conversion_groups where label = 'teacher-club'), 'everyone', null, null)$$,
+  '42501',
+  null,
+  'a teacher app admin cannot convert to official'
+);
+
+select lives_ok(
+  $$select public.convert_group_to_unofficial(
+      (select id from public.groups where slug = 'school-notices'), 'private', 'approval', null)$$,
+  'a teacher app admin can still convert an official group to unofficial'
+);
+
+reset role;
 
 select * from finish();
 rollback;

@@ -520,10 +520,13 @@ begin
     raise exception 'invite expired' using errcode = '55000';
   end if;
 
+  -- 그룹 종류가 전환될 수 있으므로(§7.21) 행을 잠근 뒤 읽는다. 진행 중인 공식 전환이 커밋되면 그 뒤의
+  -- 종류를 본다.
   select group_record.*
   into invited_group
   from public.groups as group_record
-  where group_record.id = invite_record.group_id;
+  where group_record.id = invite_record.group_id
+  for update;
 
   if invited_group.id is null then
     raise exception 'invite not found' using errcode = 'P0002';
@@ -656,6 +659,13 @@ begin
   end if;
   if target_group.kind <> 'unofficial' then
     raise exception 'only unofficial groups can become official' using errcode = '55000';
+  end if;
+  -- 공식 전환은 공식 그룹을 새로 여는 것과 같다. 생성과 같이 교사 앱 관리자는 막는다(§7.1).
+  if exists (
+    select 1 from public.profiles as profile
+    where profile.id = caller_profile_id and profile.type = 'teacher'
+  ) then
+    raise exception 'official group creation is not allowed' using errcode = '42501';
   end if;
 
   select coalesce(array_agg(membership.profile_id), '{}') into previous_member_ids
@@ -1580,10 +1590,8 @@ begin
   end if;
 
   -- 공식 그룹은 이전 뒤 멤버십을 동기화한다. 동기화 잠금을 그룹 행보다 먼저 잡아 프로필 동기화와
-  -- 잠금 순서를 맞춘다.
-  if exists (select 1 from public.groups where id = p_group_id and kind = 'official') then
-    perform private.lock_official_group_memberships();
-  end if;
+  -- 잠금 순서를 맞춘다. 행을 기다리는 사이 공식으로 전환될 수 있어(§7.21) 종류와 관계없이 잡는다.
+  perform private.lock_official_group_memberships();
 
   perform 1 from public.groups where id = p_group_id for update;
 
@@ -1790,7 +1798,10 @@ begin
     if target_group.id is null then
       raise exception 'group not found' using errcode = 'P0002';
     end if;
-    -- 비공식 그룹은 공식 전환(§7.21) 전에 동기화될 인원을 센다.
+    -- 비공식 그룹은 공식 전환(§7.21) 전에 동기화될 인원을 센다. 전환과 같이 그 그룹 운영진만 센다.
+    if target_group.kind = 'unofficial' and not private.can_manage_group(p_group_id) then
+      raise exception 'group administrator required' using errcode = '42501';
+    end if;
     candidate := target_group;
   end if;
   -- 생성 전 확인 단계(§7.7)는 아직 없는 그룹의 가입 인원을 센다.
