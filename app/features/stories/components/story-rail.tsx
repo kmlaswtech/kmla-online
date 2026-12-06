@@ -7,7 +7,7 @@ import {
   XIcon,
 } from "lucide-react";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import { toast } from "sonner";
+import { toast } from "~/shared/lib/toast";
 
 import { StoryComposer } from "~/features/stories/components/story-composer";
 import { preloadStoryReactions } from "~/features/stories/components/story-engagement";

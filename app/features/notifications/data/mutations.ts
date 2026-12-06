@@ -3,6 +3,7 @@ import type {
   NotificationPreferences,
 } from "~/features/notifications/model/types";
 import { getSupabase } from "~/shared/supabase/client";
+import { sqlNull } from "~/shared/supabase/rpc";
 
 export async function markAllNotificationsRead(): Promise<number> {
   const { data, error } = await getSupabase().rpc(
@@ -58,20 +59,17 @@ export async function setMessagePreviewHidden(hidden: boolean): Promise<void> {
   if (error) throw error;
 }
 
-export async function updateGroupNotificationPreferences(
+/**
+ * 그룹 알림 수준을 바꾼다. 한 수준이 인앱과 Push를 함께 정한다(§7.16). `null`이면 멤버가 고른 값을
+ * 지워 그룹의 알림 기본값을 따르게 한다.
+ */
+export async function updateGroupNotificationLevel(
   groupId: string,
-  level: GroupNotificationLevel,
-  contentPushEnabled: boolean,
-  newPostPushEnabled: boolean,
+  level: GroupNotificationLevel | null,
 ): Promise<void> {
-  const { error } = await getSupabase().rpc(
-    "set_my_group_notification_preferences",
-    {
-      p_group_id: groupId,
-      p_notification_level: level,
-      p_content_push_enabled: contentPushEnabled,
-      p_new_post_push_enabled: newPostPushEnabled,
-    },
-  );
+  const { error } = await getSupabase().rpc("set_my_group_notification_level", {
+    p_group_id: groupId,
+    p_level: sqlNull(level),
+  });
   if (error) throw error;
 }

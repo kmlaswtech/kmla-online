@@ -1,16 +1,29 @@
 import type {
+  GroupEligibility,
   GroupIdentityPolicy,
   GroupInviteProfileType,
-  GroupJoinPolicy,
+  GroupJoinMethod,
   GroupKind,
   GroupMemberRole,
+  GroupNotificationLevel,
   GroupPostingPolicy,
+  GroupProfileType,
+  GroupVisibility,
 } from "~/features/groups/model/types";
 
-const JOIN_POLICY_LABELS: Record<GroupJoinPolicy, string> = {
-  open: "즉시 가입",
-  request: "승인 가입",
-  invite_only: "초대 전용",
+const VISIBILITY_LABELS: Record<GroupVisibility, string> = {
+  public: "공개",
+  private: "비공개",
+};
+
+const JOIN_METHOD_LABELS: Record<GroupJoinMethod, string> = {
+  open: "자유 가입",
+  approval: "승인 가입",
+};
+
+const NOTIFICATION_LEVEL_LABELS: Record<GroupNotificationLevel, string> = {
+  all: "전체",
+  direct: "직접 관련",
 };
 
 const IDENTITY_POLICY_LABELS: Record<GroupIdentityPolicy, string> = {
@@ -36,13 +49,40 @@ const INVITE_PROFILE_TYPE_LABELS: Record<GroupInviteProfileType, string> = {
   teacher: "교사",
 };
 
-/** 공개 그룹은 즉시 가입뿐이다. 승인 가입과 초대 전용은 모두 비공개다(§7.5). */
-export function isPrivateJoinPolicy(policy: GroupJoinPolicy): boolean {
-  return policy !== "open";
+export function getGroupVisibilityLabel(visibility: GroupVisibility): string {
+  return VISIBILITY_LABELS[visibility];
 }
 
-export function getGroupJoinPolicyLabel(policy: GroupJoinPolicy): string {
-  return JOIN_POLICY_LABELS[policy];
+export function getGroupJoinMethodLabel(method: GroupJoinMethod): string {
+  return JOIN_METHOD_LABELS[method];
+}
+
+export function getGroupNotificationLevelLabel(
+  level: GroupNotificationLevel,
+): string {
+  return NOTIFICATION_LEVEL_LABELS[level];
+}
+
+/** `재학생·졸업생`처럼 사용자 유형 목록을 한 줄로 쓴다. */
+export function formatGroupProfileTypes(
+  types: readonly GroupProfileType[],
+): string {
+  return types.map((type) => INVITE_PROFILE_TYPE_LABELS[type]).join("·");
+}
+
+/** 공식 그룹 가입 대상을 한 줄로 쓴다(§7.1). 예: `전체`, `재학생`, `29·30기`. */
+export function formatOfficialGroupEligibility(group: {
+  eligibility: GroupEligibility | null;
+  eligible_profile_types: readonly GroupProfileType[] | null;
+  eligible_cohorts: readonly number[] | null;
+}): string {
+  if (group.eligibility === "profile_types") {
+    return formatGroupProfileTypes(group.eligible_profile_types ?? []);
+  }
+  if (group.eligibility === "cohorts") {
+    return `${(group.eligible_cohorts ?? []).join("·")}기`;
+  }
+  return "전체";
 }
 
 export function getGroupIdentityPolicyLabel(
@@ -91,9 +131,23 @@ export function getGroupErrorMessage(error: unknown): string {
     if (candidate.message?.includes("invite must allow")) {
       return "가입 가능한 사용자 유형을 하나 이상 선택해 주세요.";
     }
+    if (candidate.message?.includes("private groups require approval")) {
+      return "비공개 그룹은 승인 가입만 쓸 수 있습니다.";
+    }
+    if (candidate.message?.includes("audience type")) {
+      return "공개 대상을 하나 이상 선택해 주세요.";
+    }
+    if (candidate.message?.includes("target needs")) {
+      return "가입 대상을 다시 확인해 주세요.";
+    }
     return "입력한 그룹 정보를 다시 확인해 주세요.";
   }
-  if (candidate.code === "42501") return "이 작업을 수행할 권한이 없습니다.";
+  if (candidate.code === "42501") {
+    if (candidate.message?.includes("app administrators keep")) {
+      return "앱 관리자의 공식 그룹 역할은 바꿀 수 없습니다.";
+    }
+    return "이 작업을 수행할 권한이 없습니다.";
+  }
   if (candidate.code === "P0002") {
     if (candidate.message?.includes("invite not found")) {
       return "사용할 수 없는 초대 링크입니다.";

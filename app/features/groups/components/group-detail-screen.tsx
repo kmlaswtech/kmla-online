@@ -5,6 +5,7 @@ import {
   LandmarkIcon,
   LockIcon,
   MessageSquareTextIcon,
+  UserRoundXIcon,
   UsersIcon,
 } from "lucide-react";
 import { useLocation, useNavigation, useSearchParams } from "react-router";
@@ -14,10 +15,12 @@ import { GroupDetailHero } from "~/features/groups/components/group-detail-hero"
 import { GroupMembersPanel } from "~/features/groups/components/group-members-panel";
 import { GroupSettings } from "~/features/groups/components/group-settings";
 import {
+  formatGroupProfileTypes,
+  formatOfficialGroupEligibility,
   getGroupIdentityPolicyLabel,
-  getGroupJoinPolicyLabel,
+  getGroupJoinMethodLabel,
   getGroupPostingPolicyLabel,
-  isPrivateJoinPolicy,
+  getGroupVisibilityLabel,
 } from "~/features/groups/model/format";
 import type {
   GroupDetail,
@@ -60,7 +63,6 @@ export function GroupDetailScreen({
   profileId,
   viewerName,
   viewerAvatarUrl,
-  isTeacher,
   canDeleteOfficial = false,
   categories = [],
   posts = { posts: [], nextCursor: null },
@@ -74,7 +76,6 @@ export function GroupDetailScreen({
   profileId: number;
   viewerName: string | null;
   viewerAvatarUrl: string | null;
-  isTeacher: boolean;
   canDeleteOfficial?: boolean;
   categories?: GroupCategory[];
   /**
@@ -99,8 +100,7 @@ export function GroupDetailScreen({
   const location = useLocation();
   const navigation = useNavigation();
   const isMember = group.membership_state === "member";
-  const isPrivate = isPrivateJoinPolicy(group.join_policy);
-  const VisibilityIcon = isPrivate ? LockIcon : Globe2Icon;
+  const VisibilityIcon = group.visibility === "private" ? LockIcon : Globe2Icon;
   const canManage =
     group.member_role === "owner" || group.member_role === "admin";
   const canCurate = canManage || group.member_role === "manager";
@@ -147,12 +147,15 @@ export function GroupDetailScreen({
     setSearchParams(next, { preventScrollReset: true });
   };
 
+  if (group.access === "audience_only") {
+    return <OutsideAudienceNotice group={group} />;
+  }
+
   return (
     <div className="pb-10 md:pt-0">
       <GroupDetailHero
         group={group}
         profileId={profileId}
-        isTeacher={isTeacher}
         canAccessSettings={canAccessSettings}
         onSelectPosts={() => setTab("posts")}
         onSelectMembers={() => setTab("members")}
@@ -287,10 +290,16 @@ export function GroupDetailScreen({
             <InfoRow icon={<LandmarkIcon />}>
               {group.kind === "official" ? "공식 그룹" : "비공식 그룹"}
             </InfoRow>
-            <InfoRow icon={<VisibilityIcon />}>
-              {isPrivate ? "비공개" : "공개"} ·{" "}
-              {getGroupJoinPolicyLabel(group.join_policy)}
-            </InfoRow>
+            {group.visibility && group.join_method ? (
+              <InfoRow icon={<VisibilityIcon />}>
+                {getGroupVisibilityLabel(group.visibility)} ·{" "}
+                {getGroupJoinMethodLabel(group.join_method)}
+              </InfoRow>
+            ) : (
+              <InfoRow icon={<UsersIcon />}>
+                가입 대상: {formatOfficialGroupEligibility(group)}
+              </InfoRow>
+            )}
             <InfoRow icon={<UsersIcon />}>
               멤버 {group.member_count.toLocaleString("ko-KR")}명
             </InfoRow>
@@ -306,6 +315,22 @@ export function GroupDetailScreen({
       {isMember ? (
         <GroupPostSearchDialog groupId={group.group_id} slug={group.slug} />
       ) : null}
+    </div>
+  );
+}
+
+/**
+ * 공개 대상 밖의 사람이 공개 그룹 주소를 열었을 때. 그룹 정보와 가입 버튼 없이 누구에게 공개된
+ * 그룹인지만 알린다(§7.4).
+ */
+function OutsideAudienceNotice({ group }: { group: GroupDetail }) {
+  return (
+    <div className="px-4 py-6 md:px-0">
+      <EmptyTabCard
+        icon={<UserRoundXIcon aria-hidden />}
+        title="이 그룹을 볼 수 없습니다"
+        description={`${formatGroupProfileTypes(group.audience_profile_types ?? [])}에게 공개된 그룹입니다.`}
+      />
     </div>
   );
 }

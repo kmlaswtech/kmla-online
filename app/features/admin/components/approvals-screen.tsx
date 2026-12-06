@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ChevronDownIcon } from "lucide-react";
 import { Link, useFetcher, useSearchParams } from "react-router";
-import { toast } from "sonner";
+import { toast } from "~/shared/lib/toast";
 
 import { RejectionDialog } from "~/features/admin/components/rejection-dialog";
 import {

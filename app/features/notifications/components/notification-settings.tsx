@@ -13,7 +13,7 @@ import {
 } from "lucide-react";
 import { useEffect, useEffectEvent, useState } from "react";
 import { useFetcher, useFetchers } from "react-router";
-import { toast } from "sonner";
+import { toast } from "~/shared/lib/toast";
 
 import { PageHeader } from "~/features/app-shell";
 import { GroupNotificationFields } from "~/features/notifications/components/group-notification-dialog";
@@ -241,30 +241,18 @@ function GroupPreferenceRow({
   const fetcher = useFetcher<SettingsActionResult>();
   const submittedLevel = fetcher.formData?.get("level");
   const level =
-    submittedLevel === "none" ||
-    submittedLevel === "direct" ||
-    submittedLevel === "all"
-      ? submittedLevel
-      : preference.level;
-  const newPostPushEnabled = fetcher.formData
-    ? fetcher.formData.get("newPostPushEnabled") === "true"
-    : preference.newPostPushEnabled;
-  const contentPushEnabled = fetcher.formData
-    ? fetcher.formData.get("contentPushEnabled") === "true"
-    : preference.contentPushEnabled;
+    submittedLevel === "default"
+      ? null
+      : submittedLevel === "direct" || submittedLevel === "all"
+        ? submittedLevel
+        : preference.level;
 
-  const save = (
-    nextLevel: GroupNotificationLevel,
-    nextContentPushEnabled: boolean,
-    nextNewPostPushEnabled: boolean,
-  ) => {
+  const save = (nextLevel: GroupNotificationLevel | null) => {
     void fetcher.submit(
       {
         intent: "group-preferences",
         groupId: preference.groupId,
-        level: nextLevel,
-        contentPushEnabled: String(nextContentPushEnabled),
-        newPostPushEnabled: String(nextNewPostPushEnabled),
+        level: nextLevel ?? "default",
       },
       { method: "post" },
     );
@@ -280,8 +268,7 @@ function GroupPreferenceRow({
         }
         groupName={preference.groupName}
         level={level}
-        contentPushEnabled={contentPushEnabled}
-        newPostPushEnabled={newPostPushEnabled}
+        defaultLevel={preference.defaultLevel}
         pending={disabled || fetcher.state !== "idle"}
         onChange={save}
       />
@@ -648,7 +635,7 @@ export function NotificationSettings({
         <SettingsSection
           title="그룹별 알림"
           description="기본값을 바꾼 그룹만 보입니다. 그룹 화면의 ⋯ 메뉴에서 그룹마다 바꿀 수 있습니다."
-          footnote="앱 알림함과 기기 알림을 각각 설정할 수 있습니다."
+          footnote="그룹 알림 수준은 앱 알림함과 기기 알림에 함께 적용됩니다."
         >
           {adjustedGroups.length > 0 ? (
             adjustedGroups.map((preference) => (

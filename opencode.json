@@ -16,5 +16,17 @@
       "enabled": true,
       "oauth": false
     }
-  }
+  },
+  "permissions": [
+    {
+      "action": "shadcn_view_items_in_registries",
+      "resource": "*",
+      "effect": "deny"
+    },
+    {
+      "action": "shadcn_get_item_examples_from_registries",
+      "resource": "*",
+      "effect": "deny"
+    }
+  ]
 }

@@ -9,12 +9,22 @@ import type {
 } from "~/features/groups/model/types";
 import { renderRoute, screen } from "../../../router";
 
+const homeFields = {
+  visibility: "public",
+  audience_profile_types: ["student", "alumni"],
+  eligibility: null,
+  eligible_profile_types: null,
+  eligible_cohorts: null,
+  default_notification_level: "all",
+  last_posted_at: null,
+} satisfies Partial<GroupHomeItem>;
+
 const group: DiscoverGroupItem = {
   group_id: "group-1",
   slug: "test-group",
   name: "테스트 그룹",
   description: "설명",
-  join_policy: "request",
+  join_method: "approval",
   identity_policy: "identified",
   icon_path: null,
   cover_path: null,
@@ -34,9 +44,9 @@ describe("group cards", () => {
           id: group.group_id,
           kind: "unofficial",
           posting_policy: "members",
+          ...homeFields,
           membership_state: "member",
           pinned_at: "2026-10-16T00:00:00Z",
-          section: "mine",
         }}
         newPostCount={0}
         profileId={1}
@@ -54,10 +64,29 @@ describe("group cards", () => {
     await user.pointer({ keys: "[/TouchA]" });
   });
 
-  it("shows the join policy on a mobile discover card", () => {
+  it("shows the joining method on a mobile discover card", () => {
     renderRoute(() => <GroupMobileDiscoverCard group={group} profileId={1} />);
 
     expect(screen.getByText("승인 가입 · 멤버 12명")).toBeVisible();
+  });
+
+  it("asks for approval on a public approval group in discovery", () => {
+    renderRoute(() => <GroupDiscoverCard group={group} profileId={1} />);
+
+    expect(screen.getByText("승인 가입")).toBeVisible();
+    expect(screen.getByRole("button", { name: "가입 요청" })).toBeVisible();
+  });
+
+  it("joins a free-joining group directly from discovery", () => {
+    renderRoute(() => (
+      <GroupDiscoverCard
+        group={{ ...group, join_method: "open" }}
+        profileId={1}
+      />
+    ));
+
+    expect(screen.getByText("자유 가입")).toBeVisible();
+    expect(screen.getByRole("button", { name: "가입" })).toBeVisible();
   });
 
   it("shows an open action for members on a discover card", () => {
@@ -83,9 +112,9 @@ describe("group cards", () => {
             id: group.group_id,
             kind: "unofficial",
             posting_policy: "members",
+            ...homeFields,
             membership_state: "member",
             pinned_at: null,
-            section: "mine",
           } satisfies GroupHomeItem
         }
         newPostCount={0}
@@ -104,9 +133,9 @@ describe("group cards", () => {
       id: group.group_id,
       kind: "unofficial" as const,
       posting_policy: "members" as const,
+      ...homeFields,
       membership_state: "member" as const,
       pinned_at: null,
-      section: "mine" as const,
     } satisfies GroupHomeItem;
     const { unmount } = renderRoute(() => (
       <GroupSummaryRow group={homeGroup} newPostCount={3} profileId={1} />

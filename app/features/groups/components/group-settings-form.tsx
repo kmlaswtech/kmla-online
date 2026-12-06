@@ -1,10 +1,14 @@
 import type { GroupDetail } from "~/features/groups/model/types";
+import type { GroupSettingsSection } from "~/features/groups/model/validation";
 import { Button } from "~/shared/ui/button";
 import { Spinner } from "~/shared/ui/spinner";
 
-export type SettingsSection =
-  "basic" | "join" | "identity" | "posting" | "staffRoles";
+export type SettingsSection = GroupSettingsSection;
 
+/**
+ * 설정 행은 자기 값만 바꾼다. RPC는 모든 정책을 한 번에 받으므로 나머지는 지금 값을 숨은 입력으로
+ * 함께 보낸다. 공식 그룹은 공개 여부·가입 방식·공개 대상을 빈 값으로 보낸다(§7.14).
+ */
 export function SettingsHidden({
   group,
   omit,
@@ -23,8 +27,34 @@ export function SettingsHidden({
           <input type="hidden" name="description" value={group.description} />
         </>
       ) : null}
-      {omit !== "join" ? (
-        <input type="hidden" name="joinPolicy" value={group.join_policy} />
+      {omit !== "access" ? (
+        <>
+          <input
+            type="hidden"
+            name="visibility"
+            value={group.visibility ?? ""}
+          />
+          <input
+            type="hidden"
+            name="joinMethod"
+            value={group.join_method ?? ""}
+          />
+          {(group.audience_profile_types ?? []).map((type) => (
+            <input
+              key={type}
+              type="hidden"
+              name="audienceProfileTypes"
+              value={type}
+            />
+          ))}
+        </>
+      ) : null}
+      {omit !== "notification" ? (
+        <input
+          type="hidden"
+          name="defaultNotificationLevel"
+          value={group.default_notification_level}
+        />
       ) : null}
       {omit !== "identity" ? (
         <input

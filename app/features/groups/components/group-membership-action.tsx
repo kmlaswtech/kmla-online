@@ -3,7 +3,7 @@ import { Link, useFetcher } from "react-router";
 
 import { GroupJoinRequestDialog } from "~/features/groups/components/group-confirm-dialog";
 import type {
-  GroupJoinPolicy,
+  GroupJoinMethod,
   GroupMembershipState,
 } from "~/features/groups/model/types";
 import { cn } from "~/shared/lib/utils";
@@ -14,25 +14,26 @@ interface MembershipGroup {
   group_id: string;
   slug: string;
   name: string;
-  join_policy: GroupJoinPolicy;
+  /** 공식 그룹은 자동 가입만 있어 `null`이다. */
+  join_method: GroupJoinMethod | null;
   membership_state: GroupMembershipState;
 }
 
+/**
+ * 그룹을 볼 수 있는 사람에게 가입 방식대로 가입·요청 버튼을 준다(§7.5). 누가 볼 수 있는지는 서버가
+ * 공개 대상으로 정하므로 사용자 유형은 여기서 따지지 않는다.
+ */
 export function GroupMembershipAction({
   group,
   profileId,
-  isTeacher = false,
   memberLabel = "열기",
   joinLabel = "가입",
-  hideUnavailable = false,
   fullWidth = false,
 }: {
   group: MembershipGroup;
   profileId: number;
-  isTeacher?: boolean;
   memberLabel?: string | null;
   joinLabel?: string;
-  hideUnavailable?: boolean;
   fullWidth?: boolean;
 }) {
   const fetcher = useFetcher<{ error?: string; ok?: boolean }>();
@@ -57,15 +58,10 @@ export function GroupMembershipAction({
   }
 
   const requested = group.membership_state === "requested";
-  if (
-    !requested &&
-    (isTeacher || (hideUnavailable && group.join_policy === "invite_only"))
-  ) {
-    return null;
-  }
+  if (!requested && group.join_method === null) return null;
 
-  // 승인제 그룹의 새 요청만 확인한다. 즉시 가입과 요청 취소는 바로 제출한다.
-  const needsConfirm = !requested && group.join_policy === "request";
+  // 승인 가입 그룹의 새 요청만 확인한다. 자유 가입과 요청 취소는 바로 제출한다.
+  const needsConfirm = !requested && group.join_method === "approval";
 
   return (
     <div className={cn(fullWidth && "w-full")}>
@@ -103,13 +99,7 @@ export function GroupMembershipAction({
           <input
             type="hidden"
             name="intent"
-            value={
-              requested
-                ? "cancel-request"
-                : group.join_policy === "open"
-                  ? "join"
-                  : "request"
-            }
+            value={requested ? "cancel-request" : "join"}
           />
           <input type="hidden" name="groupId" value={group.group_id} />
           <input type="hidden" name="profileId" value={profileId} />
@@ -117,14 +107,10 @@ export function GroupMembershipAction({
             type="submit"
             variant={requested ? "outline" : "default"}
             className={buttonClassName}
-            disabled={pending || group.join_policy === "invite_only"}
+            disabled={pending}
           >
             {pending ? <Spinner data-icon="inline-start" /> : null}
-            {requested
-              ? "가입 요청 취소"
-              : group.join_policy === "open"
-                ? joinLabel
-                : "초대 전용"}
+            {requested ? "가입 요청 취소" : joinLabel}
           </Button>
         </fetcher.Form>
       )}

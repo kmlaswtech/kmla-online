@@ -29,6 +29,7 @@ describe("NotificationPermissionPrompt", () => {
 
   afterEach(() => {
     setPromptActive("service-worker", false);
+    setPromptActive("required-update", false);
     vi.clearAllMocks();
   });
 
@@ -77,6 +78,17 @@ describe("NotificationPermissionPrompt", () => {
     expect(screen.queryByText("알림을 켜시겠어요?")).not.toBeInTheDocument();
 
     act(() => setPromptActive("service-worker", false));
+    expect(await screen.findByText("알림을 켜시겠어요?")).toBeInTheDocument();
+  });
+
+  it("필수 업데이트 창이 떠 있는 동안 미룬다", async () => {
+    setPromptActive("required-update", true);
+    renderRoute(() => <NotificationPermissionPrompt profileId={42} />);
+
+    await waitFor(() => expect(mocks.getPushSupport).toHaveBeenCalledOnce());
+    expect(screen.queryByText("알림을 켜시겠어요?")).not.toBeInTheDocument();
+
+    act(() => setPromptActive("required-update", false));
     expect(await screen.findByText("알림을 켜시겠어요?")).toBeInTheDocument();
   });
 

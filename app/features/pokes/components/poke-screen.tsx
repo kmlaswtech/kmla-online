@@ -1,7 +1,7 @@
 import { useInfiniteQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Link, useFetcher } from "react-router";
-import { toast } from "sonner";
+import { toast } from "~/shared/lib/toast";
 
 // 배럴은 알림 화면 컴포넌트를 끌고 온다. 뱃지 키만 필요하다.
 import { notificationKeys } from "~/features/notifications/data/cache";
