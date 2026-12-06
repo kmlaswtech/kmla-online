@@ -80,7 +80,8 @@ import { getSharedAttachmentCounts } from "~/features/messaging/data/queries";
 import { messagingKeys } from "~/features/messaging/data/cache";
 import { useQuery } from "@tanstack/react-query";
 import { MEDIA_INPUT_ACCEPT } from "~/shared/lib/media/motion-policy";
-import { clipboardImageFiles } from "~/shared/lib/clipboard";
+import { useBodyPaste } from "~/shared/hooks/use-body-paste";
+import { clipboardFiles } from "~/shared/lib/clipboard";
 import { isSendEnter } from "~/shared/lib/enter-to-send";
 import {
   classifyAttachment,
@@ -2053,6 +2054,18 @@ function ComposerShell({
   // (기능 명세 §13.5). 쌓아 둔 첨부는 그동안 숨겨 두었다가 끝나면 다시 보인다.
   const canStage = !editTarget && !replyTarget;
   const hasStaged = canStage && staged.length > 0;
+  // 사진뿐 아니라 탐색기·Finder에서 복사한 파일도 끌어 놓기와 같은 경로로 쌓는다.
+  const stagePastedFiles = (event: {
+    clipboardData: DataTransfer | null;
+    preventDefault: () => void;
+  }) => {
+    if (!canStage) return;
+    const files = clipboardFiles(event.clipboardData);
+    if (files.length === 0) return;
+    event.preventDefault();
+    onStageFiles(files);
+  };
+  useBodyPaste(stagePastedFiles);
   // 길이 상한은 저장되는 원문에 걸린다. 화면에 보이는 글자 수로 세면 토큰 길이만큼 넘겨 보낸다.
   const draftLength = countMessageGraphemes(prepared.body);
   const overLimit = draftLength > MESSAGE_MAX_LENGTH;
@@ -2381,13 +2394,7 @@ function ComposerShell({
                     event.currentTarget.selectionStart,
                   );
                 }}
-                onPaste={(event) => {
-                  if (!canStage) return;
-                  const images = clipboardImageFiles(event.clipboardData);
-                  if (images.length === 0) return;
-                  event.preventDefault();
-                  onStageFiles(images);
-                }}
+                onPaste={stagePastedFiles}
                 onCompositionStart={mentionInput.handleCompositionStart}
                 onCompositionEnd={(event) => {
                   const element = event.currentTarget;
@@ -2469,10 +2476,15 @@ function ComposerShell({
           }
           disabled={cannotSend || (editTarget !== undefined && !hasDraft)}
           // 보내도 키보드가 접히지 않게 한다. 누르는 순간 입력창이 포커스를 잃지 않도록 기본 동작을
-          // 막고, 그래도 잃는 브라우저(iOS Safari)를 위해 입력 중이었으면 누른 뒤 다시 돌려준다.
-          onPointerDown={() => {
+          // 막고, 그래도 잃는 iOS Safari에서는 키보드가 떠 있었으면 누른 뒤 다시 돌려준다. 태블릿에서
+          // 키보드만 내려 두면 포커스가 입력창에 남아 있어, 그때 돌려주면 내려 둔 키보드가 다시 올라온다.
+          // 키보드가 떠 있는지는 태블릿에서 틀릴 수 있어, 쓰던 글이 없는 좋아요는 터치로 돌려주지 않는다.
+          onPointerDown={(event) => {
             refocusAfterSend.current =
-              document.activeElement === textareaRef.current;
+              document.activeElement === textareaRef.current &&
+              (event.pointerType === "mouse" ||
+                (keyboardOpenOnIOS &&
+                  (hasDraft || hasStaged || editTarget !== undefined)));
           }}
           onMouseDown={(event) => event.preventDefault()}
           onClick={() => {
