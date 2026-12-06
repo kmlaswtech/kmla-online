@@ -277,6 +277,21 @@ describe("PostImageGrid", () => {
 });
 
 describe("PostFileList", () => {
+  it.each(["시간표.xlsx", "시간표.xls", "안내.pdf"])(
+    "opens an in-app preview for %s while keeping its download",
+    async (name) => {
+      const { user } = renderRoute(() => (
+        <PostFileList files={[attachment({ original_filename: name })]} />
+      ));
+      expect(
+        screen.getByRole("link", { name: `내려받기: ${name}` }),
+      ).toBeVisible();
+      await user.click(
+        screen.getByRole("button", { name: `미리보기: ${name}` }),
+      );
+      expect(await screen.findByRole("dialog", { name })).toBeVisible();
+    },
+  );
   it("offers a download link for signed files", () => {
     renderRoute(() => <PostFileList files={[attachment({})]} />);
 

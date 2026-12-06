@@ -66,6 +66,10 @@ const { count, size, warnings } = await generateSW({
     // 동영상·GIF 압축 코덱도 올릴 때만 쓴다. 재생에는 필요 없다.
     "assets/transcode-motion-*.js",
     "assets/mediabunny-*.js",
+    // 첨부 미리보기의 파서와 렌더러는 사용자가 문서를 열 때만 내려받는다.
+    "assets/excel-preview.worker-*.js",
+    "assets/post-pdf-preview-*.js",
+    "pdf-preview/**",
   ],
   importScripts: ["/push-sw.js", "/storage-cache-sw.js"],
   runtimeCaching: [

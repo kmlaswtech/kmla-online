@@ -32,6 +32,21 @@ describe("useStaleChunkRecovery", () => {
     expect(reload).toHaveBeenCalledOnce();
   });
 
+  it("연결이 끊긴 상태에서는 지연 import가 실패해도 페이지를 새로고침하지 않는다", () => {
+    const reload = vi.fn();
+    const online = vi.spyOn(navigator, "onLine", "get").mockReturnValue(false);
+    try {
+      renderHook(() => useStaleChunkRecovery(reload));
+
+      const event = firePreloadError();
+
+      expect(event.defaultPrevented).toBe(false);
+      expect(reload).not.toHaveBeenCalled();
+    } finally {
+      online.mockRestore();
+    }
+  });
+
   it("되살린 직후 또 실패하면 손을 떼고 오류를 흘려보낸다", () => {
     const { unmount } = renderHook(() => useStaleChunkRecovery(vi.fn()));
     firePreloadError();
