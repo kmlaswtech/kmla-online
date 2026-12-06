@@ -245,10 +245,14 @@ export function useServiceWorker(reload = reloadPage) {
     // `skipWaiting()` 뒤에도 브라우저는 옛 워커가 붙잡은 응답이 끝날 때까지 활성화를 미룬다. 그 전에
     // 새로고침하면 옛 워커가 옛 화면을 한 번 더 내주고, 그 화면이 뜨는 사이 새 워커가 활성화되면 옛 청크가
     // 사라져 화면이 뜨다 만다. 그래서 대기 워커가 사라졌을 때(활성화됐거나 더 새 빌드에 밀려 폐기됨)만
-    // 새로고침한다. 느린 이미지는 언젠가 끝나지만 동영상 응답은 끝나지 않으므로 직접 닫고, 그사이 새로
+    // 새로고침한다. 느린 이미지는 곧 끝나지만 동영상 응답은 오래 열려 있으므로 직접 닫고, 그사이 새로
     // 열린 응답이 있을 수 있어 대기 중이면 닫기와 요청을 되풀이한다.
     const requestActivation = () => {
       releaseMediaResponses();
+      // 옛 워커가 캐시에 담으려고 스스로 받고 있는 동영상도 끊게 한다(`public/storage-cache-sw.js`).
+      navigator.serviceWorker.controller?.postMessage({
+        type: "KMLA_RELEASE_STORAGE_FILLS",
+      });
       void wbRef.current?.messageSkipWaiting();
       applyTimeoutRef.current = window.setTimeout(() => {
         applyTimeoutRef.current = null;
