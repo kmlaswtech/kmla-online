@@ -122,6 +122,9 @@ export function getGroupErrorMessage(error: unknown): string {
 
   const candidate = error as { code?: string; message?: string };
   if (candidate.code === "23505") {
+    if (candidate.message?.includes("groups_official_name_unique_idx")) {
+      return "같은 이름의 공식 그룹이 이미 있습니다.";
+    }
     return "이미 사용 중인 그룹 이름 또는 주소입니다.";
   }
   if (candidate.code === "23514" || candidate.code === "22023") {

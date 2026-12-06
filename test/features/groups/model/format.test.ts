@@ -17,6 +17,25 @@ describe("group invite errors", () => {
   });
 });
 
+describe("group kind conversion errors", () => {
+  it("names a duplicate official group name", () => {
+    expect(
+      getGroupErrorMessage({
+        code: "23505",
+        message:
+          'duplicate key value violates unique constraint "groups_official_name_unique_idx"',
+      }),
+    ).toBe("같은 이름의 공식 그룹이 이미 있습니다.");
+    expect(
+      getGroupErrorMessage({
+        code: "23505",
+        message:
+          'duplicate key value violates unique constraint "groups_slug_key"',
+      }),
+    ).toBe("이미 사용 중인 그룹 이름 또는 주소입니다.");
+  });
+});
+
 describe("group search input", () => {
   it("accepts a one-character Korean group name", () => {
     expect(hasMinimumGroupSearchLength("한")).toBe(true);

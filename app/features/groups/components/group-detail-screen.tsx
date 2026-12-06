@@ -63,6 +63,7 @@ export function GroupDetailScreen({
   viewerName,
   viewerAvatarUrl,
   canDeleteOfficial = false,
+  canCreateOfficial = false,
   categories = [],
   posts = { posts: [], nextCursor: null },
   memberPage,
@@ -76,6 +77,8 @@ export function GroupDetailScreen({
   viewerName: string | null;
   viewerAvatarUrl: string | null;
   canDeleteOfficial?: boolean;
+  /** 공식 그룹을 만들거나 공식으로 전환할 수 있는지. 교사가 아닌 앱 관리자다(§7.1). */
+  canCreateOfficial?: boolean;
   categories?: GroupCategory[];
   /**
    * 자식 route로 바로 들어왔을 때는 loader가 기다리지 않고 목록 칸의 카테고리와 함께 promise째
@@ -255,6 +258,7 @@ export function GroupDetailScreen({
               categories={categories}
               invite={invite}
               canDeleteOfficial={canDeleteOfficial}
+              canCreateOfficial={canCreateOfficial}
             />
           ) : reportPage ? (
             <GroupPostReportsPanel

@@ -45,7 +45,8 @@ create type public.notification_kind as enum (
   'gongang_preempted',
   'post_mentioned',
   'comment_mentioned',
-  'poked'
+  'poked',
+  'group_kind_changed'
 );
 alter type public.notification_kind owner to postgres;
 
@@ -2108,6 +2109,8 @@ declare
   event_title text;
 begin
   if actor_profile_id is null then return new; end if;
+  -- 종류 전환은 공개 여부·가입 방식도 함께 바꾸지만, 전환 RPC가 남은 멤버에게만 전환 알림을 보낸다.
+  if old.kind is distinct from new.kind then return new; end if;
   -- 그룹 삭제 알림은 여기서 보내지 않는다. 삭제가 UPDATE 가 아니라 DELETE 라 트리거가 볼 수
   -- 없고, 알림이 그룹 이름을 제목에 실어야 하기 때문이다. public.delete_group 이 보낸다.
   if old.visibility is distinct from new.visibility
