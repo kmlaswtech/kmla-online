@@ -18,6 +18,8 @@ export {
   acceptGroupInvite,
   approveGroupJoinRequest,
   cancelGroupJoinRequest,
+  convertGroupToOfficial,
+  convertGroupToUnofficial,
   createGroup,
   deleteGroup,
   issueGroupInvite,
@@ -55,6 +57,7 @@ export {
   readGroupSettingsForm,
   readOfficialEligibilityForm,
   readProfileTypes,
+  readUnofficialAccessForm,
   validateCreateGroup,
 } from "~/features/groups/model/validation";
 export type { GroupSettingsSection } from "~/features/groups/model/validation";

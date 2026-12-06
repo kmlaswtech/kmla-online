@@ -357,9 +357,17 @@ function PolicySummary({
 
 /**
  * 공개 여부·가입 방식·공개 대상을 함께 고친다. 공개한 그룹은 비공개로 돌아갈 수 없고, 비공개 그룹은
- * 승인 가입만 쓴다(§7.5). 서버가 거절할 조합은 선택지에서 뺀다.
+ * 승인 가입만 쓴다(§7.5). 서버가 거절할 조합은 선택지에서 뺀다. 공식 그룹을 비공식으로 전환할 때는
+ * 비공개 및 승인 가입에서 시작한다(§7.21).
  */
-function AccessFields({ group }: { group: GroupDetail }) {
+export function AccessFields({
+  group,
+}: {
+  group: Pick<
+    GroupDetail,
+    "visibility" | "join_method" | "audience_profile_types"
+  >;
+}) {
   const [visibility, setVisibility] = useState<GroupVisibility>(
     group.visibility ?? "private",
   );
@@ -424,7 +432,7 @@ function AccessFields({ group }: { group: GroupDetail }) {
           idPrefix="group-audience"
         />
       ) : null}
-      {group.visibility === "private" && visibility === "public" ? (
+      {group.visibility !== "public" && visibility === "public" ? (
         <PolicyNote>
           그룹을 공개하면 다시 비공개로 변경할 수 없습니다.
         </PolicyNote>
