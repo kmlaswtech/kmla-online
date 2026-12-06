@@ -53,7 +53,8 @@ const STARTED_AT = 1_800_000_000_000;
 const PAST_THROTTLE_MS = 6 * 60 * 1000;
 
 /** 훅의 `APPLY_UPDATE_TIMEOUT_MS`와 같은 값. 바뀌면 이쪽도 따라와야 한다. */
-const APPLY_UPDATE_TIMEOUT_MS = 5000;
+const APPLY_UPDATE_TIMEOUT_MS = 3000;
+const APPLY_HANDOFF_KEY = "kmla-online:update-apply:v1";
 
 async function setupHook() {
   const reload = vi.fn();
@@ -80,6 +81,7 @@ async function setupHook() {
 describe("useServiceWorker", () => {
   beforeEach(() => {
     resetAppUpdateForTests();
+    sessionStorage.clear();
     workboxMock.instances.length = 0;
     vi.stubEnv("PROD", true);
     Object.defineProperty(navigator, "serviceWorker", {
@@ -121,8 +123,30 @@ describe("useServiceWorker", () => {
     getRegistration.mockResolvedValue({ installing: {} });
     await expect(check()).resolves.toBe("found");
 
+    // 이미 받고 있는 빌드가 있으면 서버에 다시 묻지 않는다. 물으면 그 설치 뒤에 줄을 선다.
+    expect(workbox.update).toHaveBeenCalledOnce();
+
+    getRegistration.mockResolvedValue({ waiting: null });
     vi.mocked(workbox.update).mockRejectedValueOnce(new Error("offline"));
     await expect(check()).resolves.toBe("failed");
+  });
+
+  it("서버가 답하지 않으면 확인을 끝없이 기다리지 않는다", async () => {
+    const { workbox } = await setupHook();
+    Object.defineProperty(navigator, "serviceWorker", {
+      configurable: true,
+      value: { getRegistration: vi.fn().mockResolvedValue({ waiting: null }) },
+    });
+    const { result: shared } = renderHook(() => useAppUpdate());
+    const check = shared.current.checkForUpdate;
+    if (!check) throw new Error("checkForUpdate was not published");
+    vi.mocked(workbox.update).mockReturnValueOnce(new Promise(() => undefined));
+
+    vi.useFakeTimers();
+    const pending = check();
+    await vi.advanceTimersByTimeAsync(15_000);
+
+    await expect(pending).resolves.toBe("failed");
   });
 
   it("다른 화면이 같은 업데이트 상태와 적용 동작을 본다", async () => {
@@ -189,12 +213,8 @@ describe("useServiceWorker", () => {
     expect(reload).not.toHaveBeenCalled();
   });
 
-  it("대기 워커가 사라졌는데 제어권 소식이 없으면 새로고침으로 빠져나온다", async () => {
+  it("제어권 소식이 제때 오지 않으면 수락을 넘기고 새로고침한다", async () => {
     const { emit, reload, result } = await setupHook();
-    Object.defineProperty(navigator, "serviceWorker", {
-      configurable: true,
-      value: { getRegistration: vi.fn().mockResolvedValue({ waiting: null }) },
-    });
 
     emit("waiting", { isUpdate: true });
 
@@ -205,28 +225,41 @@ describe("useServiceWorker", () => {
     await act(() => vi.advanceTimersByTimeAsync(APPLY_UPDATE_TIMEOUT_MS));
 
     expect(reload).toHaveBeenCalledOnce();
+    expect(
+      JSON.parse(sessionStorage.getItem(APPLY_HANDOFF_KEY) ?? "null"),
+    ).toMatchObject({ reloads: 1 });
   });
 
-  it("옛 워커가 활성화를 미루는 동안에는 새로고침하지 않고 다시 요청한다", async () => {
+  it("새로고침을 넘어온 수락은 안내를 다시 띄우지 않고 적용을 이어 간다", async () => {
+    sessionStorage.setItem(
+      APPLY_HANDOFF_KEY,
+      JSON.stringify({ build: "", reloads: 1, at: Date.now() }),
+    );
     const { emit, reload, result, workbox } = await setupHook();
-    Object.defineProperty(navigator, "serviceWorker", {
-      configurable: true,
-      value: { getRegistration: vi.fn().mockResolvedValue({ waiting: {} }) },
-    });
 
-    emit("waiting", { isUpdate: true });
-
-    vi.useFakeTimers();
-    act(() => result.current.applyUpdate());
-    await act(() => vi.advanceTimersByTimeAsync(APPLY_UPDATE_TIMEOUT_MS * 3));
-
-    expect(reload).not.toHaveBeenCalled();
-    expect(workbox.messageSkipWaiting).toHaveBeenCalledTimes(4);
     expect(result.current.applyingUpdate).toBe(true);
+    expect(workbox.messageSkipWaiting).toHaveBeenCalledOnce();
+    expect(sessionStorage.getItem(APPLY_HANDOFF_KEY)).toBeNull();
 
     emit("controlling", { isUpdate: true });
     expect(reload).toHaveBeenCalledOnce();
   });
+
+  it("스스로 새로고침하는 횟수를 다 쓰면 안내로 돌아간다", async () => {
+    sessionStorage.setItem(
+      APPLY_HANDOFF_KEY,
+      JSON.stringify({ build: "", reloads: 2, at: Date.now() }),
+    );
+    const { reload, result } = await setupHook();
+
+    // 타이머가 등록 직후 실제 시계로 걸려 있어 그 시간을 그대로 기다린다.
+    await waitFor(() => expect(result.current.applyingUpdate).toBe(false), {
+      timeout: APPLY_UPDATE_TIMEOUT_MS + 2000,
+    });
+
+    expect(reload).not.toHaveBeenCalled();
+    expect(result.current.updateReady).toBe(true);
+  }, 10_000);
 
   it("제때 적용되면 예비 새로고침을 취소한다", async () => {
     const { emit, reload, result } = await setupHook();
