@@ -256,53 +256,71 @@ const { count, size, warnings } = await generateSW({
         }
         if (cached) await cache.delete(key.href);
 
-        const response = await fetch(request);
-        // `crossOrigin` 없는 요청의 opaque 응답은 크기를 읽을 수 없어 담지 않는다.
-        const total = Number(
-          response.headers.get("content-range")?.split("/")[1] ??
-            response.headers.get("content-length"),
-        );
-        const contentType = response.headers.get("content-type") ?? "";
-        if (
-          response.ok &&
-          contentType.startsWith("video/") &&
-          total > 0 &&
-          total <= 5 * 1024 * 1024
-        ) {
-          // 재생 한 번이 Range 요청을 여러 번 보낸다. 요청마다 전체를 받지 않게 진행 중인 일을 잇는다.
-          const fills = (globalThis.kmlaStorageFills ??= new Map());
-          // `bytes=0-`이면 이 응답이 이미 파일 전체다. 같은 파일을 한 번 더 받지 않는다.
-          const whole =
-            response.status === 200 ||
-            response.headers
-              .get("content-range")
-              ?.startsWith(`bytes 0-${total - 1}/`);
-          // 이미 받는 중이면 읽지 않을 사본을 만들지 않는다.
-          const source =
-            whole && !fills.has(key.href) ? response.clone() : null;
-          const fill = async () => {
-            const full =
-              source ?? (await fetch(url.href, { credentials: "omit" }));
-            if (!source && full.status !== 200) return;
-            const body = await full.blob();
-            if (body.size !== total) return;
-            const headers = new Headers({
-              "content-type": contentType,
-              "x-kmla-storage-cached-at": String(Date.now()),
-              "x-kmla-storage-size": String(body.size),
-            });
-            await cache.put(key.href, new Response(body, { headers }));
-            await globalThis.kmlaTrimStorageCache(cache, body.size);
-          };
-          if (!fills.has(key.href)) {
-            const running = fill()
-              .catch(() => undefined)
-              .finally(() => fills.delete(key.href));
-            fills.set(key.href, running);
-            event.waitUntil(running);
+        // 아래에서 전체를 받는 일은 끝날 때까지 이 워커를 붙잡아, 그동안 새 워커가 활성화되지 못한다.
+        // 사용자가 업데이트를 적용하면 페이지가 끊어 달라고 하므로(`storage-cache-sw.js`) 끊을 손잡이를 둔다.
+        const controller = new AbortController();
+        const aborts = globalThis.kmlaStorageAborts;
+        aborts.add(controller);
+        let filling = false;
+        try {
+          const response = await fetch(request, { signal: controller.signal });
+          // `crossOrigin` 없는 요청의 opaque 응답은 크기를 읽을 수 없어 담지 않는다.
+          const total = Number(
+            response.headers.get("content-range")?.split("/")[1] ??
+              response.headers.get("content-length"),
+          );
+          const contentType = response.headers.get("content-type") ?? "";
+          if (
+            response.ok &&
+            contentType.startsWith("video/") &&
+            total > 0 &&
+            total <= 5 * 1024 * 1024
+          ) {
+            // 재생 한 번이 Range 요청을 여러 번 보낸다. 요청마다 전체를 받지 않게 진행 중인 일을 잇는다.
+            const fills = (globalThis.kmlaStorageFills ??= new Map());
+            // `bytes=0-`이면 이 응답이 이미 파일 전체다. 같은 파일을 한 번 더 받지 않는다.
+            const whole =
+              response.status === 200 ||
+              response.headers
+                .get("content-range")
+                ?.startsWith(`bytes 0-${total - 1}/`);
+            // 이미 받는 중이면 읽지 않을 사본을 만들지 않는다.
+            const source =
+              whole && !fills.has(key.href) ? response.clone() : null;
+            const fill = async () => {
+              const full =
+                source ??
+                (await fetch(url.href, {
+                  credentials: "omit",
+                  signal: controller.signal,
+                }));
+              if (!source && full.status !== 200) return;
+              const body = await full.blob();
+              if (body.size !== total) return;
+              const headers = new Headers({
+                "content-type": contentType,
+                "x-kmla-storage-cached-at": String(Date.now()),
+                "x-kmla-storage-size": String(body.size),
+              });
+              await cache.put(key.href, new Response(body, { headers }));
+              await globalThis.kmlaTrimStorageCache(cache, body.size);
+            };
+            if (!fills.has(key.href)) {
+              filling = true;
+              const running = fill()
+                .catch(() => undefined)
+                .finally(() => {
+                  fills.delete(key.href);
+                  aborts.delete(controller);
+                });
+              fills.set(key.href, running);
+              event.waitUntil(running);
+            }
           }
+          return response;
+        } finally {
+          if (!filling) aborts.delete(controller);
         }
-        return response;
       },
     },
   ],

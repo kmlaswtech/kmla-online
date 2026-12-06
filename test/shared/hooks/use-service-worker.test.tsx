@@ -53,7 +53,7 @@ const STARTED_AT = 1_800_000_000_000;
 const PAST_THROTTLE_MS = 6 * 60 * 1000;
 
 /** 훅의 `APPLY_UPDATE_TIMEOUT_MS`와 같은 값. 바뀌면 이쪽도 따라와야 한다. */
-const APPLY_UPDATE_TIMEOUT_MS = 5000;
+const APPLY_UPDATE_TIMEOUT_MS = 3000;
 
 async function setupHook() {
   const reload = vi.fn();
@@ -121,8 +121,30 @@ describe("useServiceWorker", () => {
     getRegistration.mockResolvedValue({ installing: {} });
     await expect(check()).resolves.toBe("found");
 
+    // 이미 받고 있는 빌드가 있으면 서버에 다시 묻지 않는다.
+    expect(workbox.update).toHaveBeenCalledOnce();
+
+    getRegistration.mockResolvedValue({ waiting: null });
     vi.mocked(workbox.update).mockRejectedValueOnce(new Error("offline"));
     await expect(check()).resolves.toBe("failed");
+  });
+
+  it("서버가 답하지 않으면 확인을 끝없이 기다리지 않는다", async () => {
+    const { workbox } = await setupHook();
+    Object.defineProperty(navigator, "serviceWorker", {
+      configurable: true,
+      value: { getRegistration: vi.fn().mockResolvedValue({ waiting: null }) },
+    });
+    const { result: shared } = renderHook(() => useAppUpdate());
+    const check = shared.current.checkForUpdate;
+    if (!check) throw new Error("checkForUpdate was not published");
+    vi.mocked(workbox.update).mockReturnValueOnce(new Promise(() => undefined));
+
+    vi.useFakeTimers();
+    const pending = check();
+    await vi.advanceTimersByTimeAsync(15_000);
+
+    await expect(pending).resolves.toBe("failed");
   });
 
   it("다른 화면이 같은 업데이트 상태와 적용 동작을 본다", async () => {
@@ -226,6 +248,23 @@ describe("useServiceWorker", () => {
 
     emit("controlling", { isUpdate: true });
     expect(reload).toHaveBeenCalledOnce();
+  });
+
+  it("적용할 때 이 페이지의 동영상이 붙잡은 응답을 닫는다", async () => {
+    const { emit, result } = await setupHook();
+    const video = document.createElement("video");
+    video.setAttribute("src", "/clip.mp4");
+    const load = vi.fn();
+    video.pause = vi.fn();
+    video.load = load;
+    document.body.append(video);
+
+    emit("waiting", { isUpdate: true });
+    act(() => result.current.applyUpdate());
+
+    expect(video).not.toHaveAttribute("src");
+    expect(load).toHaveBeenCalledOnce();
+    video.remove();
   });
 
   it("제때 적용되면 예비 새로고침을 취소한다", async () => {
