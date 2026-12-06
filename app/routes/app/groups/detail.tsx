@@ -34,6 +34,9 @@ import {
   transferGroupOwnership,
   readGroupSettingsForm,
   readOfficialEligibilityForm,
+  readUnofficialAccessForm,
+  convertGroupToOfficial,
+  convertGroupToUnofficial,
   updateGroupSettings,
   updateOfficialGroupEligibility,
 } from "~/features/groups";
@@ -389,6 +392,20 @@ export async function clientAction({
       if ("error" in target)
         return data({ error: target.error }, { status: 400 });
       await updateOfficialGroupEligibility(groupId, target.values);
+    } else if (intent === "convert-to-official") {
+      if (typeof groupId !== "string")
+        return data({ error: "그룹을 찾을 수 없습니다." }, { status: 400 });
+      const target = readOfficialEligibilityForm(formData);
+      if ("error" in target)
+        return data({ error: target.error }, { status: 400 });
+      await convertGroupToOfficial(groupId, target.values);
+    } else if (intent === "convert-to-unofficial") {
+      if (typeof groupId !== "string")
+        return data({ error: "그룹을 찾을 수 없습니다." }, { status: 400 });
+      const access = readUnofficialAccessForm(formData);
+      if ("error" in access)
+        return data({ error: access.error }, { status: 400 });
+      await convertGroupToUnofficial(groupId, access.values);
     } else if (intent === "pin") {
       if (typeof groupId !== "string")
         return data({ error: "그룹을 찾을 수 없습니다." }, { status: 400 });
@@ -553,6 +570,19 @@ async function invalidateGroupMutation(
       invalidate(groupKeys.detail(slug)),
       invalidate(groupKeys.memberLists(groupId)),
       invalidate(groupKeys.home()),
+    );
+  } else if (
+    intent === "convert-to-official" ||
+    intent === "convert-to-unofficial"
+  ) {
+    // 종류가 바뀌면 찾기 노출, 목록 배지, 멤버, 가입 요청과 초대 링크가 함께 바뀐다(§7.21).
+    tasks.push(
+      invalidate(groupKeys.detail(slug)),
+      invalidate(groupKeys.memberLists(groupId)),
+      invalidate(groupKeys.joinRequests(groupId)),
+      invalidate(groupKeys.invite(groupId)),
+      invalidate(groupKeys.home()),
+      invalidate(groupKeys.discoveries()),
     );
   } else if (intent === "update-settings") {
     tasks.push(

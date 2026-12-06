@@ -7,6 +7,7 @@ import type {
   GroupMediaSlot,
   OfficialGroupEligibilityChange,
   OfficialGroupEligibilityValues,
+  UnofficialGroupAccessValues,
   UpdateGroupSettingsValues,
 } from "~/features/groups/model/types";
 import { parseCohortList } from "~/features/groups/model/validation";
@@ -215,6 +216,37 @@ export async function updateOfficialGroupEligibility(
     addedCount: counts?.added_count ?? 0,
     removedCount: counts?.removed_count ?? 0,
   };
+}
+
+/** 비공식 그룹을 공식 그룹으로 바꾸고 가입 대상으로 멤버십을 맞춘다(§7.21). */
+export async function convertGroupToOfficial(
+  groupId: string,
+  values: OfficialGroupEligibilityValues,
+): Promise<OfficialGroupEligibilityChange> {
+  const { data, error } = await getSupabase().rpc("convert_group_to_official", {
+    p_group_id: groupId,
+    ...eligibilityArgs(values),
+  });
+  if (error) throw error;
+  const counts = data?.[0];
+  return {
+    addedCount: counts?.added_count ?? 0,
+    removedCount: counts?.removed_count ?? 0,
+  };
+}
+
+/** 공식 그룹을 비공식 그룹으로 바꾼다. 멤버십과 역할은 그대로 둔다(§7.21). */
+export async function convertGroupToUnofficial(
+  groupId: string,
+  values: UnofficialGroupAccessValues,
+): Promise<void> {
+  const { error } = await getSupabase().rpc("convert_group_to_unofficial", {
+    p_group_id: groupId,
+    p_visibility: values.visibility,
+    p_join_method: values.joinMethod,
+    p_audience_profile_types: sqlNull(values.audienceProfileTypes),
+  });
+  if (error) throw error;
 }
 
 export async function replaceGroupMedia(

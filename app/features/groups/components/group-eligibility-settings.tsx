@@ -33,7 +33,7 @@ const ELIGIBILITY_OPTIONS: readonly [GroupEligibility, string][] = [
   ["cohorts", "기수"],
 ];
 
-function describeChange({
+export function describeChange({
   addedCount,
   removedCount,
 }: OfficialGroupEligibilityChange): string {
@@ -62,9 +62,6 @@ export function EligibilitySettings({
 }) {
   const fetcher = useFetcher<{ error?: string; ok?: boolean }>();
   const [editing, setEditing] = useState(false);
-  const [eligibility, setEligibility] = useState<GroupEligibility>(
-    group.eligibility ?? "profile_types",
-  );
   const [inputError, setInputError] = useState<string | null>(null);
   const [previewing, setPreviewing] = useState(false);
   const [pending, setPending] = useState<{
@@ -143,49 +140,7 @@ export function EligibilitySettings({
                     .finally(() => setPreviewing(false));
                 }}
               >
-                <Field>
-                  <FieldLabel htmlFor="group-eligibility">가입 대상</FieldLabel>
-                  <NativeSelect
-                    id="group-eligibility"
-                    name="eligibility"
-                    value={eligibility}
-                    onChange={(event) =>
-                      setEligibility(event.target.value as GroupEligibility)
-                    }
-                    className="w-full [&_[data-slot=native-select]]:h-10 [&_[data-slot=native-select]]:rounded-lg"
-                  >
-                    {ELIGIBILITY_OPTIONS.map(([value, label]) => (
-                      <NativeSelectOption key={value} value={value}>
-                        {label}
-                      </NativeSelectOption>
-                    ))}
-                  </NativeSelect>
-                </Field>
-                {eligibility === "profile_types" ? (
-                  <ProfileTypeCheckboxes
-                    legend="사용자 유형"
-                    name="eligibleProfileTypes"
-                    defaultValue={group.eligible_profile_types ?? ["student"]}
-                    idPrefix="group-eligible-type"
-                  />
-                ) : eligibility === "cohorts" ? (
-                  <Field>
-                    <FieldLabel htmlFor="group-eligible-cohorts">
-                      기수
-                    </FieldLabel>
-                    <TextField
-                      id="group-eligible-cohorts"
-                      name="eligibleCohorts"
-                      defaultValue={(group.eligible_cohorts ?? []).join(", ")}
-                      placeholder="예: 29, 30"
-                      autoComplete="off"
-                    />
-                    <FieldDescription>
-                      쉼표나 띄어쓰기로 여러 기수를 입력합니다. 복학생은 원래
-                      기수와 함께 생활하는 기수에 모두 속합니다.
-                    </FieldDescription>
-                  </Field>
-                ) : null}
+                <EligibilityFields group={group} />
                 {inputError ? (
                   <p role="alert" className="text-sm text-destructive">
                     {inputError}
@@ -202,7 +157,6 @@ export function EligibilitySettings({
                   cancel={() => {
                     setEditing(false);
                     setInputError(null);
-                    setEligibility(group.eligibility ?? "profile_types");
                   }}
                 />
               </form>
@@ -235,5 +189,68 @@ export function EligibilitySettings({
         />
       ) : null}
     </Card>
+  );
+}
+
+/**
+ * 가입 대상 입력. 생성 전 그룹이나 비공식 그룹은 `사용자 유형: 재학생`에서 시작한다(§7.7, §7.21).
+ * `readOfficialEligibilityForm`이 읽는 이름을 쓴다.
+ */
+export function EligibilityFields({
+  group,
+}: {
+  group: Pick<
+    GroupDetail,
+    "eligibility" | "eligible_profile_types" | "eligible_cohorts"
+  >;
+}) {
+  const [eligibility, setEligibility] = useState<GroupEligibility>(
+    group.eligibility ?? "profile_types",
+  );
+
+  return (
+    <>
+      <Field>
+        <FieldLabel htmlFor="group-eligibility">가입 대상</FieldLabel>
+        <NativeSelect
+          id="group-eligibility"
+          name="eligibility"
+          value={eligibility}
+          onChange={(event) =>
+            setEligibility(event.target.value as GroupEligibility)
+          }
+          className="w-full [&_[data-slot=native-select]]:h-10 [&_[data-slot=native-select]]:rounded-lg"
+        >
+          {ELIGIBILITY_OPTIONS.map(([value, label]) => (
+            <NativeSelectOption key={value} value={value}>
+              {label}
+            </NativeSelectOption>
+          ))}
+        </NativeSelect>
+      </Field>
+      {eligibility === "profile_types" ? (
+        <ProfileTypeCheckboxes
+          legend="사용자 유형"
+          name="eligibleProfileTypes"
+          defaultValue={group.eligible_profile_types ?? ["student"]}
+          idPrefix="group-eligible-type"
+        />
+      ) : eligibility === "cohorts" ? (
+        <Field>
+          <FieldLabel htmlFor="group-eligible-cohorts">기수</FieldLabel>
+          <TextField
+            id="group-eligible-cohorts"
+            name="eligibleCohorts"
+            defaultValue={(group.eligible_cohorts ?? []).join(", ")}
+            placeholder="예: 29, 30"
+            autoComplete="off"
+          />
+          <FieldDescription>
+            쉼표나 띄어쓰기로 여러 기수를 입력합니다. 복학생은 원래 기수와 함께
+            생활하는 기수에 모두 속합니다.
+          </FieldDescription>
+        </Field>
+      ) : null}
+    </>
   );
 }

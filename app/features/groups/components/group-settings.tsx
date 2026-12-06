@@ -3,6 +3,7 @@ import { Settings2Icon } from "lucide-react";
 import { BasicInfoCard } from "~/features/groups/components/group-basic-settings";
 import { DangerSettings } from "~/features/groups/components/group-danger-settings";
 import { EligibilitySettings } from "~/features/groups/components/group-eligibility-settings";
+import { KindSettings } from "~/features/groups/components/group-kind-settings";
 import { InviteSettings } from "~/features/groups/components/group-invite-settings";
 import { GroupMediaSettings } from "~/features/groups/components/group-media-settings";
 import { PolicySettings } from "~/features/groups/components/group-policy-settings";
@@ -70,6 +71,8 @@ export function GroupSettings({
         </>
       ) : null}
 
+      {/* `canDeleteOfficial`은 앱 관리자 여부다. 전환 권한은 카드가 그룹 종류에 따라 판단한다(§7.21). */}
+      <KindSettings group={group} isAppAdmin={canDeleteOfficial} />
       <DangerSettings group={group} canDeleteOfficial={canDeleteOfficial} />
     </div>
   );

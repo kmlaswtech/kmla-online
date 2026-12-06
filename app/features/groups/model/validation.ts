@@ -10,6 +10,7 @@ import type {
   GroupProfileType,
   GroupVisibility,
   OfficialGroupEligibilityValues,
+  UnofficialGroupAccessValues,
   UpdateGroupSettingsValues,
 } from "~/features/groups/model/types";
 
@@ -159,6 +160,31 @@ export function readOfficialEligibilityForm(formData: FormData) {
     profileTypes: readProfileTypes(formData, "eligibleProfileTypes"),
     cohorts: formText(formData, "eligibleCohorts"),
   });
+}
+
+/** `visibility`, `joinMethod`, `audienceProfileTypes` 필드를 가진 폼을 읽는다(§7.5). */
+export function readUnofficialAccessForm(
+  formData: FormData,
+): { values: UnofficialGroupAccessValues } | { error: string } {
+  const visibility = formText(formData, "visibility") as GroupVisibility;
+  const joinMethod = formText(formData, "joinMethod") as GroupJoinMethod;
+  if (!VISIBILITIES.has(visibility) || !JOIN_METHODS.has(joinMethod)) {
+    return { error: "공개 여부와 가입 방식을 선택해 주세요." };
+  }
+  if (visibility === "private" && joinMethod === "open") {
+    return { error: "비공개 그룹은 승인 가입만 쓸 수 있습니다." };
+  }
+  if (visibility === "private") {
+    return { values: { visibility, joinMethod, audienceProfileTypes: null } };
+  }
+  const audienceProfileTypes = readProfileTypes(
+    formData,
+    "audienceProfileTypes",
+  );
+  if (audienceProfileTypes.length === 0) {
+    return { error: "공개 대상을 하나 이상 선택해 주세요." };
+  }
+  return { values: { visibility, joinMethod, audienceProfileTypes } };
 }
 
 function validateOfficialTarget(
