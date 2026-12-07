@@ -45,11 +45,11 @@ export function ProfileTypeDialog({
       <DialogContent className="sm:max-w-md" showCloseButton={!pending}>
         <DialogHeader>
           <DialogTitle>
-            {toStudent ? "재학생으로 되돌릴까요?" : "졸업생으로 전환할까요?"}
+            {toStudent ? "재학생으로 전환할까요?" : "졸업생으로 전환할까요?"}
           </DialogTitle>
           <DialogDescription>
             {toStudent
-              ? `${member?.name}님을 재학생으로 되돌립니다. 반·기숙사 방·부서는 본인이 다시 입력합니다. 알림은 보내지 않습니다.`
+              ? `${member?.name}님을 재학생으로 전환합니다. 반·기숙사 방·부서는 본인이 다시 입력합니다. 알림은 보내지 않습니다.`
               : `${member?.name}님을 졸업생으로 전환하고 반·기숙사 방·부서를 비웁니다. 본인에게 졸업 전환 알림이 갑니다.`}
           </DialogDescription>
         </DialogHeader>
@@ -120,7 +120,7 @@ export function ProfileTypeDialog({
             </Button>
             <Button type="submit" disabled={pending}>
               {pending ? <Spinner data-icon="inline-start" /> : null}
-              {toStudent ? "재학생으로 되돌리기" : "졸업생으로 전환"}
+              {toStudent ? "재학생으로 전환" : "졸업생으로 전환"}
             </Button>
           </DialogFooter>
         </fetcher.Form>

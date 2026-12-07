@@ -32,7 +32,7 @@ describe("admin model", () => {
         code: "22023",
         message: "student number required",
       }),
-    ).toBe("재학생으로 되돌리려면 학번을 입력해 주세요.");
+    ).toBe("재학생으로 전환하려면 학번을 입력해 주세요.");
     expect(
       getAdminErrorMessage({
         code: "23514",

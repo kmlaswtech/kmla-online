@@ -121,7 +121,7 @@ export function getAdminErrorMessage(error: unknown): string {
     return "기간은 1~180일로 입력해 주세요.";
   }
   if (message.includes("student number required")) {
-    return "재학생으로 되돌리려면 학번을 입력해 주세요.";
+    return "재학생으로 전환하려면 학번을 입력해 주세요.";
   }
   if (message.includes("profiles_student_number_format")) {
     return "학번은 숫자 6자리여야 합니다.";

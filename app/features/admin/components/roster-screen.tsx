@@ -97,7 +97,7 @@ function MemberActions({
           <DropdownMenuItem onClick={onTypeChange}>
             {member.profile_type === "student"
               ? "졸업생으로 전환"
-              : "재학생으로 되돌리기"}
+              : "재학생으로 전환"}
           </DropdownMenuItem>
         ) : null}
         {canSuspend ? (
