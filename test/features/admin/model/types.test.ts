@@ -25,6 +25,36 @@ describe("admin model", () => {
     expect(isAdminAccessError(forbidden)).toBe(true);
   });
 
+  // 졸업 전환을 바로잡는 유형 수정(§16.12)의 실패를 관리자가 고칠 수 있는 말로 바꾼다.
+  it("explains why a profile type change failed", () => {
+    expect(
+      getAdminErrorMessage({
+        code: "22023",
+        message: "student number required",
+      }),
+    ).toBe("재학생으로 되돌리려면 학번을 입력해 주세요.");
+    expect(
+      getAdminErrorMessage({
+        code: "23514",
+        message:
+          'new row for relation "profiles" violates check constraint "profiles_student_number_format"',
+      }),
+    ).toBe("학번은 숫자 6자리여야 합니다.");
+    expect(
+      getAdminErrorMessage({
+        code: "23505",
+        message:
+          'duplicate key value violates unique constraint "profiles_student_number_key"',
+      }),
+    ).toBe("다른 사용자가 이미 쓰는 학번입니다.");
+    expect(
+      getAdminErrorMessage({
+        code: "22023",
+        message: "profile type unchanged",
+      }),
+    ).toBe("이미 바뀐 사용자입니다. 목록을 새로고침해 주세요.");
+  });
+
   it("tells the admin when another admin already handled the application", () => {
     expect(
       getAdminErrorMessage({

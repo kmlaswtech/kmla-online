@@ -442,7 +442,8 @@ begin
         and membership.role in ('manager', 'member');
 
     -- 졸업도 예외가 아니다. 대상에서 벗어나면 소유자가 아닌 멤버십을 모두 지우고, 한 번의
-    -- 변경으로 빠진 그룹들을 알림 하나로 묶는다(§7.1, §14.4).
+    -- 변경으로 빠진 그룹들을 알림 하나로 묶는다(§7.1, §14.4). 졸업 전환으로 빠지면 졸업 전환 알림
+    -- (`private.notify_profile_graduated`)이 대신한다.
     with removed as (
       delete from public.group_memberships as membership
       using public.groups as group_record
@@ -457,7 +458,8 @@ begin
     into removed_group_names
     from removed;
 
-    if removed_group_names is not null then
+    if removed_group_names is not null
+      and not (tg_op = 'UPDATE' and old.type = 'student' and new.type = 'alumni') then
       perform private.notify_official_groups_left(new.id, removed_group_names);
     end if;
   else

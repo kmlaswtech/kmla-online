@@ -56,6 +56,17 @@ export function getAuthErrorMessage(error: unknown): string {
     return "앱이 새 버전으로 바뀌었어요. 새로고침한 뒤 다시 시도해 주세요.";
   }
 
+  // 재학 기수는 오늘 날짜로 정해지므로 서버만 판정한다. 졸업한 기수는 졸업생으로 신청한다.
+  if (
+    code === "22023" &&
+    typeof error === "object" &&
+    error !== null &&
+    "message" in error &&
+    String(error.message).includes("graduated cohort cannot apply as student")
+  ) {
+    return "이미 졸업한 기수입니다. 사용자 유형을 졸업생으로 바꿔 신청해 주세요.";
+  }
+
   if (code === "invalid_credentials") {
     return "이메일 또는 비밀번호가 올바르지 않습니다.";
   }

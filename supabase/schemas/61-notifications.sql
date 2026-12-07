@@ -46,7 +46,8 @@ create type public.notification_kind as enum (
   'post_mentioned',
   'comment_mentioned',
   'poked',
-  'group_kind_changed'
+  'group_kind_changed',
+  'profile_graduated'
 );
 alter type public.notification_kind owner to postgres;
 
@@ -266,8 +267,11 @@ as $$
       or p_subscription_expiration_time > now()
     )
     and p_notification.kind not in ('post_reacted', 'comment_reacted', 'application_submitted')
+    -- 운영 조치와 졸업 전환은 분류별 설정으로 끄지 못한다. 졸업 전환은 계정 분류지만 이용할 수 있는
+    -- 기능이 바뀌는 일이라 한 번은 알린다.
     and (
       p_notification.category = 'moderation'
+      or p_notification.kind = 'profile_graduated'
       or case p_notification.category
         when 'content' then coalesce(preference.content_push_enabled, true)
         when 'timeline' then coalesce(preference.timeline_push_enabled, true)
@@ -2194,6 +2198,27 @@ end;
 $$;
 alter function private.notify_profile_changed() owner to postgres;
 
+-- 재학생이 졸업생으로 바뀌었음을 알린다. 3월 1일 일괄 전환에는 행위자가 없고 앱 관리자의 유형 수정에는
+-- 있지만, 받는 사람에게는 같은 사건이므로 같은 알림 하나를 보낸다. 공식 그룹에서 빠진 알림은 이 알림이
+-- 대신한다(`private.sync_profile_official_memberships`). 승인 전인 사람에게는 보내지 않는다.
+create or replace function private.notify_profile_graduated()
+returns trigger
+language plpgsql security definer
+set search_path = ''
+as $$
+begin
+  if new.status = 'accepted' and new.deleted_at is null then
+    perform private.emit_notification(
+      'profile-graduated:' || new.id::text || ':' || txid_current()::text,
+      new.id, 'profile_graduated', 'normal', 'account', 'system', null, null, null,
+      '졸업생으로 전환되었습니다.', null, null, null, new.id
+    );
+  end if;
+  return new;
+end;
+$$;
+alter function private.notify_profile_graduated() owner to postgres;
+
 create or replace function private.notify_profile_permission_changed()
 returns trigger
 language plpgsql security definer
@@ -2274,6 +2299,11 @@ for each row execute function private.notify_group_changed();
 create trigger profiles_notify_changed
 after update of status, role on public.profiles
 for each row execute function private.notify_profile_changed();
+create trigger profiles_notify_graduated
+after update of type on public.profiles
+for each row
+when (old.type = 'student' and new.type = 'alumni')
+execute function private.notify_profile_graduated();
 create trigger profile_permissions_notify_changed
 after insert or delete on public.profile_permissions
 for each row execute function private.notify_profile_permission_changed();
@@ -2334,6 +2364,7 @@ revoke all on function private.notify_official_group_joined() from public;
 revoke all on function private.notify_official_groups_left(bigint, text[]) from public;
 revoke all on function private.notify_group_changed() from public;
 revoke all on function private.notify_profile_changed() from public;
+revoke all on function private.notify_profile_graduated() from public;
 revoke all on function private.notify_profile_permission_changed() from public;
 revoke all on function private.notify_group_anonymous_activity_restricted() from public;
 

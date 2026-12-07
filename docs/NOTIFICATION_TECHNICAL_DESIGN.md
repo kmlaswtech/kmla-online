@@ -90,7 +90,11 @@ badge, 목록 구분과 30일 보존은 `last_activity_at`을 기준으로 한�
 
 공식 그룹 가입 대상에서 벗어나 멤버십이 지워지면 `notify_official_groups_left`가 보통 중요도의
 `official_group_left` 알림을 보낸다. 프로필 한 번의 변경으로 여러 그룹에서 빠지면 하나로 묶고,
-더는 열 수 없는 그룹이라 `group_id` 대신 그룹 이름을 표시 이름에 싣는다.
+더는 열 수 없는 그룹이라 `group_id` 대신 그룹 이름을 표시 이름에 싣는다. 재학생이 졸업생으로 바뀐
+변경(`old.type = 'student' and new.type = 'alumni'`)에서는 이 알림을 보내지 않고, `profiles_notify_graduated`
+트리거의 `notify_profile_graduated`가 `profile_graduated` 알림 하나를 보낸다. 3월 1일 일괄 전환에는
+행위자가 없어 `notify_profile_changed`가 아닌 별도 트리거로 둔다. 이 알림은
+`notification_push_allowed`에서 운영 조치처럼 분류별 Push 설정을 건너뛴다.
 
 ### 3.4 기기별 Push 구독
 

@@ -7,6 +7,7 @@ const mocks = vi.hoisted(() => ({
   reauthenticateWithPassword: vi.fn(),
   suspendProfile: vi.fn(),
   liftSuspension: vi.fn(),
+  setProfileType: vi.fn(),
   refreshShellProfile: vi.fn(),
   shellProfileId: 1,
   recentError: new Error("recent"),
@@ -29,6 +30,7 @@ vi.mock("~/features/admin", () => ({
   reviewApplications: mocks.reviewApplications,
   rejectApplication: mocks.rejectApplication,
   setAppAdmin: mocks.setAppAdmin,
+  setProfileType: mocks.setProfileType,
   unblockApplication: vi.fn(),
 }));
 
@@ -163,6 +165,64 @@ describe("admin route actions", () => {
     } as never);
     expect(result).toMatchObject({ data: { error: "요청 실패" } });
     expect(mocks.suspendProfile).not.toHaveBeenCalled();
+  });
+
+  // 졸업 전환을 바로잡는 사용자 유형 수정도 매번 비밀번호를 확인한다(§16.12).
+  it("confirms the password before changing a profile type", async () => {
+    await membersAction({
+      request: postRequest({
+        intent: "set-type",
+        profileId: "12",
+        type: "alumni",
+        password: "pw",
+      }),
+    } as never);
+    expect(mocks.reauthenticateWithPassword).toHaveBeenCalledWith("pw");
+    expect(mocks.setProfileType).toHaveBeenCalledWith(12, "alumni", null);
+
+    await membersAction({
+      request: postRequest({
+        intent: "set-type",
+        profileId: "12",
+        type: "student",
+        studentNumber: " 240029 ",
+        password: "pw",
+      }),
+    } as never);
+    expect(mocks.setProfileType).toHaveBeenLastCalledWith(
+      12,
+      "student",
+      "240029",
+    );
+  });
+
+  it("does not change a profile type when the password is wrong", async () => {
+    mocks.reauthenticateWithPassword.mockRejectedValueOnce(new Error("bad"));
+
+    const result = await membersAction({
+      request: postRequest({
+        intent: "set-type",
+        profileId: "12",
+        type: "alumni",
+        password: "wrong",
+      }),
+    } as never);
+    expect(result).toMatchObject({ data: { error: "요청 실패" } });
+    expect(mocks.setProfileType).not.toHaveBeenCalled();
+  });
+
+  it("only converts between student and alumni", async () => {
+    const result = await membersAction({
+      request: postRequest({
+        intent: "set-type",
+        profileId: "12",
+        type: "teacher",
+        password: "pw",
+      }),
+    } as never);
+    expect(result).toMatchObject({ init: { status: 400 } });
+    expect(mocks.reauthenticateWithPassword).not.toHaveBeenCalled();
+    expect(mocks.setProfileType).not.toHaveBeenCalled();
   });
 
   it("confirms the password before lifting a suspension", async () => {

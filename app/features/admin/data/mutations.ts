@@ -68,6 +68,22 @@ export async function suspendProfile(
   if (error) throw error;
 }
 
+/**
+ * 졸업 전환을 바로잡는다. 재학생으로 되돌릴 때 `studentNumber`가 `null`이면 기존 학번을 쓴다.
+ */
+export async function setProfileType(
+  profileId: number,
+  type: "student" | "alumni",
+  studentNumber: string | null,
+): Promise<void> {
+  const { error } = await getSupabase().rpc("admin_set_profile_type", {
+    p_profile_id: profileId,
+    p_type: type,
+    p_student_number: studentNumber ?? undefined,
+  });
+  if (error) throw error;
+}
+
 export async function liftSuspension(profileId: number): Promise<void> {
   const { error } = await getSupabase().rpc("admin_lift_suspension", {
     p_profile_id: profileId,

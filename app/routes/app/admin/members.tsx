@@ -6,6 +6,7 @@ import {
   liftSuspension,
   listRoster,
   RosterScreen,
+  setProfileType,
   suspendProfile,
 } from "~/features/admin";
 import { reauthenticateWithPassword } from "~/features/auth";
@@ -26,15 +27,22 @@ export async function clientLoader() {
   }
 }
 
-/** 이용 정지와 해제(§16.11). 매번 현재 비밀번호로 다시 확인한 뒤 적용한다. */
+/**
+ * 이용 정지와 해제(§16.11), 재학생·졸업생 유형 수정(§16.12). 매번 현재 비밀번호로 다시 확인한 뒤
+ * 적용한다.
+ */
 export async function clientAction({ request }: ClientActionFunctionArgs) {
   const form = await request.formData();
   const intent = form.get("intent");
   const profileId = Number(form.get("profileId"));
   const password = form.get("password");
   const reason = form.get("reason");
-  if (intent !== "suspend" && intent !== "lift")
+  const type = form.get("type");
+  const studentNumber = form.get("studentNumber");
+  if (intent !== "suspend" && intent !== "lift" && intent !== "set-type")
     return data({ error: "지원하지 않는 요청입니다." }, { status: 400 });
+  if (intent === "set-type" && type !== "student" && type !== "alumni")
+    return data({ error: "지원하지 않는 유형입니다." }, { status: 400 });
   if (!Number.isSafeInteger(profileId))
     return data({ error: "잘못된 대상입니다." }, { status: 400 });
   if (typeof password !== "string" || !password)
@@ -57,6 +65,12 @@ export async function clientAction({ request }: ClientActionFunctionArgs) {
         profileId,
         typeof reason === "string" ? reason : "",
         days,
+      );
+    else if (intent === "set-type")
+      await setProfileType(
+        profileId,
+        type === "student" ? "student" : "alumni",
+        (typeof studentNumber === "string" && studentNumber.trim()) || null,
       );
     else await liftSuspension(profileId);
     return data({ ok: true });
