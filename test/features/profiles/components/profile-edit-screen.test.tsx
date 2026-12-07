@@ -259,6 +259,24 @@ describe("ProfileEditScreen", () => {
     expect(screen.getByLabelText("기숙사 방")).toBeVisible();
   });
 
+  // 복학생은 다음 기수와 함께 졸업하므로 졸업 뒤에도 `n.5기`다.
+  it("lets an alumnus keep or clear the returning-student flag", () => {
+    renderRoute(() => (
+      <ProfileEditScreen
+        profile={{
+          ...student,
+          type: "alumni",
+          class_no: null,
+          dorm_room: null,
+          is_returning_student: true,
+        }}
+        departments={[]}
+      />
+    ));
+
+    expect(screen.getByRole("switch", { name: /복학생/ })).toBeChecked();
+  });
+
   it("keeps save disabled until something changes", async () => {
     const user = userEvent.setup();
     renderScreen();
