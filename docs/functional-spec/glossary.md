@@ -9,7 +9,7 @@
 | 재학생·졸업생·교사 | 사용자 유형. 학적 정보의 필수 항목과 그룹 이용 범위가 유형마다 다르다 (§2.1, §5.1)                                                                          | `profiles.type` = `student` / `alumni` / `teacher`       |
 | 기수               | 입학 연차. 1 이상 100 이하                                                                                                                                  | `profiles.cohort`                                        |
 | 복학생             | 원래 기수와 함께 생활하는 기수(`cohort + 1`)를 모두 갖는 재학생 또는 졸업생. 그 기수와 함께 졸업하며 졸업 뒤에도 유지된다. 프로필에는 `n.5기`로 표시        | `profiles.is_returning_student`                          |
-| 관련 기수          | 피드 노출 판정에 쓰는 기수 집합. 일반 재학생은 `cohort`, 복학생은 `cohort + 1`까지                                                                          | `private.feed_profile_cohorts()`                         |
+| 관련 기수          | 피드 노출 판정에 쓰는 기수 집합. 일반 재학생은 `cohort`, 복학생은 `cohort + 1`까지. 졸업생은 그중 재학생이 남은 기수만                                      | `private.feed_profile_cohorts()`                         |
 | 계열               | 국내반 또는 국제반                                                                                                                                          | `profiles.academic_track` = `domestic` / `international` |
 | 공개 ID            | 프로필 URL에 쓰는 5–15자 문자열. 예약어를 쓸 수 없다 (§12.1)                                                                                                | `profiles.pub_id`                                        |
 | 앱 관리자          | 가입 심사와 관리자 임명 권한. 모든 공식 그룹의 그룹 관리자로 자동 가입하며, 비공식 그룹 운영 권한과는 별개다 (§2.1, §7.1)                                   | `profiles.role = 'admin'`                                |

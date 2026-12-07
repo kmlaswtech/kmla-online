@@ -2,9 +2,9 @@
 begin;
 
 create extension if not exists pgtap with schema extensions;
-select plan(5);
+select plan(8);
 
--- seed 학생(29기 복학생)을 졸업시킨다. 졸업생에게는 반·기숙사 방이 없다.
+-- seed 29기 학생 하나를 복학생으로 만들어 졸업시킨다. 졸업생에게는 반·기숙사 방이 없다.
 update public.profiles
 set type = 'alumni', class_no = null, dorm_room = null, is_returning_student = true
 where auth_user_id = '10000000-0000-0000-0000-000000000001';
@@ -79,6 +79,45 @@ select is(
   (select is_returning_student from public.get_my_profile()),
   false,
   'teachers are never returning students'
+);
+
+reset role;
+
+-- 피드 관련 기수(FEED_ALGORITHM §2.3). 30기가 졸업한 뒤의 해를 만든다. 29기 재학생은 없고,
+-- 30기 재학생은 남은 복학생(여기서는 kim-admin)뿐이다.
+update public.profiles
+set type = 'alumni', class_no = null, dorm_room = null
+where auth_user_id = '10000000-0000-0000-0000-000000000100';
+update public.profiles
+set is_returning_student = true
+where auth_user_id = '10000000-0000-0000-0000-000000000001';
+
+select is(
+  private.feed_profile_cohorts(
+    (select id from public.profiles where auth_user_id = '10000000-0000-0000-0000-000000000001')
+  ),
+  array[30]::smallint[],
+  'a graduated returning student shares the cohort they graduated with while its students remain'
+);
+
+select is(
+  private.feed_profile_cohorts(
+    (select id from public.profiles where auth_user_id = '10000000-0000-0000-0000-000000000100')
+  ),
+  '{}'::smallint[],
+  'a regular alumnus does not widen to the next cohort'
+);
+
+update public.profiles
+set type = 'alumni', class_no = null, dorm_room = null
+where pub_id = 'kim-admin';
+
+select is(
+  private.feed_profile_cohorts(
+    (select id from public.profiles where auth_user_id = '10000000-0000-0000-0000-000000000001')
+  ),
+  '{}'::smallint[],
+  'once the graduating cohort has no students left the returning alumnus has no related cohort'
 );
 
 select * from finish();
