@@ -2052,7 +2052,9 @@ begin
   select group_data.* into group_record
   from public.groups as group_data where group_data.id = new.group_id;
   -- 앱 관리자는 모든 공식 그룹에 들어가므로(ADR-0004) 그룹마다 알리지 않는다. 임명 알림이 따로 간다.
+  -- 재학생↔졸업생 전환으로 들어온 그룹도 알리지 않는다(`private.sync_profile_official_memberships`).
   if group_record.kind = 'official'
+    and coalesce(pg_catalog.current_setting('app.silent_official_join', true), '') <> 'on'
     and private.current_profile_id() is not null
     and private.current_profile_id() is distinct from new.profile_id
     and not exists (

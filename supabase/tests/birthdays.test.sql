@@ -1,7 +1,7 @@
 begin;
 
 create extension if not exists pgtap with schema extensions;
-select plan(18);
+select plan(19);
 
 insert into public.profiles (
   pub_id, name, type, student_number, cohort, gender, academic_track,
@@ -21,6 +21,7 @@ values
   ('birth-after', '앞 범위 밖', 'student', '260036', 31, 'female', 'international', '2009-09-27', false, 'accepted'),
   ('birth-leap', '윤년 생일', 'teacher', null, null, null, null, '1984-02-29', false, 'accepted'),
   ('birth-newyear', '새해 생일', 'teacher', null, null, null, null, '1984-01-01', false, 'accepted'),
+  ('birth-ret27', '복학 27기', 'student', '220027', 27, 'male', 'domestic', '2005-08-26', true, 'accepted'),
   ('birth-senior29', '졸업 앞 29기', 'student', '240039', 29, 'male', 'domestic', '2008-02-27', false, 'accepted'),
   ('birth-fresh32', '입학 앞 32기', 'student', '270032', 32, 'female', 'domestic', '2012-02-27', false, 'accepted');
 
@@ -49,10 +50,10 @@ select set_config(
 );
 set local role authenticated;
 
-select is(
-  (select count(*) from public.list_birthdays('2026-08-26', 'today')),
-  1::bigint,
-  'today includes only the matching current student'
+select set_eq(
+  $$select pub_id from public.list_birthdays('2026-08-26', 'today')$$,
+  array['birth-cur31', 'birth-ret29'],
+  'today includes only the matching current students'
 );
 select ok(
   exists (
@@ -83,12 +84,21 @@ select ok(
     from public.list_birthdays('2026-08-26', 'today')
     where pub_id in (
       'birth-out28',
-      'birth-ret29',
+      'birth-ret27',
       'birth-pending',
       'birth-alumni'
     )
   ),
   'the listing excludes out-of-range, pending, and alumni profiles'
+);
+-- 복학생은 함께 생활하는 기수(`cohort + 1`)로 센다. 1·2학년에도 복학생이 있다.
+select ok(
+  exists (
+    select 1
+    from public.list_birthdays('2026-08-26', 'today')
+    where pub_id = 'birth-ret29' and cohort = 29 and is_returning_student
+  ),
+  'a returning student living with an enrolled cohort is listed in any grade'
 );
 select ok(
   exists (

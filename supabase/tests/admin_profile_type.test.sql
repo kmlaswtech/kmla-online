@@ -34,6 +34,24 @@ language sql as $$
 $$;
 grant execute on function pg_temp.act_as_admin(interval) to authenticated;
 
+-- 재학생 대상과 졸업생 대상 공식 그룹이 있어야 유형을 바꿀 때 들고 나는 멤버십이 생긴다. 이때 그룹마다
+-- 가입·제외 알림이 가지 않는다(관리자 전환은 졸업 전환 알림 하나, 되돌리기는 알림 없음).
+select pg_temp.act_as_admin(interval '0 minutes');
+set local role authenticated;
+select public.create_group(
+  p_kind => 'official', p_name => '유형 재학생 공식', p_eligibility => 'profile_types',
+  p_eligible_profile_types => array['student']::public.profile_type[]
+);
+select public.create_group(
+  p_kind => 'official', p_name => '유형 졸업생 공식', p_eligibility => 'profile_types',
+  p_eligible_profile_types => array['alumni']::public.profile_type[]
+);
+reset role;
+delete from public.notifications
+where recipient_profile_id in (
+  select id from public.profiles where pub_id like 'type-%'
+);
+
 select ok(
   not has_function_privilege('anon', 'public.admin_set_profile_type(bigint, public.profile_type, text)', 'EXECUTE'),
   'anonymous users cannot change profile types'
@@ -102,10 +120,10 @@ select is(
     select array_agg(notification.kind)
     from public.notifications as notification
     where notification.recipient_profile_id = pg_temp.profile_id('type-student')
-      and notification.kind in ('profile_graduated', 'official_group_left')
+      and notification.kind in ('profile_graduated', 'official_group_left', 'official_group_joined')
   ),
   array['profile_graduated']::public.notification_kind[],
-  'an admin graduation sends the graduation notification'
+  'an admin graduation sends only the graduation notification, not group join or leave notices'
 );
 
 -- 졸업생 → 재학생
@@ -126,7 +144,7 @@ select results_eq(
         select count(*)
         from public.notifications as notification
         where notification.recipient_profile_id = profile.id
-          and notification.kind in ('profile_graduated', 'official_group_left')
+          and notification.kind in ('profile_graduated', 'official_group_left', 'official_group_joined')
       )
     from public.profiles as profile
     where pub_id in ('type-alumni', 'type-nonum')
@@ -137,7 +155,7 @@ select results_eq(
       ('type-alumni', 'student'::public.profile_type, '240029', 0::bigint),
       ('type-nonum', 'student'::public.profile_type, '240099', 0::bigint)
   $$,
-  'returning to student keeps or stores the student number without notifying'
+  'returning to student keeps or stores the student number without any notification'
 );
 
 select * from finish();

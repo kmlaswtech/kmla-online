@@ -18,7 +18,7 @@ import { Input } from "~/shared/ui/input";
 import { Spinner } from "~/shared/ui/spinner";
 
 /**
- * 재학생·졸업생 유형 수정(§16.12). 3월 1일 졸업 전환을 바로잡는 데 쓴다. 현재 비밀번호를 받아 전체
+ * 재학생·졸업생 유형 수정. 3월 1일 졸업 전환을 바로잡는 데 쓴다. 현재 비밀번호를 받아 전체
  * 인원 route action으로 보낸다. 대상이 바뀌면 호출자가 `key`로 다시 마운트해 입력과 이전 결과를 비운다.
  */
 export function ProfileTypeDialog({

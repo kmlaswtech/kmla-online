@@ -311,18 +311,11 @@ begin
       and profile.birthday is not null
       and (
         profile.type = 'teacher'
+        -- 복학생은 함께 생활하는 기수(`cohort + 1`)로 센다. 1·2학년에도 복학생이 있다.
         or (
           profile.type = 'student'
-          and (
-            (
-              profile.is_returning_student
-              and profile.cohort = current_cohort - 3
-            )
-            or (
-              not profile.is_returning_student
-              and profile.cohort between current_cohort - 2 and current_cohort
-            )
-          )
+          and profile.cohort + case when profile.is_returning_student then 1 else 0 end
+            between current_cohort - 2 and current_cohort
         )
       )
   ), anniversaries as (

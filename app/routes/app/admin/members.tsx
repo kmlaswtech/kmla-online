@@ -10,7 +10,13 @@ import {
   suspendProfile,
 } from "~/features/admin";
 import { reauthenticateWithPassword } from "~/features/auth";
-import { defineAppChrome, PageHeader, useAppShell } from "~/features/app-shell";
+import {
+  defineAppChrome,
+  isShellProfile,
+  PageHeader,
+  refreshShellProfile,
+  useAppShell,
+} from "~/features/app-shell";
 
 export const handle = defineAppChrome({
   header: "sticky",
@@ -27,10 +33,7 @@ export async function clientLoader() {
   }
 }
 
-/**
- * 이용 정지와 해제(§16.11), 재학생·졸업생 유형 수정(§16.12). 매번 현재 비밀번호로 다시 확인한 뒤
- * 적용한다.
- */
+/** 이용 정지와 해제(§16.11), 재학생·졸업생 유형 수정. 매번 현재 비밀번호로 다시 확인한 뒤 적용한다. */
 export async function clientAction({ request }: ClientActionFunctionArgs) {
   const form = await request.formData();
   const intent = form.get("intent");
@@ -66,13 +69,15 @@ export async function clientAction({ request }: ClientActionFunctionArgs) {
         typeof reason === "string" ? reason : "",
         days,
       );
-    else if (intent === "set-type")
+    else if (intent === "set-type") {
       await setProfileType(
         profileId,
         type === "student" ? "student" : "alumni",
         (typeof studentNumber === "string" && studentNumber.trim()) || null,
       );
-    else await liftSuspension(profileId);
+      // 셸의 사용자 유형이 홈 작성 범위와 메뉴를 정한다. 자기 유형을 바꿨으면 바로 새로 읽는다.
+      if (isShellProfile(profileId)) await refreshShellProfile();
+    } else await liftSuspension(profileId);
     return data({ ok: true });
   } catch (error) {
     if (isAdminAccessError(error)) throw redirect("/");

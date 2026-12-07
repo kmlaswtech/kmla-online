@@ -49,6 +49,7 @@ export {
   DUPLICATE_STUDENT_NUMBER_MESSAGE,
   getAuthErrorMessage,
   isDuplicateStudentNumberError,
+  isGraduatedCohortError,
   isEmailNotConfirmedError,
   isInvalidEmailAddressError,
 } from "~/features/auth/model/format";

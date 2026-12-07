@@ -85,6 +85,38 @@ CREATE OR REPLACE FUNCTION private.notification_push_allowed (
     on preference.profile_id = p_notification.recipient_profile_id;
 $function$;
 
+CREATE OR REPLACE FUNCTION private.notify_official_group_joined()
+  RETURNS TRIGGER
+  LANGUAGE plpgsql
+  SECURITY DEFINER
+  SET search_path TO ''
+  AS $function$
+declare
+  group_record public.groups;
+begin
+  select group_data.* into group_record
+  from public.groups as group_data where group_data.id = new.group_id;
+  -- 앱 관리자는 모든 공식 그룹에 들어가므로(ADR-0004) 그룹마다 알리지 않는다. 임명 알림이 따로 간다.
+  -- 재학생↔졸업생 전환으로 들어온 그룹도 알리지 않는다(`private.sync_profile_official_memberships`).
+  if group_record.kind = 'official'
+    and coalesce(pg_catalog.current_setting('app.silent_official_join', true), '') <> 'on'
+    and private.current_profile_id() is not null
+    and private.current_profile_id() is distinct from new.profile_id
+    and not exists (
+      select 1 from public.profiles as profile
+      where profile.id = new.profile_id and profile.role = 'admin'
+    ) then
+    perform private.emit_notification(
+      -- 가입 대상에서 빠졌다 다시 들어오면 새 알림이다. 멤버십마다 새로 생기는 ID로 구분한다.
+      'official-group-joined:' || new.id::text,
+      new.profile_id, 'official_group_joined', 'normal', 'group', 'system', null,
+      group_record.name, null, '공식 그룹에 자동 가입되었습니다.', new.group_id
+    );
+  end if;
+  return new;
+end;
+$function$;
+
 CREATE OR REPLACE FUNCTION private.notify_profile_graduated()
   RETURNS TRIGGER
   LANGUAGE plpgsql
@@ -124,6 +156,12 @@ CREATE OR REPLACE FUNCTION private.sync_profile_official_memberships()
   AS $function$
 declare
   removed_group_names text[];
+  -- 재학생↔졸업생 전환은 그룹마다 알리지 않는다. 졸업생이 되면 졸업 전환 알림 하나가
+  -- (`private.notify_profile_graduated`) 대신 알리고, 관리자가 재학생으로 되돌리면 알리지 않는다.
+  school_status_changed boolean := tg_op = 'UPDATE'
+    and old.type is distinct from new.type
+    and old.type in ('student', 'alumni')
+    and new.type in ('student', 'alumni');
 begin
   if not (
     tg_op = 'INSERT'
@@ -152,6 +190,9 @@ begin
         and membership.role = 'admin';
     end if;
 
+    perform pg_catalog.set_config(
+      'app.silent_official_join', case when school_status_changed then 'on' else 'off' end, true
+    );
     insert into public.group_memberships as membership (group_id, profile_id, role)
     select group_record.id, new.id, private.official_group_member_role(new)
     from public.groups as group_record
@@ -160,10 +201,10 @@ begin
       set role = 'admin'
       where excluded.role = 'admin'
         and membership.role in ('manager', 'member');
+    perform pg_catalog.set_config('app.silent_official_join', 'off', true);
 
     -- 졸업도 예외가 아니다. 대상에서 벗어나면 소유자가 아닌 멤버십을 모두 지우고, 한 번의
-    -- 변경으로 빠진 그룹들을 알림 하나로 묶는다(§7.1, §14.4). 졸업 전환으로 빠지면 졸업 전환 알림
-    -- (`private.notify_profile_graduated`)이 대신한다.
+    -- 변경으로 빠진 그룹들을 알림 하나로 묶는다(§7.1, §14.4).
     with removed as (
       delete from public.group_memberships as membership
       using public.groups as group_record
@@ -178,8 +219,7 @@ begin
     into removed_group_names
     from removed;
 
-    if removed_group_names is not null
-      and not (tg_op = 'UPDATE' and old.type = 'student' and new.type = 'alumni') then
+    if removed_group_names is not null and not school_status_changed then
       perform private.notify_official_groups_left(new.id, removed_group_names);
     end if;
   else
@@ -336,18 +376,11 @@ begin
       and profile.birthday is not null
       and (
         profile.type = 'teacher'
+        -- 복학생은 함께 생활하는 기수(`cohort + 1`)로 센다. 1·2학년에도 복학생이 있다.
         or (
           profile.type = 'student'
-          and (
-            (
-              profile.is_returning_student
-              and profile.cohort = current_cohort - 3
-            )
-            or (
-              not profile.is_returning_student
-              and profile.cohort between current_cohort - 2 and current_cohort
-            )
-          )
+          and profile.cohort + case when profile.is_returning_student then 1 else 0 end
+            between current_cohort - 2 and current_cohort
         )
       )
   ), anniversaries as (

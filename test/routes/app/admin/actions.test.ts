@@ -196,6 +196,29 @@ describe("admin route actions", () => {
     );
   });
 
+  // 셸의 사용자 유형이 홈 작성 범위와 메뉴를 정하므로, 자기 유형을 바꾸면 바로 새로 읽는다.
+  it("refreshes the shell profile only when changing my own type", async () => {
+    await membersAction({
+      request: postRequest({
+        intent: "set-type",
+        profileId: "12",
+        type: "alumni",
+        password: "pw",
+      }),
+    } as never);
+    expect(mocks.refreshShellProfile).not.toHaveBeenCalled();
+
+    await membersAction({
+      request: postRequest({
+        intent: "set-type",
+        profileId: String(mocks.shellProfileId),
+        type: "alumni",
+        password: "pw",
+      }),
+    } as never);
+    expect(mocks.refreshShellProfile).toHaveBeenCalledOnce();
+  });
+
   it("does not change a profile type when the password is wrong", async () => {
     mocks.reauthenticateWithPassword.mockRejectedValueOnce(new Error("bad"));
 
