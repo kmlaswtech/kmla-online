@@ -494,16 +494,26 @@ CREATE OR REPLACE FUNCTION "private"."feed_profile_cohorts"("p_profile_id" bigin
         then array[profile.cohort, (profile.cohort + 1)::smallint]
         else array[profile.cohort]
       end
-    when profile.type = 'alumni'
-      and profile.cohort is not null
-      and exists (
-        select 1
-        from public.profiles as student
-        where student.type = 'student'
-          and student.status = 'accepted'
-          and student.deleted_at is null
-          and student.cohort = profile.cohort
-      ) then array[profile.cohort]
+    -- 졸업생은 승인된 재학생이 남아 있는 기수만 갖는다. 복학생은 함께 졸업한 `cohort + 1`도 후보다.
+    when profile.type = 'alumni' and profile.cohort is not null then
+      array(
+        select candidate.cohort
+        from unnest(
+          case when profile.is_returning_student
+            then array[profile.cohort, (profile.cohort + 1)::smallint]
+            else array[profile.cohort]
+          end
+        ) as candidate(cohort)
+        where exists (
+          select 1
+          from public.profiles as student
+          where student.type = 'student'
+            and student.status = 'accepted'
+            and student.deleted_at is null
+            and student.cohort = candidate.cohort
+        )
+        order by candidate.cohort
+      )
     else '{}'::smallint[]
   end
   from public.profiles as profile

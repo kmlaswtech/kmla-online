@@ -1041,8 +1041,9 @@ begin
     contact_email = nullif(btrim(coalesce(p_contact_email, '')), ''),
     allow_timeline_posts = p_allow_timeline_posts,
 
+    -- 복학생은 다음 기수와 함께 졸업하므로 졸업 뒤에도 `n.5기`이고 두 기수 그룹에 남는다.
     is_returning_student = case
-      when current_profile.type = 'student'
+      when current_profile.type in ('student', 'alumni')
         then p_is_returning_student
       else false
     end,
