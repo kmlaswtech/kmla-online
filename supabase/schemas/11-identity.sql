@@ -294,7 +294,7 @@ begin
     raise exception 'birthday scope must be today, month, or year' using errcode = '22023';
   end if;
 
-  current_cohort := (extract(year from p_reference_date)::integer - 1995)::smallint;
+  current_cohort := private.school_year_freshman_cohort(p_reference_date);
 
   return query
   with eligible_profiles as (
@@ -311,18 +311,11 @@ begin
       and profile.birthday is not null
       and (
         profile.type = 'teacher'
+        -- 복학생은 함께 생활하는 기수(`cohort + 1`)로 센다. 1·2학년에도 복학생이 있다.
         or (
           profile.type = 'student'
-          and (
-            (
-              profile.is_returning_student
-              and profile.cohort = current_cohort - 3
-            )
-            or (
-              not profile.is_returning_student
-              and profile.cohort between current_cohort - 2 and current_cohort
-            )
-          )
+          and profile.cohort + case when profile.is_returning_student then 1 else 0 end
+            between current_cohort - 2 and current_cohort
         )
       )
   ), anniversaries as (
@@ -372,6 +365,50 @@ end;
 $$;
 
 ALTER FUNCTION "public"."list_birthdays"("p_reference_date" "date", "p_scope" "text") OWNER TO "postgres";
+
+CREATE OR REPLACE FUNCTION "private"."school_year_freshman_cohort"("p_on" "date") RETURNS smallint
+    LANGUAGE "sql" IMMUTABLE
+    SET "search_path" TO ''
+    AS $$
+  -- 학년도는 3월 1일에 바뀐다(졸업 전환과 같은 경계). 1기가 1996학년도에 입학했으므로 그 학년도의
+  -- 신입 기수는 학년도 - 1995이고, 재학 기수는 그 아래 두 기수까지다.
+  select (extract(year from (p_on - interval '2 months'))::integer - 1995)::smallint;
+$$;
+
+ALTER FUNCTION "private"."school_year_freshman_cohort"("p_on" "date") OWNER TO "postgres";
+
+CREATE OR REPLACE FUNCTION "private"."graduate_students"("p_on" "date" DEFAULT (("now"() AT TIME ZONE 'Asia/Seoul'::"text"))::"date") RETURNS integer
+    LANGUAGE "plpgsql"
+    SET "search_path" TO ''
+    AS $$
+declare
+  -- 복학생은 다음 기수(`cohort + 1`)와 함께 졸업한다. 이보다 앞선 기수는 모두 졸업했다.
+  oldest_enrolled_cohort integer := private.school_year_freshman_cohort(p_on) - 2;
+  graduated_count integer;
+begin
+  -- 공식 그룹 멤버십 동기화가 트리거로 따라온다. 프로필 수정 RPC와 잠금 순서를 맞춘다.
+  perform private.lock_official_group_memberships();
+
+  -- 그해 졸업 기수만이 아니라 앞선 기수 전부를 본다. 놓친 해가 있어도 다음 실행이 따라잡는다.
+  -- 승인 대기도 바꿔야 졸업한 사람이 재학생으로 승인되지 않는다.
+  update public.profiles as profile
+  set
+    type = 'alumni',
+    class_no = null,
+    dorm_room = null,
+    department = null
+  where profile.type = 'student'
+    and profile.status <> 'withdrawn'
+    and profile.deleted_at is null
+    and profile.cohort + case when profile.is_returning_student then 1 else 0 end
+      < oldest_enrolled_cohort;
+
+  get diagnostics graduated_count = row_count;
+  return graduated_count;
+end;
+$$;
+
+ALTER FUNCTION "private"."graduate_students"("p_on" "date") OWNER TO "postgres";
 
 CREATE OR REPLACE FUNCTION "public"."remove_my_profile_media"("p_slot" "text") RETURNS "public"."profiles"
     LANGUAGE "plpgsql" SECURITY DEFINER
@@ -912,6 +949,14 @@ begin
     raise exception 'current terms agreement required' using errcode = '22023';
   end if;
 
+  -- 졸업한 기수는 졸업생으로 신청한다. 가입 때는 복학생 여부를 받지 않으므로 재학 중인 가장 오래된
+  -- 기수보다 한 기수 앞(그 기수와 함께 졸업할 복학생)까지는 받는다. 그 기수의 일반 재학생으로 들어오면
+  -- 다음 3월 1일 졸업 전환이 정리한다.
+  if p_type = 'student'
+    and p_cohort < private.school_year_freshman_cohort((now() at time zone 'Asia/Seoul')::date) - 3 then
+    raise exception 'graduated cohort cannot apply as student' using errcode = '22023';
+  end if;
+
   -- 이 프로필의 공식 그룹 멤버십 동기화가 트리거로 따라온다. 동기화 잠금을 프로필 행보다 먼저 잡아
   -- 가입 대상 변경과 잠금 순서를 맞춘다.
   perform private.lock_official_group_memberships();
@@ -1242,6 +1287,10 @@ GRANT ALL ON FUNCTION "public"."get_my_profile"() TO "authenticated";
 
 REVOKE ALL ON FUNCTION "public"."get_accepted_profile"("p_pub_id" "text") FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION "public"."get_accepted_profile"("p_pub_id" "text") TO "authenticated";
+
+REVOKE ALL ON FUNCTION "private"."school_year_freshman_cohort"("p_on" "date") FROM PUBLIC;
+
+REVOKE ALL ON FUNCTION "private"."graduate_students"("p_on" "date") FROM PUBLIC;
 
 REVOKE ALL ON FUNCTION "public"."list_birthdays"("p_reference_date" "date", "p_scope" "text") FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION "public"."list_birthdays"("p_reference_date" "date", "p_scope" "text") TO "authenticated";

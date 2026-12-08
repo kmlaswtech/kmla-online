@@ -404,6 +404,12 @@ CREATE OR REPLACE FUNCTION "private"."sync_profile_official_memberships"() RETUR
     AS $$
 declare
   removed_group_names text[];
+  -- 재학생↔졸업생 전환은 그룹마다 알리지 않는다. 졸업생이 되면 졸업 전환 알림 하나가
+  -- (`private.notify_profile_graduated`) 대신 알리고, 관리자가 재학생으로 되돌리면 알리지 않는다.
+  school_status_changed boolean := tg_op = 'UPDATE'
+    and old.type is distinct from new.type
+    and old.type in ('student', 'alumni')
+    and new.type in ('student', 'alumni');
 begin
   if not (
     tg_op = 'INSERT'
@@ -432,6 +438,9 @@ begin
         and membership.role = 'admin';
     end if;
 
+    perform pg_catalog.set_config(
+      'app.silent_official_join', case when school_status_changed then 'on' else 'off' end, true
+    );
     insert into public.group_memberships as membership (group_id, profile_id, role)
     select group_record.id, new.id, private.official_group_member_role(new)
     from public.groups as group_record
@@ -440,6 +449,7 @@ begin
       set role = 'admin'
       where excluded.role = 'admin'
         and membership.role in ('manager', 'member');
+    perform pg_catalog.set_config('app.silent_official_join', 'off', true);
 
     -- 졸업도 예외가 아니다. 대상에서 벗어나면 소유자가 아닌 멤버십을 모두 지우고, 한 번의
     -- 변경으로 빠진 그룹들을 알림 하나로 묶는다(§7.1, §14.4).
@@ -457,7 +467,7 @@ begin
     into removed_group_names
     from removed;
 
-    if removed_group_names is not null then
+    if removed_group_names is not null and not school_status_changed then
       perform private.notify_official_groups_left(new.id, removed_group_names);
     end if;
   else
