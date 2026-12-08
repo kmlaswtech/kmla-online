@@ -64,29 +64,32 @@ export function ProfileTypeDialog({
           />
 
           {toStudent ? (
-            <label
-              htmlFor="profile-type-student-number"
-              className="grid gap-1.5 text-sm font-medium"
-            >
-              학번
-              <Input
-                id="profile-type-student-number"
-                name="studentNumber"
-                type="text"
-                inputMode="numeric"
-                pattern="[0-9]{6}"
-                maxLength={6}
-                autoComplete="off"
-                aria-describedby="profile-type-student-number-hint"
-              />
-              <span
+            // 안내 문구를 레이블 밖에 두어 입력란 이름이 `학번`으로만 읽히게 한다.
+            <div className="grid gap-1.5">
+              <label
+                htmlFor="profile-type-student-number"
+                className="grid gap-1.5 text-sm font-medium"
+              >
+                학번
+                <Input
+                  id="profile-type-student-number"
+                  name="studentNumber"
+                  type="text"
+                  inputMode="numeric"
+                  pattern="[0-9]{6}"
+                  maxLength={6}
+                  autoComplete="off"
+                  aria-describedby="profile-type-student-number-hint"
+                />
+              </label>
+              <p
                 id="profile-type-student-number-hint"
-                className="text-xs font-normal text-muted-foreground"
+                className="text-xs text-muted-foreground"
               >
                 비워 두면 프로필에 있는 학번을 씁니다. 학번이 없으면 입력해야
                 합니다.
-              </span>
-            </label>
+              </p>
+            </div>
           ) : null}
 
           <label
