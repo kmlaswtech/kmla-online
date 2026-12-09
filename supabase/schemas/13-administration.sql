@@ -505,7 +505,10 @@ begin
     raise exception 'accepted profile required' using errcode = '22023';
   end if;
   -- 교사로 바꾸면 기수와 학적 정보를 모두 잃는다. 졸업 전환을 바로잡는 두 방향만 연다.
-  if target.type not in ('student', 'alumni') or p_type not in ('student', 'alumni') then
+  -- NULL은 `not in`을 NULL로 지나가 아래 else 갈래에서 재학생이 되므로 따로 막는다.
+  if p_type is null
+    or target.type not in ('student', 'alumni')
+    or p_type not in ('student', 'alumni') then
     raise exception 'only students and alumni can change type' using errcode = '22023';
   end if;
   if target.type = p_type then
