@@ -346,6 +346,8 @@ export function RoomScreen({
   // 둔다. 붙은 뒤에 재면 새 메시지 높이만큼 이미 맨 아래에서 멀어져 있다. 내가 보내면 어디를 보던
   // 맨 아래를 따라간다. 긴 메시지는 그린 뒤에도 줄바꿈과 작성창이 줄며 높이가 다시 바뀐다.
   const followingNewMessagesRef = useRef(true);
+  // 찾은 원래 메시지. 화면에 보이면 그리로 옮긴다. 같은 메시지로 다시 갈 때도 옮기도록 객체로 둔다.
+  const [foundMessage, setFoundMessage] = useState<{ id: string } | null>(null);
   const composingAtBottomRef = useRef(false);
   const compositionFrame = useRef<number | null>(null);
   useEffect(
@@ -411,6 +413,20 @@ export function RoomScreen({
     sentMessageId.current = null;
   }, [messages]);
 
+  // 읽기가 끝난 시점에는 마지막 페이지가 아직 그려지지 않았거나, 좁은 화면의 대화 정보가 아직 닫히지 않아
+  // 대화 영역이 숨겨져 있을 수 있다. 찾은 메시지가 보일 때 한 번만 옮긴다.
+  const shownFoundMessage = useRef<typeof foundMessage>(null);
+  useLayoutEffect(() => {
+    if (!foundMessage || shownFoundMessage.current === foundMessage) return;
+    if (compactDetailsOpen) return;
+    const messageThread = messageThreadRef.current;
+    const target = document.getElementById(`message-${foundMessage.id}`);
+    if (!messageThread || !target) return;
+    shownFoundMessage.current = foundMessage;
+    followingNewMessagesRef.current = false;
+    centerInThread(messageThread, target);
+  }, [foundMessage, messages, compactDetailsOpen]);
+
   /**
    * 대화 목록으로 돌아간다. 목록에서 들어왔으면 대화방과 그 위의 오버레이 entry를 함께 되돌려
    * 뒤로가기가 대화방으로 다시 들어오지 않게 한다. 프로필처럼 다른 곳에서 들어왔으면 오버레이를
@@ -449,13 +465,7 @@ export function RoomScreen({
       return;
     }
     setHighlightedMessageId(messageId);
-    // 지난 메시지로 가는 중이다. 맨 아래를 따라가면 붙은 페이지나 그림이 자리를 바꿀 때 다시 끌려 내려간다.
-    followingNewMessagesRef.current = false;
-    requestAnimationFrame(() => {
-      const messageThread = messageThreadRef.current;
-      const target = document.getElementById(`message-${messageId}`);
-      if (messageThread && target) centerInThread(messageThread, target);
-    });
+    setFoundMessage({ id: messageId });
   }
 
   /** 보낼 수 없는 파일은 빼고, 이미 쌓아 둔 것까지 합쳐 사진 30장·파일 10개까지만 쌓는다. */
@@ -1893,6 +1903,9 @@ function hasForwardableContent(message: ConversationMessage) {
  * 메시지를 대화 영역 가운데로 옮긴다. `scrollIntoView`는 스크롤 조상을 전부 밀어, 원문이 맨 위나 맨 아래
  * 근처라 대화 영역만으로 가운데에 못 오면 대화방과 앱 셸까지 밀어 버린다. 그러면 화면 전체가 밀리고
  * 아래에 빈 영역이 생기므로 대화 영역 안에서만 움직인다.
+ *
+ * 애니메이션 없이 옮긴다. 부드럽게 움직이면 아직 맨 아래 가까이에 있는 동안 따라가기가 다시 켜져 맨 아래로
+ * 끌려 내려가거나, 움직이는 사이 앞선 페이지가 붙으며 스크롤이 끊겨 도착하지 못한다.
  */
 function centerInThread(messageThread: HTMLElement, target: HTMLElement) {
   const threadRect = messageThread.getBoundingClientRect();
@@ -1901,7 +1914,7 @@ function centerInThread(messageThread: HTMLElement, target: HTMLElement) {
     messageThread.scrollTop +
     (targetRect.top - threadRect.top) -
     (messageThread.clientHeight - targetRect.height) / 2;
-  messageThread.scrollTo({ top: Math.max(0, top), behavior: "smooth" });
+  messageThread.scrollTo({ top: Math.max(0, top), behavior: "instant" });
 }
 
 /** 작성창 위에 쌓아 둔 첨부 하나. 사진은 기기 안의 미리보기를 함께 든다. */
