@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useFetcher } from "react-router";
 
 import { CandidatePicker } from "~/features/admin/components/candidate-picker";
@@ -9,6 +9,7 @@ import type {
   RosterMember,
 } from "~/features/admin/model/types";
 import { ConfirmDialog } from "~/shared/components/confirm-dialog";
+import { toast } from "~/shared/lib/toast";
 import { Badge } from "~/shared/ui/badge";
 import { Button } from "~/shared/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "~/shared/ui/card";
@@ -34,6 +35,11 @@ export function GongangManagersScreen({
     [managers],
   );
   const busy = fetcher.state !== "idle";
+  // 후보가 수백 줄이라 목록 아래 문구는 화면 밖에 있기 쉽다. 결과가 오면 토스트로 알린다.
+  useEffect(() => {
+    if (fetcher.state === "idle" && fetcher.data?.error)
+      toast.error(fetcher.data.error);
+  }, [fetcher.state, fetcher.data]);
   const submit = () => {
     if (!target) return;
     void fetcher.submit(
@@ -81,11 +87,6 @@ export function GongangManagersScreen({
           </Button>
         )}
       />
-      {fetcher.data?.error ? (
-        <p role="alert" className="px-4 text-sm text-destructive md:px-0">
-          {fetcher.data.error}
-        </p>
-      ) : null}
       {target ? (
         <ConfirmDialog
           title={

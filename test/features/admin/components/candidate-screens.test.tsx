@@ -131,6 +131,21 @@ describe("candidate pickers", () => {
     expect(within(list()).getByText("박복학")).toBeVisible();
   });
 
+  it("marks the signed-in admin's own candidate row", () => {
+    renderRoute(() => (
+      <AppAdminsScreen
+        roster={[{ ...admin, is_self: true }]}
+        candidates={candidates}
+      />
+    ));
+    const list = screen.getByRole("list", { name: "앱 관리자 후보" });
+
+    expect(within(rowOf(list, "이관리")).getByText("나")).toBeVisible();
+    expect(
+      within(rowOf(list, "김현역")).queryByText("나"),
+    ).not.toBeInTheDocument();
+  });
+
   it("marks candidates who are already app admins", () => {
     renderRoute(() => (
       <AppAdminsScreen roster={[admin]} candidates={candidates} />

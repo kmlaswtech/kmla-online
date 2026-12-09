@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useFetcher } from "react-router";
 
 import { CandidatePicker } from "~/features/admin/components/candidate-picker";
@@ -9,6 +9,7 @@ import type {
   RosterMember,
 } from "~/features/admin/model/types";
 import { ConfirmDialog } from "~/shared/components/confirm-dialog";
+import { toast } from "~/shared/lib/toast";
 import { Badge } from "~/shared/ui/badge";
 import { Button } from "~/shared/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "~/shared/ui/card";
@@ -72,6 +73,14 @@ export function AppAdminsScreen({
   const fetcher = useFetcher<AdminActionResult>();
   const [target, setTarget] = useState<AdminTarget | null>(null);
   const busy = fetcher.state !== "idle";
+  // 후보 목록(전체 인원)에는 본인 표시가 없어 현재 명단의 `나`로 찾는다.
+  const selfId = roster.find((person) => person.is_self)?.profile_id;
+  // 후보가 수백 줄이라 목록 아래 문구는 화면 밖에 있기 쉽다. 결과가 오면 토스트로 알린다.
+  useEffect(() => {
+    if (fetcher.state === "idle" && fetcher.data?.error)
+      toast.error(fetcher.data.error);
+  }, [fetcher.state, fetcher.data]);
+
   const submit = () => {
     if (!target) return;
     void fetcher.submit(
@@ -114,9 +123,14 @@ export function AppAdminsScreen({
       <CandidatePicker
         label="앱 관리자 후보"
         candidates={candidates}
-        status={(person) =>
-          person.is_app_admin ? <Badge variant="secondary">관리자</Badge> : null
-        }
+        status={(person) => (
+          <>
+            {person.profile_id === selfId ? <Badge>나</Badge> : null}
+            {person.is_app_admin ? (
+              <Badge variant="secondary">관리자</Badge>
+            ) : null}
+          </>
+        )}
         action={(person) => (
           <Button
             size="sm"
@@ -128,11 +142,6 @@ export function AppAdminsScreen({
           </Button>
         )}
       />
-      {fetcher.data?.error ? (
-        <p role="alert" className="px-4 text-sm text-destructive md:px-0">
-          {fetcher.data.error}
-        </p>
-      ) : null}
       {target ? (
         <ConfirmDialog
           title={

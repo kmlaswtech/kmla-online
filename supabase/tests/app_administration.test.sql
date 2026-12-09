@@ -334,6 +334,10 @@ select lives_ok(
   $$select * from public.admin_list_members(null, 50, 0)$$,
   'recent password authentication permits the admin screen'
 );
+-- 위 공강 구간과 순서가 바뀌어도 이 검사만으로 성립하게 여기서 복학생으로 둔다.
+reset role;
+update public.profiles set is_returning_student = true where pub_id = 'saebyeok-24';
+set local role authenticated;
 select ok(
   (select is_returning_student from public.admin_list_members('saebyeok-24', 1, 0)),
   'the app admin screen shows who is a returning student'
