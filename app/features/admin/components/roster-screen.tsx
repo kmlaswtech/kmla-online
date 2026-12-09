@@ -1,54 +1,93 @@
-import { DownloadIcon } from "lucide-react";
-import { useCallback, useMemo, useState } from "react";
+import { DownloadIcon, MoreHorizontalIcon } from "lucide-react";
+import { useCallback, useState } from "react";
 
 import { AdminPersonRow } from "~/features/admin/components/member-list";
-import { SuspensionDialog } from "~/features/admin/components/suspension-dialog";
-import { formatProfileType } from "~/features/admin/model/format";
+import { ProfileAcademicsDialog } from "~/features/admin/components/profile-academics-dialog";
+import { ProfileTypeDialog } from "~/features/admin/components/profile-type-dialog";
 import {
-  filterRoster,
-  ROSTER_TYPES,
-  rosterCsv,
-  rosterGroups,
-  rosterTypeCounts,
-  type RosterSort,
-  type RosterType,
-} from "~/features/admin/model/roster";
+  RosterFilterBar,
+  RosterMoreButton,
+  useRosterFilter,
+} from "~/features/admin/components/roster-filter";
+import { SuspensionDialog } from "~/features/admin/components/suspension-dialog";
+import { isSuspendedNow, rosterCsv } from "~/features/admin/model/roster";
 import type { RosterMember } from "~/features/admin/model/types";
 // 배럴(`~/features/auth`)은 인증 화면 컴포넌트까지 끌고 온다. 표시 함수만 필요하다.
 import { describeSuspensionEnd } from "~/features/auth/model/suspension";
-import { useClientNow } from "~/shared/hooks/use-client-now";
 import { getKoreaDateIso } from "~/shared/lib/korea-date";
-import { cn } from "~/shared/lib/utils";
 import { Badge } from "~/shared/ui/badge";
 import { Button } from "~/shared/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "~/shared/ui/card";
-import { Input } from "~/shared/ui/input";
-import { NativeSelect, NativeSelectOption } from "~/shared/ui/native-select";
-
-/** 한 번에 그리는 줄 수. 졸업생이 쌓이면 수천 명이 되므로 나머지는 `더 보기`로 잇는다. */
-const PAGE_SIZE = 200;
-
-const SORT_LABELS: Record<RosterSort, string> = {
-  name: "이름순",
-  cohort: "최신 기수순",
-  approved: "최근 승인순",
-};
-
-function typeLabel(type: RosterType): string {
-  return type === "all" ? "전체" : formatProfileType(type);
-}
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "~/shared/ui/dropdown-menu";
 
 function suspensionLabel(member: RosterMember, now: number): string {
   const end = describeSuspensionEnd(member.suspension_expires_at, now);
   return end ? `정지 중 · ${end.label}까지` : "정지 중 · 무기한";
 }
 
-/** 목록을 연 뒤 해제 시각이 지났으면 더는 정지 중이 아니다. 해제 대신 다시 정지할 수 있다. */
-function isSuspendedNow(member: RosterMember, now: number): boolean {
+/**
+ * 한 사용자에게 할 수 있는 관리. 앱 관리자는 정지할 수 없고(먼저 관리자에서 내려야 한다), 학적 정보와
+ * 유형은 재학생과 졸업생만 고친다(교사는 학적 정보가 없다). 할 일이 없으면 메뉴를 두지 않는다.
+ */
+function MemberActions({
+  member,
+  suspended,
+  onSuspension,
+  onTypeChange,
+  onAcademicsChange,
+}: {
+  member: RosterMember;
+  suspended: boolean;
+  onSuspension: () => void;
+  onTypeChange: () => void;
+  onAcademicsChange: () => void;
+}) {
+  const canSuspend = suspended || !member.is_app_admin;
+  const canChangeType =
+    member.profile_type === "student" || member.profile_type === "alumni";
+  if (!canSuspend && !canChangeType) return null;
   return (
-    member.is_suspended &&
-    (member.suspension_expires_at === null ||
-      Date.parse(member.suspension_expires_at) > now)
+    <DropdownMenu>
+      <DropdownMenuTrigger
+        render={
+          <Button
+            size="icon-sm"
+            variant="ghost"
+            className="text-muted-foreground"
+            aria-label={`${member.name} 관리`}
+          />
+        }
+      >
+        <MoreHorizontalIcon className="size-4" />
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="end">
+        {canChangeType ? (
+          <DropdownMenuItem onClick={onAcademicsChange}>
+            학적 정보 수정
+          </DropdownMenuItem>
+        ) : null}
+        {canChangeType ? (
+          <DropdownMenuItem onClick={onTypeChange}>
+            {member.profile_type === "student"
+              ? "졸업생으로 전환"
+              : "재학생으로 전환"}
+          </DropdownMenuItem>
+        ) : null}
+        {canSuspend ? (
+          <DropdownMenuItem
+            variant={suspended ? "default" : "destructive"}
+            onClick={onSuspension}
+          >
+            {suspended ? "정지 해제" : "정지"}
+          </DropdownMenuItem>
+        ) : null}
+      </DropdownMenuContent>
+    </DropdownMenu>
   );
 }
 
@@ -64,43 +103,16 @@ function downloadCsv(members: RosterMember[]) {
 }
 
 export function RosterScreen({ members }: { members: RosterMember[] }) {
-  const [type, setType] = useState<RosterType>("all");
-  const [group, setGroup] = useState<string | null>(null);
-  const [query, setQuery] = useState("");
-  const [sort, setSort] = useState<RosterSort>("name");
-  const [limit, setLimit] = useState(PAGE_SIZE);
-  const [suspendedOnly, setSuspendedOnly] = useState(false);
+  const filter = useRosterFilter(members);
+  const { now, visible } = filter;
   const [target, setTarget] = useState<RosterMember | null>(null);
+  const [typeTarget, setTypeTarget] = useState<RosterMember | null>(null);
   const closeDialog = useCallback(() => setTarget(null), []);
-  const now = useClientNow();
-
-  const typeCounts = useMemo(() => rosterTypeCounts(members), [members]);
-  const groups = useMemo(() => rosterGroups(members, type), [members, type]);
-  const suspendedCount = useMemo(
-    () => members.filter((member) => member.is_suspended).length,
-    [members],
+  const [academicsTarget, setAcademicsTarget] = useState<RosterMember | null>(
+    null,
   );
-  // 마지막 정지를 해제하면 필터 칩이 사라지므로, 걸린 채로 빈 목록에 갇히지 않게 함께 푼다.
-  const onlySuspended = suspendedOnly && suspendedCount > 0;
-  const visible = useMemo(
-    () =>
-      filterRoster(members, {
-        type,
-        group,
-        query,
-        sort,
-        suspendedOnly: onlySuspended,
-      }),
-    [members, type, group, query, sort, onlySuspended],
-  );
-
-  const chip = (selected: boolean) =>
-    cn(
-      "shrink-0 rounded-full border px-3 py-1 text-sm whitespace-nowrap transition-colors",
-      selected
-        ? "border-action bg-action text-action-foreground"
-        : "hover:bg-muted",
-    );
+  const closeTypeDialog = useCallback(() => setTypeTarget(null), []);
+  const closeAcademicsDialog = useCallback(() => setAcademicsTarget(null), []);
 
   return (
     <div className="px-0 py-4 md:px-4">
@@ -119,110 +131,13 @@ export function RosterScreen({ members }: { members: RosterMember[] }) {
             </Button>
           </div>
 
-          <div
-            role="group"
-            aria-label="사용자 유형"
-            className="flex gap-2 overflow-x-auto"
-          >
-            {ROSTER_TYPES.map((value) => (
-              <button
-                key={value}
-                type="button"
-                aria-pressed={type === value}
-                className={chip(type === value)}
-                onClick={() => {
-                  setType(value);
-                  setGroup(null);
-                  setLimit(PAGE_SIZE);
-                }}
-              >
-                {typeLabel(value)} {typeCounts[value]}
-              </button>
-            ))}
-            {suspendedCount ? (
-              <button
-                type="button"
-                aria-pressed={onlySuspended}
-                className={chip(onlySuspended)}
-                onClick={() => {
-                  setSuspendedOnly(!onlySuspended);
-                  setLimit(PAGE_SIZE);
-                }}
-              >
-                정지 중 {suspendedCount}
-              </button>
-            ) : null}
-          </div>
-
-          {groups.length > 1 ? (
-            <div
-              role="group"
-              aria-label="기수"
-              className="flex flex-wrap gap-1.5"
-            >
-              <button
-                type="button"
-                aria-pressed={group === null}
-                className={chip(group === null)}
-                onClick={() => {
-                  setGroup(null);
-                  setLimit(PAGE_SIZE);
-                }}
-              >
-                전체
-              </button>
-              {groups.map((item) => (
-                <button
-                  key={item.key}
-                  type="button"
-                  aria-pressed={group === item.key}
-                  className={chip(group === item.key)}
-                  onClick={() => {
-                    setGroup(group === item.key ? null : item.key);
-                    setLimit(PAGE_SIZE);
-                  }}
-                >
-                  {item.label}{" "}
-                  <span className="tabular-nums opacity-70">{item.count}</span>
-                </button>
-              ))}
-            </div>
-          ) : null}
-
-          <div className="flex gap-2">
-            <Input
-              type="search"
-              value={query}
-              onChange={(event) => {
-                setQuery(event.target.value);
-                setLimit(PAGE_SIZE);
-              }}
-              placeholder="이름, 공개 ID 또는 부서"
-              aria-label="사용자 검색"
-              className="[&::-webkit-search-cancel-button]:appearance-none"
-            />
-            <NativeSelect
-              value={sort}
-              onChange={(event) => setSort(event.target.value as RosterSort)}
-              aria-label="정렬"
-              className="shrink-0"
-            >
-              {Object.entries(SORT_LABELS).map(([value, label]) => (
-                <NativeSelectOption key={value} value={value}>
-                  {label}
-                </NativeSelectOption>
-              ))}
-            </NativeSelect>
-          </div>
-          <p className="text-sm text-muted-foreground" aria-live="polite">
-            {visible.length}명
-          </p>
+          <RosterFilterBar filter={filter} searchLabel="사용자 검색" />
         </CardHeader>
 
         <CardContent className="px-0">
           {visible.length ? (
             <ul>
-              {visible.slice(0, limit).map((member) => (
+              {filter.shown.map((member) => (
                 <AdminPersonRow
                   key={member.profile_id}
                   person={member}
@@ -239,22 +154,18 @@ export function RosterScreen({ members }: { members: RosterMember[] }) {
                     </>
                   }
                   action={
-                    // 앱 관리자는 정지할 수 없다. 먼저 관리자에서 내려야 한다.
-                    member.is_app_admin &&
-                    !isSuspendedNow(member, now) ? null : (
-                      <Button
-                        variant="outline"
-                        size="sm"
-                        onClick={() =>
-                          setTarget({
-                            ...member,
-                            is_suspended: isSuspendedNow(member, now),
-                          })
-                        }
-                      >
-                        {isSuspendedNow(member, now) ? "정지 해제" : "정지"}
-                      </Button>
-                    )
+                    <MemberActions
+                      member={member}
+                      suspended={isSuspendedNow(member, now)}
+                      onSuspension={() =>
+                        setTarget({
+                          ...member,
+                          is_suspended: isSuspendedNow(member, now),
+                        })
+                      }
+                      onTypeChange={() => setTypeTarget(member)}
+                      onAcademicsChange={() => setAcademicsTarget(member)}
+                    />
                   }
                 />
               ))}
@@ -264,22 +175,23 @@ export function RosterScreen({ members }: { members: RosterMember[] }) {
               조건에 맞는 사용자가 없습니다.
             </p>
           )}
-          {visible.length > limit ? (
-            <div className="flex justify-center px-4 pt-4">
-              <Button
-                variant="outline"
-                onClick={() => setLimit((current) => current + PAGE_SIZE)}
-              >
-                더 보기 ({visible.length - limit}명 남음)
-              </Button>
-            </div>
-          ) : null}
+          <RosterMoreButton filter={filter} />
         </CardContent>
       </Card>
       <SuspensionDialog
         key={target?.profile_id ?? "closed"}
         member={target}
         onOpenChange={closeDialog}
+      />
+      <ProfileTypeDialog
+        key={`type-${typeTarget?.profile_id ?? "closed"}`}
+        member={typeTarget}
+        onOpenChange={closeTypeDialog}
+      />
+      <ProfileAcademicsDialog
+        key={`academics-${academicsTarget?.profile_id ?? "closed"}`}
+        member={academicsTarget}
+        onOpenChange={closeAcademicsDialog}
       />
     </div>
   );

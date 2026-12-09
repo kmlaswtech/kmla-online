@@ -146,6 +146,8 @@ object를 가지므로(기능 명세 §18.6) 둘 다 같은 트랜잭션에서 �
 
 예약 보존은 2주다. 단발 예약은 `reservation_date`, 반복 예약은 `recurring_until` 기준으로 센다. 반복 예약은 종료일이 정해지기 전까지 지우지 않는다.
 
+`gongang_repeat_requests` 행은 반복 신청의 첫 예약에 매달려 있어, 첫 예약이 취소·보존 정리·탈퇴로 지워질 때 CASCADE로 함께 지워진다. 이때 승인으로 만든 장기 예약은 남고 `repeat_request_id`만 `SET NULL`로 비워진다.
+
 ### 5.5 알림
 
 | 대상                             | 규칙                                        | 상태 |

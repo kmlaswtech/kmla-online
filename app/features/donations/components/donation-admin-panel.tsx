@@ -1,5 +1,5 @@
 import { useRef, useState } from "react";
-import { toast } from "sonner";
+import { toast } from "~/shared/lib/toast";
 import { DownloadIcon, PencilIcon, PlusIcon, UploadIcon } from "lucide-react";
 
 import {

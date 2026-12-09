@@ -166,7 +166,7 @@ export function NotificationSync({ profileId }: { profileId: number }) {
 
 /**
  * 브라우저의 Push 구독이 서버에도 있는지 앱이 뜰 때 한 번 확인한다. 서비스 워커는 새 endpoint를 올릴 세션이 없어 그 등록이 여기서 끝난다.
- * 없는 구독은 새로 만들지 않는다. 앱에서 끈 알림이 저절로 켜지기 때문이다.
+ * 없는 구독은 새로 만들지 않는다. 앱에서 끈 알림이 저절로 켜지기 때문이다. 권한을 허용하고 켜기를 마치지 못한 기기만 이어서 켠다.
  */
 function usePushSubscriptionResync(profileId: number): void {
   useEffect(() => {

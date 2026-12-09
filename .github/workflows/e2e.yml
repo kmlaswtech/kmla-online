@@ -24,6 +24,8 @@ permissions:
 
 jobs:
   test:
+    # Keep this above `globalTimeout` in playwright.config.ts plus setup time,
+    # so a slow run still ends on its own and uploads its report.
     timeout-minutes: 30
     runs-on: ubuntu-latest
     env:

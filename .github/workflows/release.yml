@@ -15,11 +15,10 @@ permissions:
 jobs:
   ci:
     uses: ./.github/workflows/ci.yml
-    # firefox, webkit and the mobile projects still have failures of their
-    # own, so the release gate is chromium for now. Switch to `all` once the
-    # full suite passes in CI (run it from the Actions tab with E2E `all`).
+    # PRs and `dev` pushes run chromium only, so this is the first automatic
+    # run of firefox, webkit and the mobile projects.
     with:
-      e2e-suite: chromium
+      e2e-suite: all
 
   production-release:
     name: Production release

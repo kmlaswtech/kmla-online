@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { toast } from "sonner";
+import { toast } from "~/shared/lib/toast";
 
 import { listCommentReactors } from "~/features/posts/data/queries";
 import { getCommentErrorMessage } from "~/features/posts/model/format";

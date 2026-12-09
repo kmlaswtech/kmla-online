@@ -20,6 +20,7 @@ import {
   hasActiveSession,
   hasErrors,
   isDuplicateStudentNumberError,
+  isGraduatedCohortError,
   isInvalidEmailAddressError,
   loadAuthState,
   OtpField,
@@ -106,6 +107,8 @@ interface SignupState {
   verified?: boolean;
   /** 인증은 끝났지만 학번이 이미 쓰인다. 다시 제출해도 같으므로 학번을 고칠 `/setup`으로 안내한다. */
   studentNumberTaken?: boolean;
+  /** 인증은 끝났지만 졸업한 기수를 재학생으로 신청했다. 유형을 고칠 `/setup`으로 안내한다. */
+  graduatedCohort?: boolean;
   errors?: FieldErrors;
 }
 
@@ -241,6 +244,7 @@ async function submitVerifyStep(intent: string, formData: FormData) {
   } catch (error) {
     if (error instanceof Response) throw error;
     const studentNumberTaken = isDuplicateStudentNumberError(error);
+    const graduatedCohort = isGraduatedCohortError(error);
     return data(
       {
         ...base,
@@ -248,6 +252,7 @@ async function submitVerifyStep(intent: string, formData: FormData) {
         askPassword: askPassword || claiming,
         verified: await hasActiveSession(),
         studentNumberTaken,
+        graduatedCohort,
         errors: {
           form: studentNumberTaken
             ? DUPLICATE_STUDENT_NUMBER_MESSAGE
@@ -502,24 +507,21 @@ export default function SignupPage({
       footer={
         step === "credentials" ? (
           <div className="flex flex-col gap-3">
-            <p>
-              이미 계정이 있나요?{" "}
-              <Link
-                to="/login"
-                className="font-medium text-primary hover:underline"
-              >
-                로그인
-              </Link>
-            </p>
+            <LoginPrompt question="이미 계정이 있나요?" />
             <LegalLinks />
           </div>
         ) : step === "terms" || step === "profile" ? (
           <LegalLinks />
         ) : step === "verify" ? (
-          <DeferredAdminContactList
-            contacts={loaderData.contacts}
-            prompt="인증 메일이 오지 않나요?"
-          />
+          // 다른 기기에서 가입을 마쳐도 이 탭의 초안은 남아 다시 열면 이 단계로 온다. 로그인으로 나가는
+          // 길이 없으면 갇힌다.
+          <div className="flex flex-col gap-3">
+            <LoginPrompt question="이미 가입을 마쳤나요?" />
+            <DeferredAdminContactList
+              contacts={loaderData.contacts}
+              prompt="인증 메일이 오지 않나요?"
+            />
+          </div>
         ) : undefined
       }
     >
@@ -678,7 +680,8 @@ export default function SignupPage({
               </p>
             ) : null}
 
-            {result.studentNumberTaken ? null : result.verified ? (
+            {result.studentNumberTaken ||
+            result.graduatedCohort ? null : result.verified ? (
               <p role="status" className="text-sm text-primary">
                 이메일 인증은 끝났어요. 제출만 다시 눌러 주세요.
               </p>
@@ -728,10 +731,12 @@ export default function SignupPage({
               </FieldGroup>
             ) : null}
 
-            {result.studentNumberTaken ? (
+            {result.studentNumberTaken || result.graduatedCohort ? (
               // 세션은 이미 있고 초안도 남아 있어, /setup이 입력값을 그대로 채워 연다.
               <Button size="lg" render={<Link to="/setup" />}>
-                학번 수정하기
+                {result.studentNumberTaken
+                  ? "학번 수정하기"
+                  : "사용자 유형 수정하기"}
               </Button>
             ) : (
               <Button
@@ -758,5 +763,16 @@ export default function SignupPage({
         ) : null}
       </Form>
     </AuthCard>
+  );
+}
+
+function LoginPrompt({ question }: { question: string }) {
+  return (
+    <p>
+      {question}{" "}
+      <Link to="/login" className="font-medium text-primary hover:underline">
+        로그인
+      </Link>
+    </p>
   );
 }

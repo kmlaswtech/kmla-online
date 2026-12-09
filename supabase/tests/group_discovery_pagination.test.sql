@@ -8,7 +8,9 @@ insert into public.groups (
   slug_is_custom,
   kind,
   name,
-  join_policy,
+  visibility,
+  join_method,
+  audience_profile_types,
   identity_policy,
   posting_policy,
   created_by
@@ -18,7 +20,9 @@ select
   true,
   'unofficial',
   '페이지 그룹 ' || lpad(series::text, 2, '0'),
+  'public',
   'open',
+  array['student', 'alumni']::public.profile_type[],
   'identified',
   'members',
   (select id from public.profiles
@@ -30,7 +34,9 @@ insert into public.groups (
   slug_is_custom,
   kind,
   name,
-  join_policy,
+  visibility,
+  join_method,
+  audience_profile_types,
   identity_policy,
   posting_policy,
   created_by
@@ -41,7 +47,9 @@ values
     true,
     'unofficial',
     '검색대상',
+    'public',
     'open',
+    array['student', 'alumni']::public.profile_type[],
     'identified',
     'members',
     (select id from public.profiles
@@ -52,7 +60,9 @@ values
     true,
     'unofficial',
     '검색대상 인기',
+    'public',
     'open',
+    array['student', 'alumni']::public.profile_type[],
     'identified',
     'members',
     (select id from public.profiles
@@ -63,7 +73,9 @@ values
     true,
     'unofficial',
     '검색대상 새내기',
+    'public',
     'open',
+    array['student', 'alumni']::public.profile_type[],
     'identified',
     'members',
     (select id from public.profiles
@@ -74,7 +86,9 @@ values
     true,
     'unofficial',
     '우리 검색대상 연구',
+    'public',
     'open',
+    array['student', 'alumni']::public.profile_type[],
     'identified',
     'members',
     (select id from public.profiles
@@ -85,7 +99,9 @@ values
     true,
     'unofficial',
     '내가입페이지',
+    'public',
     'open',
+    array['student', 'alumni']::public.profile_type[],
     'identified',
     'members',
     (select id from public.profiles

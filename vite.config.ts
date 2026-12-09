@@ -63,6 +63,11 @@ export default defineConfig(({ mode }) => {
     resolve: {
       tsconfigPaths: true,
     },
+    // The SPA prerender imports the root graph in Node, which resolves
+    // workbox-window to its UMD build without named exports. Bundle its ESM.
+    ssr: {
+      noExternal: ["workbox-window"],
+    },
   };
 });
 

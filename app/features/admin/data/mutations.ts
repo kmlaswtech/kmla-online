@@ -1,3 +1,4 @@
+import type { ProfileAcademics } from "~/features/admin/model/types";
 import type { AdminContact } from "~/features/support";
 import type { Json } from "~/shared/supabase/database.types";
 import { getSupabase } from "~/shared/supabase/client";
@@ -64,6 +65,36 @@ export async function suspendProfile(
     p_reason: reason,
     // 빼면 RPC 기본값 `null`, 곧 무기한이다.
     p_duration_days: days ?? undefined,
+  });
+  if (error) throw error;
+}
+
+/**
+ * 졸업 전환을 바로잡는다. 재학생으로 되돌릴 때 `studentNumber`가 `null`이면 기존 학번을 쓴다.
+ */
+export async function setProfileType(
+  profileId: number,
+  type: "student" | "alumni",
+  studentNumber: string | null,
+): Promise<void> {
+  const { error } = await getSupabase().rpc("admin_set_profile_type", {
+    p_profile_id: profileId,
+    p_type: type,
+    p_student_number: studentNumber ?? undefined,
+  });
+  if (error) throw error;
+}
+
+/** 기수·복학생 여부·학번을 한 번에 교체한다. 유형은 바꾸지 않는다. */
+export async function setProfileAcademics(
+  profileId: number,
+  academics: ProfileAcademics,
+): Promise<void> {
+  const { error } = await getSupabase().rpc("admin_set_profile_academics", {
+    p_profile_id: profileId,
+    p_cohort: academics.cohort,
+    p_is_returning_student: academics.isReturningStudent,
+    p_student_number: academics.studentNumber ?? undefined,
   });
   if (error) throw error;
 }

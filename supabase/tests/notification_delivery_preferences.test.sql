@@ -60,8 +60,8 @@ select is(
 
 set local role authenticated;
 select public.update_my_notification_preferences(true, true, false, true, true);
-select public.set_my_group_notification_preferences(
-  '20000000-0000-0000-0000-000000000003', 'none', false, false
+select public.set_my_group_notification_level(
+  '20000000-0000-0000-0000-000000000003', 'direct'
 );
 reset role;
 select private.emit_notification(
@@ -100,8 +100,8 @@ reset role;
 
 set local role authenticated;
 select public.update_my_notification_preferences(true, true, true, true, true);
-select public.set_my_group_notification_preferences(
-  '20000000-0000-0000-0000-000000000003', 'all', true, true
+select public.set_my_group_notification_level(
+  '20000000-0000-0000-0000-000000000003', 'all'
 );
 reset role;
 select private.emit_notification(
@@ -114,28 +114,28 @@ select private.emit_notification(
   '90000000-0000-0000-0000-000000000001'
 );
 set local role authenticated;
-select public.set_my_group_notification_preferences(
-  '20000000-0000-0000-0000-000000000003', 'all', false, true
+select public.set_my_group_notification_level(
+  '20000000-0000-0000-0000-000000000003', 'direct'
 );
 reset role;
 set local role service_role;
 select is(
   (select count(*) from public.claim_notification_deliveries(10, 60)),
-  0::bigint,
-  'claim re-evaluates the group content Push setting after enqueue'
+  1::bigint,
+  'lowering the group level to direct keeps a queued direct-activity Push'
 );
 reset role;
 select is(
   (select status from private.notification_delivery_outbox where notification_id = (
     select id from public.notifications where title = '그룹 콘텐츠 알림'
   )),
-  'suppressed'::private.notification_delivery_status,
-  'a group Push opt-out suppresses delivery without changing the inbox level'
+  'leased'::private.notification_delivery_status,
+  'direct activity Push follows the inbox at every group level'
 );
 
 set local role authenticated;
-select public.set_my_group_notification_preferences(
-  '20000000-0000-0000-0000-000000000003', 'all', true, true
+select public.set_my_group_notification_level(
+  '20000000-0000-0000-0000-000000000003', 'all'
 );
 reset role;
 select private.emit_notification(
@@ -148,15 +148,15 @@ select private.emit_notification(
   '90000000-0000-0000-0000-000000000001'
 );
 set local role authenticated;
-select public.set_my_group_notification_preferences(
-  '20000000-0000-0000-0000-000000000003', 'all', true, false
+select public.set_my_group_notification_level(
+  '20000000-0000-0000-0000-000000000003', 'direct'
 );
 reset role;
 set local role service_role;
 select is(
   (select count(*) from public.claim_notification_deliveries(10, 60)),
   0::bigint,
-  'new-post Push opt-out is re-evaluated after enqueue'
+  'lowering the group level is re-evaluated after enqueue'
 );
 reset role;
 select is(
@@ -164,13 +164,13 @@ select is(
     select id from public.notifications where title = '새 그룹 글'
   )),
   'suppressed'::private.notification_delivery_status,
-  'new group posts remain explicit Push opt-in'
+  'new group posts reach Push only at the all level'
 );
 
 set local role authenticated;
 select public.update_my_notification_preferences(true, true, true, true, true);
-select public.set_my_group_notification_preferences(
-  '20000000-0000-0000-0000-000000000003', 'all', true, false
+select public.set_my_group_notification_level(
+  '20000000-0000-0000-0000-000000000003', 'all'
 );
 reset role;
 select private.emit_notification(
@@ -235,8 +235,8 @@ select is(
 reset role;
 
 set local role authenticated;
-select public.set_my_group_notification_preferences(
-  '20000000-0000-0000-0000-000000000003', 'all', true, true
+select public.set_my_group_notification_level(
+  '20000000-0000-0000-0000-000000000003', 'all'
 );
 reset role;
 select private.emit_notification(

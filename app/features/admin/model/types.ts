@@ -29,6 +29,13 @@ export type RosterMember = Omit<
   suspension_expires_at: RawRosterMember["suspension_expires_at"] | null;
 };
 
+/** 학적 정보 수정이 읽고 쓰는 세 값. 졸업생은 학번이 없을 수 있다. */
+export interface ProfileAcademics {
+  cohort: number;
+  isReturningStudent: boolean;
+  studentNumber: string | null;
+}
+
 type RawStorageCleanupStatus =
   Functions["admin_storage_cleanup_status"]["Returns"][number];
 
@@ -79,11 +86,6 @@ export interface AdminActionResult {
   error?: string;
 }
 
-export function normalizeAdminSearch(value: string | null): string {
-  const query = value?.trim() ?? "";
-  return query.length >= 2 ? query : "";
-}
-
 export function isRecentAdminAuthError(error: unknown): boolean {
   return errorMessage(error).includes(
     "recent password authentication required",
@@ -119,6 +121,27 @@ export function getAdminErrorMessage(error: unknown): string {
   }
   if (message.includes("days must be between 1 and 180")) {
     return "기간은 1~180일로 입력해 주세요.";
+  }
+  if (message.includes("student number required")) {
+    return "재학생은 학번을 입력해야 합니다.";
+  }
+  if (message.includes("profiles_student_number_format")) {
+    return "학번은 숫자 6자리여야 합니다.";
+  }
+  if (message.includes("profiles_student_number_key")) {
+    return "다른 사용자가 이미 쓰는 학번입니다.";
+  }
+  if (message.includes("cohort already graduated")) {
+    return "졸업한 기수입니다. 먼저 졸업생으로 전환해 주세요.";
+  }
+  if (message.includes("profiles_cohort_range")) {
+    return "기수는 1~100으로 입력해 주세요.";
+  }
+  if (message.includes("student or alumni profile required")) {
+    return "재학생·졸업생만 고칠 수 있습니다. 목록을 새로고침해 주세요.";
+  }
+  if (message.includes("profile type unchanged")) {
+    return "이미 바뀐 사용자입니다. 목록을 새로고침해 주세요.";
   }
   if (message.includes("recent password authentication required")) {
     return "보안을 위해 현재 비밀번호를 다시 확인해 주세요.";

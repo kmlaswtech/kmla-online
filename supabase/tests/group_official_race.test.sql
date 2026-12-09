@@ -60,7 +60,8 @@ select is(
         slug_is_custom,
         kind,
         name,
-        join_policy,
+        eligibility,
+        eligible_profile_types,
         identity_policy,
         posting_policy,
         created_by
@@ -70,7 +71,8 @@ select is(
         true,
         'official',
         '동시성 공식 그룹',
-        'open',
+        'profile_types',
+        array['student']::public.profile_type[],
         'identified',
         'staff',
         (select id from public.profiles

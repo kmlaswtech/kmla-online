@@ -40,26 +40,14 @@ select ok(
 );
 
 select is(
-  (
-    select notification_level
-    from public.group_memberships as membership
-    join public.groups as group_record on group_record.id = membership.group_id
-    where group_record.kind = 'official'
-    limit 1
-  ),
-  'all'::public.group_notification_level,
-  'existing official memberships are backfilled to all notifications'
+  (select count(*) from public.group_memberships where notification_level is not null),
+  0::bigint,
+  'seeded memberships follow their group default'
 );
 select is(
-  (
-    select notification_level
-    from public.group_memberships as membership
-    join public.groups as group_record on group_record.id = membership.group_id
-    where group_record.kind = 'unofficial'
-    limit 1
-  ),
-  'direct'::public.group_notification_level,
-  'unofficial memberships default to direct notifications'
+  (select count(*) from public.groups where default_notification_level <> 'all'),
+  0::bigint,
+  'every seeded group defaults to all notifications'
 );
 
 select private.emit_notification(

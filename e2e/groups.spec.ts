@@ -1,15 +1,8 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Page } from "./fixtures";
 
 test.describe.configure({ mode: "serial" });
 
 async function loginAsAcceptedStudent(page: Page) {
-  // 모바일 뷰포트에서는 PWA 설치 안내가 모달로 떠서 다른 다이얼로그를 가린다. 미리 꺼 둔다.
-  await page.addInitScript(() => {
-    localStorage.setItem(
-      "kmla-online:pwa-install-preference",
-      JSON.stringify({ dismissCount: 0, installed: false, neverShow: true }),
-    );
-  });
   await page.goto("/login");
   await page.getByLabel("이메일").fill("student@kmla.hs.kr");
   await page.getByLabel("비밀번호", { exact: true }).fill("password123");
@@ -28,20 +21,29 @@ test("그룹 홈, 찾기, 공개 상세가 실제 데이터로 이어진다", as
   await expect(appContent).toHaveAttribute("data-content-width", "4xl");
   expect((await appContent.boundingBox())?.width).toBeGreaterThanOrEqual(800);
 
+  // 공식·비공식 그룹을 탭 없이 한 목록에 두고 공식 그룹에만 배지를 단다(§7.2).
   await expect(
     page.getByRole("button", { name: "공식", exact: true }),
-  ).toHaveAttribute("aria-current", "page");
-  await expect(page.getByRole("link", { name: "학교 공지" })).toBeVisible();
-  await page.getByRole("link", { name: "학교 공지" }).click();
-  await expect(page.getByRole("img", { name: "공식 그룹" })).toBeVisible();
-  await page.goto("/groups?tab=unofficial");
-  await page.getByRole("button", { name: "비공식", exact: true }).click();
+  ).toHaveCount(0);
+  const officialRow = page
+    .locator('[data-slot="group-summary-row"]')
+    .filter({ has: page.getByRole("link", { name: "학교 공지" }) });
+  await expect(
+    officialRow.getByRole("img", { name: "공식 그룹" }),
+  ).toBeVisible();
   await expect(
     page.getByRole("link", { name: "29기 수학 탐구" }),
   ).toBeVisible();
+  await expect(page.getByRole("link", { name: "그룹 찾아보기" })).toBeVisible();
+  await page.getByRole("link", { name: "학교 공지" }).click();
+  // 목록 행에도 같은 공식 배지가 있어 배지만으로는 상세 도착을 확인할 수 없다. 이동이 끝나기 전에
+  // 아래 goto가 시작되면 WebKit이 중단된 route module import를 실패로 보고, React Router가
+  // 그 실패를 받아 /groups를 새로고침해 goto를 끊는다.
+  await expect(page).toHaveURL(/\/groups\/school-notices$/);
   await expect(
-    page.getByRole("link", { name: "비공식 그룹 찾아보기" }),
+    page.getByRole("heading", { name: "학교 공지", exact: true }).last(),
   ).toBeVisible();
+  await expect(page.getByRole("img", { name: "공식 그룹" })).toBeVisible();
 
   await page.goto("/groups/discover");
   await expect(page.getByRole("link", { name: "메이커스 랩" })).toBeVisible();
@@ -68,10 +70,10 @@ test("그룹 홈, 찾기, 공개 상세가 실제 데이터로 이어진다", as
 test("모바일에서도 그룹 핵심 동선과 뒤로가기를 제공한다", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 420 });
   await loginAsAcceptedStudent(page);
-  await page.goto("/groups?tab=unofficial");
+  await page.goto("/groups");
   await expect(page.getByRole("link", { name: "메이커스 랩" })).toHaveCount(0);
   await expect(
-    page.getByRole("link", { name: "비공식 그룹 찾아보기" }),
+    page.getByRole("link", { name: "그룹 찾아보기" }),
   ).toHaveAttribute("href", "/groups/discover");
   const myGroupRow = page
     .locator('[data-slot="group-summary-row"]')
@@ -105,7 +107,7 @@ test("모바일에서도 그룹 핵심 동선과 뒤로가기를 제공한다", 
   await expect(
     page
       .locator('[data-slot="group-mobile-discover-card"]')
-      .getByText(/즉시 가입/),
+      .getByText(/자유 가입/),
   ).toBeVisible();
   await page.goto("/groups/makers-lab");
 
@@ -123,7 +125,7 @@ test("모바일에서도 그룹 핵심 동선과 뒤로가기를 제공한다", 
   await expect(page.getByRole("heading", { name: "그룹 정보" })).toBeHidden();
 });
 
-test("가입 요청, 고정, 초대 전용 그룹 생성을 실제로 반영한다", async ({
+test("가입 요청, 고정, 비공개 그룹 생성을 실제로 반영한다", async ({
   page,
 }) => {
   await loginAsAcceptedStudent(page);
@@ -162,7 +164,7 @@ test("가입 요청, 고정, 초대 전용 그룹 생성을 실제로 반영한�
     "2xl",
   );
   await page.getByLabel("그룹 이름").fill(groupName);
-  await page.getByLabel("그룹 설명").fill("초대 전용 그룹 생성 검증");
+  await page.getByLabel("그룹 설명").fill("비공개 그룹 생성 검증");
   await page.getByRole("button", { name: "그룹 만들기" }).click();
   // 생성도 확인 다이얼로그를 한 번 거친다.
   await page
@@ -175,5 +177,5 @@ test("가입 요청, 고정, 초대 전용 그룹 생성을 실제로 반영한�
     page.getByRole("heading", { name: groupName }).last(),
   ).toBeVisible();
   // 그룹 설명은 모바일 상세에서 숨는다. 저장됐는지만 본다.
-  await expect(page.getByText("초대 전용 그룹 생성 검증")).toBeAttached();
+  await expect(page.getByText("비공개 그룹 생성 검증")).toBeAttached();
 });

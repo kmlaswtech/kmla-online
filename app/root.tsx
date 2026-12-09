@@ -16,7 +16,10 @@ import {
   waitForSplashEgg,
 } from "~/shared/components/splash-typing";
 import { Spinner } from "~/shared/ui/spinner";
-import { PwaPrompts } from "~/shared/components/pwa-prompts";
+import {
+  PwaPrompts,
+  RequiredUpdatePrompt,
+} from "~/shared/components/pwa-prompts";
 import { QueryProvider } from "~/shared/components/query-provider";
 import {
   ThemeColorMeta,
@@ -28,7 +31,7 @@ import { cn } from "~/shared/lib/utils";
 import { isNetworkError } from "~/shared/lib/network-error";
 import { useOffline } from "~/shared/hooks/use-offline";
 import { ImageViewerProvider } from "~/shared/hooks/use-image-viewer-param";
-import { Toaster } from "~/shared/ui/sonner";
+import { Toaster } from "~/shared/ui/toast";
 import { TooltipProvider } from "~/shared/ui/tooltip";
 import "./app.css";
 
@@ -235,11 +238,14 @@ export function ErrorBoundary({ error }: Route.ErrorBoundaryProps) {
   }
 
   return (
-    <ErrorPage
-      status={status}
-      stack={stack}
-      network={!isRouteErrorResponse(error) && isNetworkError(error)}
-      onRetry={() => window.location.reload()}
-    />
+    <>
+      <ErrorPage
+        status={status}
+        stack={stack}
+        network={!isRouteErrorResponse(error) && isNetworkError(error)}
+        onRetry={() => window.location.reload()}
+      />
+      <RequiredUpdatePrompt />
+    </>
   );
 }

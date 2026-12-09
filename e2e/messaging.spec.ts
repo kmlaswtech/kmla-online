@@ -1,4 +1,6 @@
-import { expect, test, type Locator, type Page } from "@playwright/test";
+import { expect, mockedApi, test, type Locator, type Page } from "./fixtures";
+
+test.use(mockedApi);
 
 // seed 대화(supabase/seed.sql): 홍길동과 김민준의 1:1 대화, 홍길동이 만든 그룹 대화.
 const DIRECT = "c0000000-0000-0000-0000-000000000001";

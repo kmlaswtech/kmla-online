@@ -4,8 +4,9 @@ import { Link, useFetcher } from "react-router";
 import {
   getGroupIdentityPolicyLabel,
   getGroupInviteProfileTypeLabel,
-  getGroupJoinPolicyLabel,
+  getGroupJoinMethodLabel,
   getGroupPostingPolicyLabel,
+  getGroupVisibilityLabel,
 } from "~/features/groups/model/format";
 import type { GroupInvitePreview } from "~/features/groups/model/types";
 import { Button } from "~/shared/ui/button";
@@ -92,7 +93,8 @@ export function GroupInviteScreen({
             {preview.member_count.toLocaleString("ko-KR")}명
           </InfoRow>
           <InfoRow icon={<LockIcon />} label="가입 방식">
-            {getGroupJoinPolicyLabel(preview.join_policy)}
+            {getGroupVisibilityLabel(preview.visibility)} ·{" "}
+            {getGroupJoinMethodLabel(preview.join_method)}
           </InfoRow>
           <InfoRow icon={<LinkIcon />} label="활동 방식">
             {getGroupIdentityPolicyLabel(preview.identity_policy)} ·{" "}

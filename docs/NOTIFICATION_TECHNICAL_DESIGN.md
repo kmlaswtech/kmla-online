@@ -11,7 +11,7 @@
 - 댓글, 답글, 게시물·댓글 반응, 그룹 게시물·댓글 멘션
 - 타임라인 게시물 작성과 타임라인 당사자의 삭제
 - 새 그룹 게시물
-- 가입 요청, 승인, 거절, 역할, 소유권, 공식 그룹 자동 가입, 그룹 정책, 그룹 삭제
+- 가입 요청, 승인, 거절, 역할, 소유권, 공식 그룹 자동 가입·가입 대상 이탈, 그룹 정책, 그룹 삭제
 - 운영자의 게시물·댓글 삭제
 - 익명 활동 제한과 제한 사유·만료 시각의 인앱 표시
 - 가입 승인·차단·해제, 앱 관리자와 공강 관리자 권한 변경
@@ -76,14 +76,29 @@ badge, 목록 구분과 30일 보존은 `last_activity_at`을 기준으로 한�
 
 ### 3.3 그룹 설정
 
-`public.group_memberships`에 앱 알림함 범위를 정하는 `notification_level`, 직접 관련 활동의 Web Push를
-정하는 `content_push_enabled`, 새 게시물 Web Push를 정하는 `new_post_push_enabled`를 둔다. 공식 그룹은
-`all`, 비공식 그룹은 `direct`가 기본값이며 직접 관련 활동 Push는 기본 활성화한다. 새 게시물 Push는
-낮음 중요도이므로 별도로 켠 경우에만 보낸다.
+그룹 콘텐츠의 인앱 알림과 Web Push는 실제 수준
+`coalesce(group_memberships.notification_level, groups.default_notification_level)`(`direct`, `all`)
+하나가 함께 정한다. 그룹별로 Push만 켜고 끄는 열은 두지 않는다. 멤버 값은 멤버가 직접 고른 경우에만
+채우고, 새 멤버십은 가입 경로와 관계없이 비어 있어 그룹 기본값을 따른다. 그래서 운영진이 기본값을
+바꾸면 고르지 않은 멤버에게 바로 적용되고, 설정 화면은 멤버 값이 있는 그룹만 "바꾼 그룹"으로 보여 준다.
 
-Web Push는 인앱 알림에서 파생되는 보조 채널이므로 Push만 단독으로 받는 조합은 만들지 않는다.
-`notification_level = none`이면 두 그룹 Push 설정을 끄고, `direct`이면 새 게시물 Push를 끈다. 이 규칙은
-공개 RPC와 데이터베이스 제약조건에서 함께 강제한다.
+`notify_post_published`는 실제 수준이 `all`인 멤버에게만 새 그룹 게시물(`group_posted`)을 만들고,
+`notification_push_allowed`는 발송 직전에 같은 실제 수준으로 Push를 다시 판단한다. 직접 관련 활동은 두 수준 모두에서 인앱과 Push로 가고, 유형별 설정(`content_push_enabled` 등
+`notification_preferences` 열)과 Web Push 전체 설정이 그보다 우선한다. 그룹 콘텐츠를 모두 끄는
+수준은 없다(기능 명세 §7.16). 공개 RPC는 `set_my_group_notification_level`이며, `null`을 넘기면 멤버
+값을 지워 기본값을 따르게 한다.
+
+공식 그룹 가입 대상에서 벗어나 멤버십이 지워지면 `notify_official_groups_left`가 보통 중요도의
+`official_group_left` 알림을 보낸다. 프로필 한 번의 변경으로 여러 그룹에서 빠지면 하나로 묶고,
+더는 열 수 없는 그룹이라 `group_id` 대신 그룹 이름을 표시 이름에 싣는다.
+
+재학생↔졸업생 전환(`sync_profile_official_memberships`의 `school_status_changed`)에서는 그룹별
+`official_group_left`도, `official_group_joined`도 보내지 않는다. 가입 알림 트리거는 멤버십이 왜
+생겼는지 모르므로, 동기화가 삽입하는 동안만 트랜잭션 로컬 설정 `app.silent_official_join`을 켠다.
+재학생이 졸업생이 되면 `profiles_notify_graduated` 트리거의 `notify_profile_graduated`가
+`profile_graduated` 알림 하나를 보낸다. 3월 1일 일괄 전환에는 행위자가 없어
+`notify_profile_changed`가 아닌 별도 트리거로 둔다. 이 알림은 `notification_push_allowed`에서 운영
+조치처럼 분류별 Push 설정을 건너뛴다.
 
 ### 3.4 기기별 Push 구독
 
@@ -141,7 +156,7 @@ outbox 행의 원본은 알림, 메시지, 이용 정지 중 정확히 하나다
 - `get_my_recent_unread_notification_count`
 - `get_my_notification_preferences`
 - `update_my_notification_preferences`
-- `set_my_group_notification_preferences`
+- `set_my_group_notification_level`
 - `register_my_web_push_subscription`
 - `unregister_my_web_push_subscription`
 - `get_my_web_push_status`
@@ -232,11 +247,27 @@ handler는 `push`와 `notificationclick`을 처리한다. 높음 중요도는 no
 나눈다. 기존 알림은 `getNotifications()`로 읽어 최신 알림과 누적 개수로 교체하고(제목 `카테고리 알림 N개`, 본문
 `최신 제목 — 최신 본문`), 동시에 도착한 Push는
 worker 안에서 직렬화한다. 처리한 delivery ID를 카드 data에 보관해 순서가 뒤섞인 재전달도 중복 집계하지
-않는다. 한 건인 카드는 notification resolver를 열고, 둘 이상인 카드는 일반 알림함을 연다. 보통 중요도
+않는다. 재전달이어도 카드는 띄운다. `userVisibleOnly` 구독에서 아무것도 띄우지 않으면 브라우저가 기본 카드를
+대신 띄우거나 WebKit이 구독을 끊으므로, 그 delivery가 담긴 카드를 그대로 소리 없이 다시 띄운다. 카드 data에는 서로 다른 notification ID 목록(`notificationIds`)도 보관하고 개수는 이 목록으로 센다.
+답글 집계 알림은 답글마다 delivery가 생기지만 notification은 하나라, delivery 수로 세면 알림 하나가 묶음이
+된다. 이 목록이 생기기 전에 띄운 카드는 몇 개의 알림인지 모르므로 delivery 수로 묶음 여부를 판단한다.
+한 건인 카드는 notification resolver를 열고, 둘 이상인 카드는 일반 알림함을 연다. 보통 중요도
 교체는 `renotify`하고 낮음 중요도 교체는 조용히 갱신한다. 콕 찌르기(`poke`) 카테고리만은 누적하지 않고
 가장 최근 delivery 하나로 카드를 바꾼다(§12). 서버 알림이 이미 찌른 사람을 하나로 모으므로 카드가 다시 세면 같은 사람을
 두 번 센다. 표준 Web Notifications API에는 네이티브 앱의
 펼침형 그룹 API가 없으므로 카테고리별 대표 카드가 정식 동작이다.
+
+iOS·iPadOS의 WebKit은 같은 tag로 다시 띄운 카드를 교체하지 않고 하나 더 쌓는다(실기기 확인). 누적하면
+이전 카드는 남고 새 카드는 `N개` 제목과 알림함 주소(`navigate`)를 단 채 쌓여, 첫 카드 말고는 자기 알림을
+열지 못한다. 그래서 서비스 워커는 iOS 기기(`iPhone`·`iPad`·`iPod`, UA의 브라우저 표시와 무관)와 Chrome
+계열이 아닌 WebKit user agent에서 모든 카테고리를 콕 찌르기처럼 가장 최근 delivery 하나만 담아 띄우고, 묶음은
+OS의 앱별 스택에 맡긴다. iPadOS는 Mac으로 보고하고 서비스 워커에서는 터치 지원으로 가를 수 없어 macOS
+Safari도 같은 경로를 탄다. macOS Safari가 같은 tag 카드를 교체하는지는 확인하지 못했으므로, 이 경로의
+tag는 카테고리 tag 뒤에 notification ID를 붙여(`<카테고리 tag>:<notification ID>`) 교체하는 플랫폼에서도
+다른 알림의 카드를 지우지 않게 한다. 같은 알림의 다음 Push(답글 집계)는 그 알림의 카드를 바꾼다. 카테고리
+tag를 접두어로 남겨 앱이 접두어로 카드를 찾아 닫는 경로(콕 찌르기)를 유지한다. iOS에서는 같은 tag 카드가
+여러 장일 수 있어 재전달 확인은 모든 카드의 delivery ID를 본다. 재전달 카드를 다시 띄울 때는 한 장 더
+쌓이지 않도록 그 카드를 먼저 닫는다.
 
 알림 카드는 컬러 아이콘(`pwa-192x192.png`)과 함께 단색 badge(`badge-96x96.png`)를 지정하고
 `lang`을 `ko`로 둔다. Android 상태바와 잠금 화면은 컬러 아이콘이 아니라 알파 채널만 읽는
@@ -244,7 +275,7 @@ badge를 쓰므로, 주지 않으면 브라우저 기본 도형이 대신 나간
 `scripts/generate-brand-assets.mjs`가 `public/logo.svg`에서 파생한다.
 
 앱이 떠 있지 않은 동안에는 서비스 워커가 홈 화면 아이콘 배지(Badging API)를 유지한다. 값은
-지금 떠 있는 알림 카드의 누적 개수에 메시지 카드 수(대화마다 하나)를 더한 값이며 push, 클릭,
+지금 떠 있는 알림 카드들이 담은 서로 다른 알림 수에 메시지 카드 수(대화마다 하나)를 더한 값이며 push, 클릭,
 닫기에서 다시 계산한다. 보이는 앱 창이 있으면 그 창이 서버 값을 쓰고 있으므로 덮지 않는다. 서버가 세는 읽지
 않은 수가 정답이고 앱이 뜨는 즉시 그 값으로 덮이므로, 이 값은 앱이 없는 구간을 메우는
 근사치다. Badging API가 없는 환경은 정상 경로이며 push 표시를 막지 않는다.
@@ -272,37 +303,38 @@ route가 history에 확정된 다음 그 entry를 replace한다. SPA navigation�
 끝이며, 알림함에서 눌렀든 push를 눌렀든 뒤로가기는 사용자가 보고 있던 화면으로 돌아간다. 알림을
 한 번 눌렀으면 history entry도 하나다.
 
-앱이 종료된 상태에서 열린 창에는 돌아갈 화면 자체가 없으므로, 목적지가 앱 안에서 놓여 있던
-자리를 밑에 깔고 그 위에 목적지를 얹는다. 그룹 게시물 알림이라면 `/` → `/groups` →
-`/groups/:slug` 위에 게시물이 놓인다. 깔아 둔 화면은 실제로 그리지 않으므로 사용자가 실제로 뒤로
-갔을 때 비로소 그 화면의 loader가 돈다.
+앱이 종료된 상태에서 열린 창에는 돌아갈 화면 자체가 없으므로, `/` → `/noti`를 밑에 깔고 그 위에
+목적지를 얹는다. 알림함에서 알림을 연 것과 같은 자리로 돌아가게 하려는 것이다. 목적지가 앱 안에서
+놓인 자리(그룹 게시물이면 `/groups/:slug`)는 깔지 않는다. 목적지가 알림함 자신이면(대상이 사라진
+경우) `/`만 깐다. 깔아 둔 화면은 실제로 그리지 않으므로 사용자가 실제로 뒤로 갔을 때 비로소 그
+화면의 loader가 돈다.
 
 게시물은 그룹 화면 위에 얹히는 오버레이지만, 그렇다고 뒤로가기 내역에 그룹을 끼워 넣지는 않는다.
 가본 적 없는 화면이 뒤로가기에서 나오고 알림을 연달아 확인할 때마다 뒤로가기가 한 번씩 더 들기
 때문이다. 게시물에서 그룹으로 가는 길은 상세 머리의 그룹 링크가 맡는다 — 뒤로가기에 숨겨 두는
 것보다 보이는 편이 낫다.
 
-깔아 둘 화면은 `app/shared/lib/back-stack.ts`가 라우트별 직속 부모로 **선언**한다. 경로에서
+착지점 밖에서 깔아 둘 화면은 `app/shared/lib/back-stack.ts`가 라우트별 직속 부모로 **선언**한다. 경로에서
 세그먼트를 떼어 부모를 유추하지 않는다 — `/profile/:pubId`에서 한 칸 떼면 나오는 `/profile`은 그
 사람 화면의 상위가 아니라 "내 프로필"이다. 이 표는 뒤로가기 내역이 없을 때 채울 값만 정의한다.
 앱 안에서 이동해 들어온 경우의 뒤로가기는 이 표와 무관하게 "내가 온 곳"으로 남으며, 기존 내역을
 이 값으로 덮어쓰지 않는다.
 
 착지점을 거치지 않고 화면으로 바로 열리는 알림(메시지 → `/messenger/:roomId`, 묶음 카드 → `/noti`)과
-직접 연 링크도 같은 표로 깐다. `app/entry.client.tsx`가 라우터가 history를 읽기 전에
+직접 연 링크는 이 표로 깐다. `app/entry.client.tsx`가 라우터가 history를 읽기 전에
 `seedColdStartBackStack()`을 부르며, 표에 선언된 화면만 깐다. 저장된 로그인 세션이 없으면 깔지
 않는다. 게이트가 목적지와 깔아 둔 화면을 모두 로그인으로 돌려보내 뒤로가기가 로그인만 되풀이하기
 때문이다. 목적지 entry에는 바로 밑이 선언된
 부모라는 표시를 남겨, 대화방의 뒤로 버튼이 목록을 한 칸 더 쌓지 않고 깔아 둔 목록으로 돌아가게 한다.
 
 OS 뒤로가기(Android 뒤로 버튼·제스처, iOS 스와이프)는 Chrome과 WebKit 모두 페이지가 사용자 조작 없이 쌓은
-history entry를 건너뛴다. 위에서 깔아 둔 부모 화면과, 알림 클릭으로 router가 옮겨 가기 전 화면이 그렇다.
+history entry를 건너뛴다. 목적지 밑에 깔아 둔 화면(알림함이나 선언된 부모 화면)과, 알림 클릭으로 router가 옮겨 가기 전 화면이 그렇다.
 `history.back()`은 이 규칙에 걸리지 않아 인앱 뒤로 버튼은 영향이 없다. 플랫폼마다 다음처럼 막는다.
 
 - **iOS**: 카드마다 `navigate`(Safari Declarative Web Push)에 클릭이 여는 것과 같은 주소를 싣는다. iOS는
   이 값이 있으면 `notificationclick` 없이 앱을 직접 그 주소로 연다. 브라우저가 만든 이동이라 스와이프가
-  건너뛰지 않는다. 앱이 꺼져 있었으면 시작 주소(`/`) 위에 목적지가 열리므로 `history.length`가 2이고 부모
-  화면을 깔지 않는다. 스와이프는 곧장 홈으로 가며, 인앱 뒤로 버튼은 목적지의 대체 경로(부모 화면)로 간다.
+  건너뛰지 않는다. 앱이 꺼져 있었으면 기기에서는 착지점이 첫 entry로 열려(`history.length` 1) 위 규칙대로
+  홈과 알림함을 깐다. 스와이프는 깔린 알림함을 건너뛰어 곧장 홈으로 가며, 인앱 뒤로 버튼은 알림함으로 간다.
   앱이 떠 있었으면 그 창이 목적지로 이동하고 스와이프는 보던 화면으로 간다. 클릭에서 `openWindow`로 열면
   iOS는 about:blank 웹뷰 위에 새 창을 띄우고, 깔아 둔 화면이 모두 건너뛰어져 스와이프가 빈 화면으로
   나간다. iOS에서는 클릭 처리가 돌지 않으므로 클릭 때의 홈 화면 배지 재계산도 없고, 앱이 뜨면서 서버 값으로
@@ -334,6 +366,11 @@ SVG 아이콘에 점을 덧그린 data URL로 모든 `rel="icon"` 링크를 바�
 구독이 서버에도 있는지 한 번 확인하고, 없으면 다시 등록한다 — §7의 `pushsubscriptionchange`가
 브라우저 쪽만 되살리기 때문이다. 구독이 아예 없으면 새로 만들지 않는다. 앱에서 알림을 끄면 권한은
 granted로 남은 채 구독만 해지되므로, 새로 구독하면 사용자가 끈 알림이 저절로 켜진다.
+예외는 켜기를 마치지 못한 기기다. 첫 방문의 서비스 워커는 앱 셸 전체를 한 파일씩 받은 뒤에야 활성화되어,
+권한을 허용한 뒤 구독까지 수십 초를 기다릴 수 있다(상한 2분). 그 사이 앱을 닫거나 실패하면 권한만 남아 끈
+기기와 구별되지 않으므로, 권한을 허용할 때 계정 단위 `localStorage` 표시(`kmla-online:web-push-enabling:v1`)를
+남기고 서버 등록이 끝나면 지운다. 셸이 뜰 때 이 표시가 있으면 알리지 않고 이어서 구독한다. 알림 끄기·로그아웃·
+탈퇴·권한 회수·다른 계정 로그인은 표시를 지우고, 활성화를 기다리던 켜기도 대기 뒤 표시가 없으면 구독하지 않는다.
 브라우저는 `pushsubscriptionchange` 없이 죽은 구독을 계속 돌려줄 수 있고, 같은 키로 다시 올라온 `gone`
 endpoint는 서버가 살리지 않는다. 등록 RPC는 그 구독으로 실제 발송되는지를 돌려주며, false면 해지 후 새로
 구독해 한 번 더 올린다. 사용자가 알림을 켤 때도 같은 경로를 거친다. 구독이 이전 VAPID 키로 만들어졌으면 서버 상태를 읽지 않고 바로 교체한다. 알림을 켤 때 새 구독까지 거부되면 스위치만 꺼진 채 두지 않고 오류로 알린다.
@@ -423,7 +460,7 @@ Push service로 나간 payload는 브라우저 Push 암호화(RFC 8291)로 보�
 - tag는 서비스 워커가 정하는 대화별 값(`message:<대화 ID>`)이다. 카드는 구독한 기기마다 따로 뜨므로
   subscription 범위가 된다. 같은 대화의 새 메시지는 카드를 교체하고 `renotify`한다. 같은 delivery가 다시 오면
   같은 카드를 조용히 다시 띄운다. 아무것도 띄우지 않으면 브라우저가 기본 카드를 대신 띄울 수 있다. 메시지
-  카드는 앱 아이콘 뱃지에 세지 않는다.
+  카드는 앱 아이콘 뱃지에 대화마다 1로 센다(§7).
 - 앱에서 대화를 읽으면 앱이 그 대화의 카드를 `getNotifications({ tag })`로 찾아 닫는다.
 - 서비스 워커는 화면에 그 대화가 열려 있는지로 카드를 생략하지 않는다. `userVisibleOnly` 구독에서 카드를
   생략하면 iOS가 구독을 끊을 수 있으므로, 억제는 §11.3의 서버 확인만 맡는다.

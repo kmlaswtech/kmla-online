@@ -47,7 +47,7 @@ $$;
 
 ALTER FUNCTION "private"."require_recent_password_auth"() OWNER TO "postgres";
 
-CREATE OR REPLACE FUNCTION "public"."admin_list_accepted_users"("p_query" "text" DEFAULT NULL::"text", "p_limit" integer DEFAULT 50, "p_offset" integer DEFAULT 0, "p_managers_only" boolean DEFAULT false) RETURNS TABLE("profile_id" bigint, "pub_id" "text", "name" "text", "profile_type" "public"."profile_type", "cohort" smallint, "department" "text", "has_gongang_manage" boolean, "total_count" bigint)
+CREATE OR REPLACE FUNCTION "public"."admin_list_accepted_users"("p_query" "text" DEFAULT NULL::"text", "p_limit" integer DEFAULT 50, "p_offset" integer DEFAULT 0, "p_managers_only" boolean DEFAULT false) RETURNS TABLE("profile_id" bigint, "pub_id" "text", "name" "text", "profile_type" "public"."profile_type", "cohort" smallint, "department" "text", "has_gongang_manage" boolean, "total_count" bigint, "is_returning_student" boolean)
     LANGUAGE "plpgsql" STABLE SECURITY DEFINER
     SET "search_path" TO ''
     AS $$
@@ -67,7 +67,7 @@ begin
       where permission.profile_id = profile.id
         and permission.permission_key = 'gongang.manage'
     ),
-    count(*) over ()
+    count(*) over (), profile.is_returning_student
   from public.profiles as profile
   where profile.status = 'accepted'
     and profile.deleted_at is null
@@ -137,7 +137,7 @@ $$;
 
 ALTER FUNCTION "public"."admin_list_applications"("p_status" "public"."profile_status", "p_limit" integer, "p_offset" integer) OWNER TO "postgres";
 
-CREATE OR REPLACE FUNCTION "public"."admin_list_members"("p_query" "text" DEFAULT NULL::"text", "p_limit" integer DEFAULT 50, "p_offset" integer DEFAULT 0, "p_admins_only" boolean DEFAULT false) RETURNS TABLE("profile_id" bigint, "pub_id" "text", "name" "text", "profile_type" "public"."profile_type", "cohort" smallint, "department" "text", "is_app_admin" boolean, "is_self" boolean, "total_count" bigint)
+CREATE OR REPLACE FUNCTION "public"."admin_list_members"("p_query" "text" DEFAULT NULL::"text", "p_limit" integer DEFAULT 50, "p_offset" integer DEFAULT 0, "p_admins_only" boolean DEFAULT false) RETURNS TABLE("profile_id" bigint, "pub_id" "text", "name" "text", "profile_type" "public"."profile_type", "cohort" smallint, "department" "text", "is_app_admin" boolean, "is_self" boolean, "total_count" bigint, "is_returning_student" boolean)
     LANGUAGE "plpgsql" STABLE SECURITY DEFINER
     SET "search_path" TO ''
     AS $$
@@ -152,7 +152,7 @@ begin
   select
     profile.id, profile.pub_id, profile.name, profile.type, profile.cohort,
     profile.department, profile.role = 'admin', profile.auth_user_id = auth.uid(),
-    count(*) over ()
+    count(*) over (), profile.is_returning_student
   from public.profiles as profile
   where profile.status = 'accepted'
     and profile.deleted_at is null
@@ -171,7 +171,7 @@ $$;
 
 ALTER FUNCTION "public"."admin_list_members"("p_query" "text", "p_limit" integer, "p_offset" integer, "p_admins_only" boolean) OWNER TO "postgres";
 
-CREATE OR REPLACE FUNCTION "public"."admin_list_roster"() RETURNS TABLE("profile_id" bigint, "pub_id" "text", "name" "text", "profile_type" "public"."profile_type", "cohort" smallint, "department" "text", "is_app_admin" boolean, "approved_at" timestamp with time zone, "is_suspended" boolean, "suspension_expires_at" timestamp with time zone)
+CREATE OR REPLACE FUNCTION "public"."admin_list_roster"() RETURNS TABLE("profile_id" bigint, "pub_id" "text", "name" "text", "profile_type" "public"."profile_type", "cohort" smallint, "department" "text", "is_app_admin" boolean, "approved_at" timestamp with time zone, "is_suspended" boolean, "suspension_expires_at" timestamp with time zone, "is_returning_student" boolean)
     LANGUAGE "plpgsql" STABLE SECURITY DEFINER
     SET "search_path" TO ''
     AS $$
@@ -183,7 +183,7 @@ begin
   select
     profile.id, profile.pub_id, profile.name, profile.type, profile.cohort,
     profile.department, profile.role = 'admin', profile.status_updated_at,
-    suspension.id is not null, suspension.expires_at
+    suspension.id is not null, suspension.expires_at, profile.is_returning_student
   from public.profiles as profile
   left join private.profile_suspensions as suspension
     on suspension.profile_id = profile.id
@@ -216,6 +216,10 @@ begin
     or array_position(p_profile_ids, null) is not null then
     raise exception 'application ids must be unique and nonnull' using errcode = '22023';
   end if;
+
+  -- 이 프로필의 공식 그룹 멤버십 동기화가 트리거로 따라온다. 동기화 잠금을 프로필 행보다 먼저 잡아
+  -- 가입 대상 변경과 잠금 순서를 맞춘다.
+  perform private.lock_official_group_memberships();
 
   select count(*)
   into locked_count
@@ -264,6 +268,10 @@ begin
     raise exception 'reason must be 5 to 300 characters' using errcode = '22023';
   end if;
 
+  -- 이 프로필의 공식 그룹 멤버십 동기화가 트리거로 따라온다. 동기화 잠금을 프로필 행보다 먼저 잡아
+  -- 가입 대상 변경과 잠금 순서를 맞춘다.
+  perform private.lock_official_group_memberships();
+
   perform 1
   from public.profiles as profile
   where profile.id = p_profile_id
@@ -301,6 +309,10 @@ begin
   perform pg_advisory_xact_lock(hashtextextended('app-admin-role-mutations', 0));
   perform private.require_app_admin();
   perform private.require_recent_password_auth();
+
+  -- 이 프로필의 공식 그룹 멤버십 동기화가 트리거로 따라온다. 동기화 잠금을 프로필 행보다 먼저 잡아
+  -- 가입 대상 변경과 잠금 순서를 맞춘다.
+  perform private.lock_official_group_memberships();
 
   if p_enabled is null then
     raise exception 'enabled must not be null' using errcode = '22023';
@@ -467,6 +479,142 @@ $$;
 
 ALTER FUNCTION "public"."admin_suspend_profile"("p_profile_id" bigint, "p_reason" "text", "p_duration_days" integer) OWNER TO "postgres";
 
+CREATE OR REPLACE FUNCTION "public"."admin_set_profile_type"("p_profile_id" bigint, "p_type" "public"."profile_type", "p_student_number" "text" DEFAULT NULL::"text") RETURNS "void"
+    LANGUAGE "plpgsql" SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+declare
+  target public.profiles;
+  next_student_number text;
+begin
+  perform private.require_app_admin();
+  perform private.require_recent_password_auth();
+
+  -- 공식 그룹 멤버십 동기화가 트리거로 따라온다. 프로필 수정 RPC와 잠금 순서를 맞춘다.
+  perform private.lock_official_group_memberships();
+
+  select profile.*
+  into target
+  from public.profiles as profile
+  where profile.id = p_profile_id
+    and profile.status = 'accepted'
+    and profile.deleted_at is null
+  for update;
+
+  if target.id is null then
+    raise exception 'accepted profile required' using errcode = '22023';
+  end if;
+  -- 교사로 바꾸면 기수와 학적 정보를 모두 잃는다. 졸업 전환을 바로잡는 두 방향만 연다.
+  -- NULL은 `not in`을 NULL로 지나가 아래 else 갈래에서 재학생이 되므로 따로 막는다.
+  if p_type is null
+    or target.type not in ('student', 'alumni')
+    or p_type not in ('student', 'alumni') then
+    raise exception 'only students and alumni can change type' using errcode = '22023';
+  end if;
+  if target.type = p_type then
+    raise exception 'profile type unchanged' using errcode = '22023';
+  end if;
+
+  if p_type = 'alumni' then
+    -- 3월 1일 졸업 전환(`private.graduate_students`)과 같이 재학 중에만 쓰는 정보를 비운다.
+    update public.profiles
+    set type = 'alumni', class_no = null, dorm_room = null, department = null
+    where id = target.id;
+  else
+    next_student_number := coalesce(
+      nullif(btrim(coalesce(p_student_number, '')), ''),
+      target.student_number
+    );
+    if next_student_number is null then
+      raise exception 'student number required' using errcode = '22023';
+    end if;
+    update public.profiles
+    set type = 'student', student_number = next_student_number
+    where id = target.id;
+  end if;
+end;
+$$;
+
+ALTER FUNCTION "public"."admin_set_profile_type"("p_profile_id" bigint, "p_type" "public"."profile_type", "p_student_number" "text") OWNER TO "postgres";
+
+-- 전체 인원 목록은 학번을 싣지 않는다. 학적 정보 수정 대화상자를 열 때 그 한 사람의 값만 읽는다.
+CREATE OR REPLACE FUNCTION "public"."admin_get_profile_academics"("p_profile_id" bigint) RETURNS TABLE("cohort" smallint, "is_returning_student" boolean, "student_number" "text")
+    LANGUAGE "plpgsql" STABLE SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+begin
+  perform private.require_app_admin();
+
+  return query
+  select profile.cohort, profile.is_returning_student, profile.student_number
+  from public.profiles as profile
+  where profile.id = p_profile_id
+    and profile.status = 'accepted'
+    and profile.deleted_at is null
+    and profile.type in ('student', 'alumni');
+
+  if not found then
+    raise exception 'student or alumni profile required' using errcode = '22023';
+  end if;
+end;
+$$;
+
+ALTER FUNCTION "public"."admin_get_profile_academics"("p_profile_id" bigint) OWNER TO "postgres";
+
+-- 사용자가 직접 바꿀 수 없는 기수·학번과, 본인이 켜지 않은 복학생 여부를 앱 관리자가 바로잡는다.
+-- 기수와 복학생 여부는 함께 졸업 판정에 쓰이므로 세 값을 한 번에 교체한다. 유형은 바꾸지 않는다.
+CREATE OR REPLACE FUNCTION "public"."admin_set_profile_academics"("p_profile_id" bigint, "p_cohort" smallint, "p_is_returning_student" boolean, "p_student_number" "text" DEFAULT NULL::"text") RETURNS "void"
+    LANGUAGE "plpgsql" SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+declare
+  target public.profiles;
+  next_student_number text := nullif(btrim(coalesce(p_student_number, '')), '');
+begin
+  perform private.require_app_admin();
+  perform private.require_recent_password_auth();
+
+  -- 공식 그룹 멤버십 동기화가 트리거로 따라온다. 프로필 수정 RPC와 잠금 순서를 맞춘다.
+  perform private.lock_official_group_memberships();
+
+  select profile.*
+  into target
+  from public.profiles as profile
+  where profile.id = p_profile_id
+    and profile.status = 'accepted'
+    and profile.deleted_at is null
+    and profile.type in ('student', 'alumni')
+  for update;
+
+  if target.id is null then
+    raise exception 'student or alumni profile required' using errcode = '22023';
+  end if;
+  if p_cohort is null or p_is_returning_student is null then
+    raise exception 'invalid school record' using errcode = '22023';
+  end if;
+  if target.type = 'student' and next_student_number is null then
+    raise exception 'student number required' using errcode = '22023';
+  end if;
+  -- 재학생을 졸업한 기수로 옮기면 다음 졸업 전환까지 어긋난 채 남는다. 졸업생 전환을 먼저 하게 한다.
+  -- 두 값이 그대로면 보지 않는다: 잘못된 졸업을 되돌린 재학생은 졸업한 기수에 남아도 학번은 고쳐야 한다.
+  -- 졸업생은 막지 않는다: 유형 전환도 재학 중인 기수의 졸업생을 허용한다.
+  if target.type = 'student'
+    and (p_cohort, p_is_returning_student) is distinct from (target.cohort, target.is_returning_student)
+    and p_cohort + p_is_returning_student::integer
+      < private.school_year_freshman_cohort((now() at time zone 'Asia/Seoul')::date) - 2 then
+    raise exception 'cohort already graduated' using errcode = '22023';
+  end if;
+
+  update public.profiles
+  set cohort = p_cohort,
+    is_returning_student = p_is_returning_student,
+    student_number = next_student_number
+  where id = target.id;
+end;
+$$;
+
+ALTER FUNCTION "public"."admin_set_profile_academics"("p_profile_id" bigint, "p_cohort" smallint, "p_is_returning_student" boolean, "p_student_number" "text") OWNER TO "postgres";
+
 CREATE OR REPLACE FUNCTION "public"."admin_lift_suspension"("p_profile_id" bigint) RETURNS bigint
     LANGUAGE "plpgsql" SECURITY DEFINER
     SET "search_path" TO ''
@@ -527,6 +675,15 @@ GRANT ALL ON FUNCTION "public"."admin_reject_application"("p_profile_id" bigint,
 
 REVOKE ALL ON FUNCTION "public"."admin_unblock_application"("p_profile_id" bigint) FROM PUBLIC;
 GRANT ALL ON FUNCTION "public"."admin_unblock_application"("p_profile_id" bigint) TO "authenticated";
+
+REVOKE ALL ON FUNCTION "public"."admin_set_profile_type"("p_profile_id" bigint, "p_type" "public"."profile_type", "p_student_number" "text") FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."admin_set_profile_type"("p_profile_id" bigint, "p_type" "public"."profile_type", "p_student_number" "text") TO "authenticated";
+
+REVOKE ALL ON FUNCTION "public"."admin_get_profile_academics"("p_profile_id" bigint) FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."admin_get_profile_academics"("p_profile_id" bigint) TO "authenticated";
+
+REVOKE ALL ON FUNCTION "public"."admin_set_profile_academics"("p_profile_id" bigint, "p_cohort" smallint, "p_is_returning_student" boolean, "p_student_number" "text") FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."admin_set_profile_academics"("p_profile_id" bigint, "p_cohort" smallint, "p_is_returning_student" boolean, "p_student_number" "text") TO "authenticated";
 
 REVOKE ALL ON FUNCTION "public"."admin_suspend_profile"("p_profile_id" bigint, "p_reason" "text", "p_duration_days" integer) FROM PUBLIC;
 GRANT ALL ON FUNCTION "public"."admin_suspend_profile"("p_profile_id" bigint, "p_reason" "text", "p_duration_days" integer) TO "authenticated";

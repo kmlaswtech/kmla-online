@@ -9,6 +9,8 @@ import {
 
 interface WorkboxEvent {
   isUpdate?: boolean;
+  sw?: object;
+  wasWaitingBeforeRegister?: boolean;
 }
 type EventListener = (event: WorkboxEvent) => void;
 
@@ -53,7 +55,7 @@ const STARTED_AT = 1_800_000_000_000;
 const PAST_THROTTLE_MS = 6 * 60 * 1000;
 
 /** 훅의 `APPLY_UPDATE_TIMEOUT_MS`와 같은 값. 바뀌면 이쪽도 따라와야 한다. */
-const APPLY_UPDATE_TIMEOUT_MS = 5000;
+const APPLY_UPDATE_TIMEOUT_MS = 3000;
 
 async function setupHook() {
   const reload = vi.fn();
@@ -121,8 +123,30 @@ describe("useServiceWorker", () => {
     getRegistration.mockResolvedValue({ installing: {} });
     await expect(check()).resolves.toBe("found");
 
+    // 이미 받고 있는 빌드가 있으면 서버에 다시 묻지 않는다.
+    expect(workbox.update).toHaveBeenCalledOnce();
+
+    getRegistration.mockResolvedValue({ waiting: null });
     vi.mocked(workbox.update).mockRejectedValueOnce(new Error("offline"));
     await expect(check()).resolves.toBe("failed");
+  });
+
+  it("서버가 답하지 않으면 확인을 끝없이 기다리지 않는다", async () => {
+    const { workbox } = await setupHook();
+    Object.defineProperty(navigator, "serviceWorker", {
+      configurable: true,
+      value: { getRegistration: vi.fn().mockResolvedValue({ waiting: null }) },
+    });
+    const { result: shared } = renderHook(() => useAppUpdate());
+    const check = shared.current.checkForUpdate;
+    if (!check) throw new Error("checkForUpdate was not published");
+    vi.mocked(workbox.update).mockReturnValueOnce(new Promise(() => undefined));
+
+    vi.useFakeTimers();
+    const pending = check();
+    await vi.advanceTimersByTimeAsync(15_000);
+
+    await expect(pending).resolves.toBe("failed");
   });
 
   it("다른 화면이 같은 업데이트 상태와 적용 동작을 본다", async () => {
@@ -135,6 +159,43 @@ describe("useServiceWorker", () => {
     act(() => shared.current.applyUpdate());
     expect(workbox.messageSkipWaiting).toHaveBeenCalledOnce();
     expect(shared.current.applyingUpdate).toBe(true);
+  });
+
+  it("첫 설치를 마치는 워커가 등록 직후 대기 중으로 보여도 새 버전으로 알리지 않는다", async () => {
+    // Firefox는 설치 중에 다른 문서가 부른 `register()`를 설치가 끝날 때까지 미룬다. 그래서 첫 워커가
+    // 활성화되기 직전 대기 자리에 잠깐 있을 때 workbox가 그 워커를 "이미 대기 중"으로 알린다.
+    const { emit, result } = await setupHook();
+    const firstWorker = {};
+    Object.defineProperty(navigator, "serviceWorker", {
+      configurable: true,
+      value: {
+        getRegistration: vi
+          .fn()
+          .mockResolvedValue({ active: firstWorker, waiting: null }),
+      },
+    });
+
+    emit("waiting", { sw: firstWorker, wasWaitingBeforeRegister: true });
+    await act(() => new Promise((resolve) => setTimeout(resolve, 0)));
+
+    expect(result.current.updateReady).toBe(false);
+  });
+
+  it("옛 워커가 활성인 채 등록 전부터 대기 중인 새 빌드는 알린다", async () => {
+    const { emit, result } = await setupHook();
+    const newWorker = {};
+    Object.defineProperty(navigator, "serviceWorker", {
+      configurable: true,
+      value: {
+        getRegistration: vi
+          .fn()
+          .mockResolvedValue({ active: {}, waiting: newWorker }),
+      },
+    });
+
+    emit("waiting", { sw: newWorker, wasWaitingBeforeRegister: true });
+
+    await waitFor(() => expect(result.current.updateReady).toBe(true));
   });
 
   it("첫 설치에서 현재 페이지를 새로고침하지 않는다", async () => {
@@ -226,6 +287,23 @@ describe("useServiceWorker", () => {
 
     emit("controlling", { isUpdate: true });
     expect(reload).toHaveBeenCalledOnce();
+  });
+
+  it("적용할 때 이 페이지의 동영상이 붙잡은 응답을 닫는다", async () => {
+    const { emit, result } = await setupHook();
+    const video = document.createElement("video");
+    video.setAttribute("src", "/clip.mp4");
+    const load = vi.fn();
+    video.pause = vi.fn();
+    video.load = load;
+    document.body.append(video);
+
+    emit("waiting", { isUpdate: true });
+    act(() => result.current.applyUpdate());
+
+    expect(video).not.toHaveAttribute("src");
+    expect(load).toHaveBeenCalledOnce();
+    video.remove();
   });
 
   it("제때 적용되면 예비 새로고침을 취소한다", async () => {

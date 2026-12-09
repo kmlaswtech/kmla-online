@@ -70,25 +70,25 @@ select is(
 
 select set_config('request.jwt.claim.sub', '10000000-0000-0000-0000-000000000003', true);
 set local role authenticated;
-select public.set_my_group_notification_preferences(
-  '20000000-0000-0000-0000-000000000003', 'none', false, false
+select public.set_my_group_notification_level(
+  '20000000-0000-0000-0000-000000000003', 'direct'
 );
 reset role;
 select set_config('request.jwt.claim.sub', '10000000-0000-0000-0000-000000000004', true);
 set local role authenticated;
 insert into producer_ids
-select 'muted_reply', comment_id
+select 'direct_reply', comment_id
 from public.create_post_comment(
-  '90000000-0000-0000-0000-000000000001', '수신 거부 답글', 'identified',
+  '90000000-0000-0000-0000-000000000001', '직접 관련 답글', 'identified',
   (select id from producer_ids where name = 'comment')
 );
 reset role;
 select ok(
-  not exists (
+  exists (
     select 1 from public.notifications
-    where comment_id = (select id from producer_ids where name = 'muted_reply')
+    where comment_id = (select id from producer_ids where name = 'direct_reply')
   ),
-  'the none level suppresses ordinary group-content notifications in-app'
+  'the direct level still delivers replies in-app'
 );
 
 select set_config('request.jwt.claim.sub', '10000000-0000-0000-0000-000000000003', true);
@@ -150,6 +150,9 @@ select ok(
   ),
   'permission administration notifies the affected user'
 );
+
+insert into public.profile_permissions (profile_id, permission_key)
+select id, 'gongang.manage' from public.profiles where pub_id = 'hanbyeol-25';
 
 select set_config('request.jwt.claim.sub', '10000000-0000-0000-0000-000000000003', true);
 set local role authenticated;

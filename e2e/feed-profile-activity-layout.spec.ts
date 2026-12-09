@@ -1,22 +1,14 @@
-import { expect, test } from "@playwright/test";
+import { expect, mockedApi, test } from "./fixtures";
 
 test.use({ viewport: { width: 360, height: 800 } });
+
+test.use(mockedApi);
 
 for (const isAuthor of [true, false]) {
   for (const kind of ["avatar_changed", "cover_changed"] as const) {
     test(`${isAuthor ? "본인" : "다른 사람"} 프로필 활동 ${kind}: 기존 헤더 높이와 메뉴 위치를 유지한다`, async ({
       page,
     }) => {
-      await page.addInitScript(() => {
-        localStorage.setItem(
-          "kmla-online:pwa-install-preference",
-          JSON.stringify({
-            dismissCount: 0,
-            installed: false,
-            neverShow: true,
-          }),
-        );
-      });
       await page.route("**/rest/v1/rpc/list_feed_posts", async (route) => {
         await route.fulfill({
           json: [

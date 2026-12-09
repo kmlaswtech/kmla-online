@@ -14,7 +14,7 @@ export {
 } from "~/features/notifications/data/queries";
 export {
   markAllNotificationsRead,
-  updateGroupNotificationPreferences,
+  updateGroupNotificationLevel,
   updateNotificationPreferences,
   setMessagePreviewHidden,
 } from "~/features/notifications/data/mutations";
@@ -28,7 +28,6 @@ export {
 export { subscribeToNotifications } from "~/features/notifications/data/subscriptions";
 export { useRecordPostOpened } from "~/features/notifications/hooks/use-record-post-opened";
 export {
-  getDefaultGroupNotificationLevel,
   getNotificationCursor,
   groupNotifications,
   isDefaultGroupNotificationPreference,

@@ -10,7 +10,7 @@ export const handle = defineAppChrome({
 export default function GongangManageRoute() {
   return (
     <>
-      <PageHeader title="다음 주 선예약" back="/menu/gongang" />
+      <PageHeader title="공강 관리" back="/menu/gongang" />
       <GongangScheduleManager />
     </>
   );

@@ -30,9 +30,23 @@ const validClickData = {
   count: 1,
 };
 
+const IOS_USER_AGENT =
+  "Mozilla/5.0 (iPhone; CPU iPhone OS 18_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.5 Mobile/15E148 Safari/604.1";
+const ANDROID_USER_AGENT =
+  "Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/138.0.0.0 Mobile Safari/537.36";
+
 function loadPushWorker(
   clients: object[] = [],
-  { badging = true }: { badging?: boolean } = {},
+  {
+    badging = true,
+    userAgent = ANDROID_USER_AGENT,
+    stacksSameTag = false,
+  }: {
+    badging?: boolean;
+    userAgent?: string;
+    // iOS는 같은 tag로 다시 띄운 카드를 교체하지 않고 하나 더 쌓는다.
+    stacksSameTag?: boolean;
+  } = {},
 ) {
   const listeners = new Map<string, WorkerListener>();
   const notifications: {
@@ -40,6 +54,8 @@ function loadPushWorker(
     body?: string;
     data: Record<string, unknown>;
     tag: string;
+    // 테스트가 미리 넣어 두는 카드는 닫을 일이 없다.
+    close?: () => void;
   }[] = [];
   // 필터 없는 호출은 지금 떠 있는 카드 전부를 준다 — 뱃지 합계가 그 경로를 쓴다.
   const getNotifications = vi.fn((filter?: { tag: string }) =>
@@ -62,8 +78,13 @@ function loadPushWorker(
         body: options.body,
         data: options.data,
         tag: options.tag,
+        close() {
+          const index = notifications.indexOf(notification);
+          if (index !== -1) notifications.splice(index, 1);
+        },
       };
-      if (existingIndex === -1) notifications.push(notification);
+      if (existingIndex === -1 || stacksSameTag)
+        notifications.push(notification);
       else notifications[existingIndex] = notification;
       return Promise.resolve();
     },
@@ -86,7 +107,9 @@ function loadPushWorker(
     self: {
       location: { origin: "https://kmla.example" },
       // 데스크톱 Firefox처럼 Badging API가 없는 환경도 정상 경로다.
-      navigator: badging ? { setAppBadge, clearAppBadge } : {},
+      navigator: badging
+        ? { userAgent, setAppBadge, clearAppBadge }
+        : { userAgent },
       registration: {
         getNotifications,
         showNotification,
@@ -343,11 +366,235 @@ describe("public push service worker", () => {
       renotify: false,
       data: {
         notificationId: validPayload.notificationId,
+        notificationIds: [validPayload.notificationId],
         deliveryIds: [validPayload.deliveryId],
         count: 1,
       },
       navigate: `https://kmla.example/noti/open/${validPayload.notificationId}`,
     });
+  });
+
+  // 답글 집계 알림은 서버에서 한 알림으로 모이고 Push만 답글마다 나간다(기능 명세 §14.9).
+  it("opens a category card whose deliveries all belong to one notification as that notification", async () => {
+    const worker = loadPushWorker();
+    await worker.dispatch("push", { data: { json: () => validPayload } });
+    await worker.dispatch("push", {
+      data: {
+        json: () => ({
+          ...validPayload,
+          deliveryId: "028f3f15-40c7-7d25-b2c3-abcdef012345",
+          title: "박영희",
+          body: "내 댓글에 새 답글이 등록되었습니다.",
+        }),
+      },
+    });
+
+    expect(worker.notifications).toHaveLength(1);
+    expect(worker.showNotification).toHaveBeenLastCalledWith(
+      "박영희",
+      expect.objectContaining({
+        body: "내 댓글에 새 답글이 등록되었습니다.",
+        renotify: true,
+        navigate: `https://kmla.example/noti/open/${validPayload.notificationId}`,
+      }),
+    );
+    expect(worker.setAppBadge).toHaveBeenLastCalledWith(1);
+
+    await worker.dispatch("notificationclick", {
+      notification: { close: vi.fn(), data: worker.notifications[0]?.data },
+    });
+    expect(worker.openWindow).toHaveBeenCalledWith(
+      `/noti/open/${validPayload.notificationId}`,
+    );
+  });
+
+  it("keeps grouping a card shown before it recorded its notifications", async () => {
+    const worker = loadPushWorker();
+    worker.notifications.push({
+      title: "콘텐츠 알림 2개",
+      body: "새 알림 — 확인할 새 알림이 있습니다.",
+      tag: validPayload.tag,
+      data: {
+        notificationId: validPayload.notificationId,
+        deliveryIds: [
+          "038f3f15-40c7-7d25-b2c3-abcdef012345",
+          "048f3f15-40c7-7d25-b2c3-abcdef012345",
+        ],
+        count: 2,
+      },
+    });
+
+    await worker.dispatch("push", { data: { json: () => validPayload } });
+
+    expect(worker.showNotification).toHaveBeenLastCalledWith(
+      "콘텐츠 알림 3개",
+      expect.objectContaining({ navigate: "https://kmla.example/noti" }),
+    );
+  });
+
+  it("shows every iOS push on its own card that opens its own notification", async () => {
+    const worker = loadPushWorker([], {
+      userAgent: IOS_USER_AGENT,
+      stacksSameTag: true,
+    });
+    const second = {
+      ...validPayload,
+      notificationId: "028f3f14-9b9a-7c1d-a1b2-0123456789ab",
+      deliveryId: "028f3f15-40c7-7d25-b2c3-abcdef012345",
+      title: "민버스 아일랜드",
+      body: "익명: 엄",
+    };
+
+    await worker.dispatch("push", { data: { json: () => validPayload } });
+    await worker.dispatch("push", { data: { json: () => second } });
+
+    expect(worker.showNotification).toHaveBeenLastCalledWith(
+      "민버스 아일랜드",
+      expect.objectContaining({
+        body: "익명: 엄",
+        tag: `${validPayload.tag}:${second.notificationId}`,
+        navigate: `https://kmla.example/noti/open/${second.notificationId}`,
+      }),
+    );
+    expect(worker.notifications.map((card) => card.data.count)).toEqual([1, 1]);
+    expect(worker.setAppBadge).toHaveBeenLastCalledWith(2);
+  });
+
+  it("treats iPadOS, which reports a Mac, like iOS", async () => {
+    const worker = loadPushWorker([], {
+      userAgent:
+        "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.5 Safari/605.1.15",
+      stacksSameTag: true,
+    });
+
+    await worker.dispatch("push", { data: { json: () => validPayload } });
+    await worker.dispatch("push", {
+      data: {
+        json: () => ({
+          ...validPayload,
+          notificationId: "028f3f14-9b9a-7c1d-a1b2-0123456789ab",
+          deliveryId: "028f3f15-40c7-7d25-b2c3-abcdef012345",
+        }),
+      },
+    });
+
+    expect(worker.showNotification).toHaveBeenLastCalledWith(
+      "새 알림",
+      expect.objectContaining({
+        navigate:
+          "https://kmla.example/noti/open/028f3f14-9b9a-7c1d-a1b2-0123456789ab",
+      }),
+    );
+  });
+
+  // iPadOS와 구분할 수 없어 macOS Safari도 iOS 경로를 탄다. 그곳이 같은 tag 카드를 교체해도 이전
+  // 알림이 사라지지 않아야 한다.
+  it("keeps every notification on a WebKit platform that replaces same-tag cards", async () => {
+    const worker = loadPushWorker([], {
+      userAgent:
+        "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.5 Safari/605.1.15",
+    });
+    const second = {
+      ...validPayload,
+      notificationId: "028f3f14-9b9a-7c1d-a1b2-0123456789ab",
+      deliveryId: "028f3f15-40c7-7d25-b2c3-abcdef012345",
+    };
+
+    await worker.dispatch("push", { data: { json: () => validPayload } });
+    await worker.dispatch("push", { data: { json: () => second } });
+    // 같은 알림의 다음 Push(답글 집계)는 그 알림의 카드를 바꾼다.
+    await worker.dispatch("push", {
+      data: {
+        json: () => ({
+          ...second,
+          deliveryId: "038f3f15-40c7-7d25-b2c3-abcdef012345",
+        }),
+      },
+    });
+
+    expect(
+      worker.notifications.map((card) => card.data.notificationId),
+    ).toEqual([validPayload.notificationId, second.notificationId]);
+    expect(
+      worker.notifications.every((card) =>
+        card.tag.startsWith(`${validPayload.tag}:`),
+      ),
+    ).toBe(true);
+    expect(worker.setAppBadge).toHaveBeenLastCalledWith(2);
+  });
+
+  it("treats Chrome on iOS like iOS", async () => {
+    const worker = loadPushWorker([], {
+      userAgent:
+        "Mozilla/5.0 (iPhone; CPU iPhone OS 18_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) CriOS/138.0.0.0 Mobile/15E148 Safari/604.1",
+      stacksSameTag: true,
+    });
+    const second = {
+      ...validPayload,
+      notificationId: "028f3f14-9b9a-7c1d-a1b2-0123456789ab",
+      deliveryId: "028f3f15-40c7-7d25-b2c3-abcdef012345",
+    };
+
+    await worker.dispatch("push", { data: { json: () => validPayload } });
+    await worker.dispatch("push", { data: { json: () => second } });
+
+    expect(worker.showNotification).toHaveBeenLastCalledWith(
+      "새 알림",
+      expect.objectContaining({
+        navigate: `https://kmla.example/noti/open/${second.notificationId}`,
+      }),
+    );
+  });
+
+  /**
+   * 카드를 띄우지 않은 push는 브라우저가 기본 카드를 대신 띄우거나 WebKit이 구독을 끊는다. iOS는 같은
+   * tag로 다시 띄우면 한 장 더 쌓으므로, 그 카드를 닫고 다시 띄운다.
+   */
+  it("shows a repeated delivery's card again quietly on iOS without stacking another", async () => {
+    const worker = loadPushWorker([], {
+      userAgent: IOS_USER_AGENT,
+      stacksSameTag: true,
+    });
+    const second = {
+      ...validPayload,
+      notificationId: "028f3f14-9b9a-7c1d-a1b2-0123456789ab",
+      deliveryId: "028f3f15-40c7-7d25-b2c3-abcdef012345",
+    };
+
+    await worker.dispatch("push", { data: { json: () => validPayload } });
+    await worker.dispatch("push", { data: { json: () => second } });
+    await worker.dispatch("push", { data: { json: () => second } });
+
+    expect(worker.showNotification).toHaveBeenCalledTimes(3);
+    expect(worker.showNotification).toHaveBeenLastCalledWith(
+      second.title,
+      expect.objectContaining({
+        renotify: false,
+        silent: true,
+        navigate: `https://kmla.example/noti/open/${second.notificationId}`,
+      }),
+    );
+    expect(worker.notifications).toHaveLength(2);
+  });
+
+  it("counts iOS cards of one aggregated notification once in the app badge", async () => {
+    const worker = loadPushWorker([], {
+      userAgent: IOS_USER_AGENT,
+      stacksSameTag: true,
+    });
+
+    await worker.dispatch("push", { data: { json: () => validPayload } });
+    await worker.dispatch("push", {
+      data: {
+        json: () => ({
+          ...validPayload,
+          deliveryId: "028f3f15-40c7-7d25-b2c3-abcdef012345",
+        }),
+      },
+    });
+
+    expect(worker.notifications).toHaveLength(2);
+    expect(worker.setAppBadge).toHaveBeenLastCalledWith(1);
   });
 
   it("replaces normal notifications by category and opens grouped cards in the inbox", async () => {
@@ -414,6 +661,7 @@ describe("public push service worker", () => {
         tag: pokeTag,
         data: {
           notificationId: poke.notificationId,
+          notificationIds: [poke.notificationId],
           deliveryIds: ["028f3f15-40c7-7d25-b2c3-abcdef012345"],
           count: 1,
         },
@@ -441,14 +689,19 @@ describe("public push service worker", () => {
     await worker.dispatch("push", { data: { json: () => secondPayload } });
     await worker.dispatch("push", { data: { json: () => validPayload } });
 
-    expect(worker.showNotification).toHaveBeenCalledTimes(2);
+    // 카드를 띄우지 않으면 브라우저가 기본 카드를 대신 띄운다. 떠 있던 카드를 그대로 조용히 다시 띄운다.
+    expect(worker.showNotification).toHaveBeenCalledTimes(3);
     expect(worker.showNotification).toHaveBeenLastCalledWith(
       "콘텐츠 알림 2개",
       expect.objectContaining({
         body: "또 다른 알림 — 확인할 새 알림이 있습니다.",
         data: expect.objectContaining({ count: 2 }),
+        renotify: false,
+        silent: true,
+        navigate: "https://kmla.example/noti",
       }),
     );
+    expect(worker.notifications).toHaveLength(1);
   });
 
   it("serializes concurrent pushes before updating a category card", async () => {

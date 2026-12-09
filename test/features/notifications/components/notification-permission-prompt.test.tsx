@@ -9,8 +9,10 @@ const mocks = vi.hoisted(() => ({
   enableWebPush: vi.fn(),
   getPushSupport: vi.fn(),
 }));
+const toast = vi.hoisted(() => Object.assign(vi.fn(), { error: vi.fn() }));
 
 vi.mock("~/features/notifications/data/push", () => mocks);
+vi.mock("~/shared/lib/toast", () => ({ toast }));
 
 describe("NotificationPermissionPrompt", () => {
   beforeEach(() => {
@@ -29,6 +31,7 @@ describe("NotificationPermissionPrompt", () => {
 
   afterEach(() => {
     setPromptActive("service-worker", false);
+    setPromptActive("required-update", false);
     vi.clearAllMocks();
   });
 
@@ -50,6 +53,38 @@ describe("NotificationPermissionPrompt", () => {
     await waitFor(() =>
       expect(screen.queryByText("알림을 켜시겠어요?")).not.toBeInTheDocument(),
     );
+  });
+
+  // 첫 방문에는 워커가 활성화될 때까지 구독이 수십 초 기다린다. 그동안 모달이 화면을 막으면 안 된다.
+  it("알림 받기를 누르면 구독이 끝나기를 기다리지 않고 창을 닫는다", async () => {
+    mocks.enableWebPush.mockReturnValue(new Promise(() => undefined));
+    const { user } = renderRoute(() => (
+      <NotificationPermissionPrompt profileId={42} />
+    ));
+
+    await user.click(await screen.findByRole("button", { name: "알림 받기" }));
+
+    await waitFor(() =>
+      expect(screen.queryByText("알림을 켜시겠어요?")).not.toBeInTheDocument(),
+    );
+  });
+
+  // 권한을 허용한 뒤의 실패는 다음 실행이 이어서 켠다. 창이 닫힌 지 한참 뒤 "다시 시도하라"고 하면 틀린 안내다.
+  it("켜기에 실패해도 창을 닫은 뒤에는 알리지 않는다", async () => {
+    mocks.enableWebPush.mockRejectedValue(
+      new Error("Service worker is not ready"),
+    );
+    vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const { user } = renderRoute(() => (
+      <NotificationPermissionPrompt profileId={42} />
+    ));
+
+    await user.click(await screen.findByRole("button", { name: "알림 받기" }));
+
+    await waitFor(() =>
+      expect(screen.queryByText("알림을 켜시겠어요?")).not.toBeInTheDocument(),
+    );
+    expect(toast.error).not.toHaveBeenCalled();
   });
 
   /**
@@ -77,6 +112,17 @@ describe("NotificationPermissionPrompt", () => {
     expect(screen.queryByText("알림을 켜시겠어요?")).not.toBeInTheDocument();
 
     act(() => setPromptActive("service-worker", false));
+    expect(await screen.findByText("알림을 켜시겠어요?")).toBeInTheDocument();
+  });
+
+  it("필수 업데이트 창이 떠 있는 동안 미룬다", async () => {
+    setPromptActive("required-update", true);
+    renderRoute(() => <NotificationPermissionPrompt profileId={42} />);
+
+    await waitFor(() => expect(mocks.getPushSupport).toHaveBeenCalledOnce());
+    expect(screen.queryByText("알림을 켜시겠어요?")).not.toBeInTheDocument();
+
+    act(() => setPromptActive("required-update", false));
     expect(await screen.findByText("알림을 켜시겠어요?")).toBeInTheDocument();
   });
 

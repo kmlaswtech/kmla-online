@@ -1,10 +1,4 @@
-import {
-  useEffect,
-  useEffectEvent,
-  useRef,
-  useState,
-  type ClipboardEvent,
-} from "react";
+import { useEffect, useRef, useState, type ClipboardEvent } from "react";
 
 import {
   createPostUploadSession,
@@ -21,6 +15,7 @@ import type {
   PostFileUploadState,
   PreparedPostFile,
 } from "~/features/posts/model/types";
+import { useBodyPaste } from "~/shared/hooks/use-body-paste";
 import { useFileDrop } from "~/shared/hooks/use-file-drop";
 import { clipboardImageFiles } from "~/shared/lib/clipboard";
 
@@ -223,15 +218,7 @@ export function usePostAttachmentDraft({
     onPasteCapture: (event: ClipboardEvent) => takePastedImages(event),
   };
 
-  // 첨부 목록이나 여백처럼 포커스를 받지 않는 곳을 누르면 포커스가 `body`로 가서 붙여넣기가 폼에
-  // 닿지 않는다. 그 경우만 문서에서 받는다. 폼 밖 입력칸(헤더 검색 등)의 붙여넣기는 건드리지 않는다.
-  const onDocumentPaste = useEffectEvent((event: globalThis.ClipboardEvent) => {
-    if (event.target === document.body) takePastedImages(event);
-  });
-  useEffect(() => {
-    document.addEventListener("paste", onDocumentPaste);
-    return () => document.removeEventListener("paste", onDocumentPaste);
-  }, []);
+  useBodyPaste(takePastedImages);
 
   return {
     existing,

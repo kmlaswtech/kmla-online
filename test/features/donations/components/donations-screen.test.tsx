@@ -1,7 +1,7 @@
 import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { toast } from "sonner";
+import { toast } from "~/shared/lib/toast";
 
 import type {
   DonationItem,
@@ -24,7 +24,7 @@ vi.mock("~/features/donations/data/donations", () => data);
 vi.mock("~/features/app-shell", () => ({
   useAppShell: () => ({ profile: { role: viewer.role, type: viewer.type } }),
 }));
-vi.mock("sonner", () => ({
+vi.mock("~/shared/lib/toast", () => ({
   toast: Object.assign(vi.fn(), { success: vi.fn(), error: vi.fn() }),
 }));
 

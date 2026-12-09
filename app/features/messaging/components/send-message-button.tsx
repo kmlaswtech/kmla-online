@@ -2,7 +2,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { MessageCircleIcon } from "lucide-react";
 import { useState } from "react";
 import { useNavigate } from "react-router";
-import { toast } from "sonner";
+import { toast } from "~/shared/lib/toast";
 
 import { invalidateConversationList } from "~/features/messaging/data/cache";
 import { openDirectConversation } from "~/features/messaging/data/mutations";

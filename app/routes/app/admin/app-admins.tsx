@@ -1,9 +1,4 @@
-import {
-  data,
-  redirect,
-  type ClientActionFunctionArgs,
-  type ClientLoaderFunctionArgs,
-} from "react-router";
+import { data, redirect, type ClientActionFunctionArgs } from "react-router";
 
 import {
   AdminReauthentication,
@@ -12,7 +7,7 @@ import {
   isAdminAccessError,
   isRecentAdminAuthError,
   listAdminMembers,
-  normalizeAdminSearch,
+  listRoster,
   setAppAdmin,
 } from "~/features/admin";
 import { reauthenticateWithPassword } from "~/features/auth";
@@ -30,20 +25,17 @@ export const handle = defineAppChrome({
   contentWidth: "5xl",
 });
 
-export async function clientLoader({ request }: ClientLoaderFunctionArgs) {
-  const query = normalizeAdminSearch(
-    new URL(request.url).searchParams.get("q"),
-  );
+export async function clientLoader() {
   try {
+    // 명단 RPC가 비밀번호 재확인을 요구한다. 후보는 전체 인원(§16.8)과 같은 목록에서 고른다.
     const [all, candidates] = await Promise.all([
       listAdminMembers(undefined, true),
-      query ? listAdminMembers(query) : Promise.resolve([]),
+      listRoster(),
     ]);
     return {
       needsReauthentication: false as const,
       roster: all.filter((member) => member.is_app_admin),
       candidates,
-      query,
     };
   } catch (error) {
     if (isRecentAdminAuthError(error))
@@ -96,7 +88,6 @@ export default function AppAdminsPage({
         <AppAdminsScreen
           roster={loaderData.roster}
           candidates={loaderData.candidates}
-          query={loaderData.query}
         />
       )}
     </>
