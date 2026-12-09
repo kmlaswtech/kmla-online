@@ -12,7 +12,14 @@ const PUSH_KEYS = [
   "tag",
   "title",
 ];
-const CLICK_KEYS = ["count", "deliveryIds", "notificationId"];
+const LEGACY_CLICK_KEYS = ["count", "deliveryIds", "notificationId"];
+// 카드에 모인 서로 다른 알림. 이 키가 생기기 전에 띄운 카드에는 없다.
+const CLICK_KEYS = [
+  "count",
+  "deliveryIds",
+  "notificationId",
+  "notificationIds",
+];
 const MESSAGE_PUSH_KEYS = [
   "body",
   "conversationId",
@@ -46,6 +53,24 @@ const CATEGORY_TITLES = {
 // 콕 찌르기 카드는 누적 개수 없이 가장 최근 찌르기로 바꾼다(기능 명세 §14.14). 서버 알림이 이미 찌른
 // 사람들을 하나로 모으고 있어, 카드에서 다시 세면 같은 사람을 여러 번 센다.
 const LATEST_ONLY_CATEGORIES = ["poke"];
+
+/**
+ * 같은 tag로 다시 띄운 카드가 기존 카드를 교체하지 않고 하나 더 쌓이는 플랫폼인가(iOS·iPadOS의 WebKit).
+ * 그런 곳에서 카테고리별로 누적하면 이전 카드는 그대로 남고, 새 카드는 `N개` 제목에 알림함 주소를 달고
+ * 쌓여 어느 카드도 자기 알림을 열지 못한다. 그래서 알림마다 카드를 따로 띄우고 묶음은 OS 스택에 맡긴다.
+ * iOS의 브라우저는 UA에 Chrome 계열 표시(`CriOS` 등)가 있어도 모두 WebKit이다. iPadOS는 Mac으로
+ * 보고하고 서비스 워커에서는 터치 지원으로 가를 수도 없어, Chrome 계열이 아닌 WebKit 전부를 이쪽으로
+ * 본다. 함께 걸리는 macOS Safari가 같은 tag 카드를 교체하더라도 카드의 tag가 알림마다 달라 이전 알림이
+ * 남는다.
+ */
+function stacksSameTagCards() {
+  const userAgent = self.navigator?.userAgent ?? "";
+  if (/iPhone|iPad|iPod/.test(userAgent)) return true;
+  return (
+    /AppleWebKit/.test(userAgent) &&
+    !/Chrome|Chromium|Edg|Android/.test(userAgent)
+  );
+}
 
 function isRecord(value) {
   return value !== null && typeof value === "object" && !Array.isArray(value);
@@ -238,18 +263,44 @@ async function showInboxCard() {
   });
 }
 
+function isUniqueIdList(value) {
+  return (
+    Array.isArray(value) &&
+    value.length > 0 &&
+    value.every((id) => ID_PATTERN.test(id)) &&
+    new Set(value).size === value.length
+  );
+}
+
 function isClickData(value) {
-  if (!isRecord(value) || !hasExactKeys(value, CLICK_KEYS)) return false;
-  const deliveryIds = value.deliveryIds;
+  if (!isRecord(value)) return false;
+  const withNotifications = hasExactKeys(value, CLICK_KEYS);
+  if (!withNotifications && !hasExactKeys(value, LEGACY_CLICK_KEYS)) {
+    return false;
+  }
   return (
     ID_PATTERN.test(value.notificationId) &&
-    Array.isArray(deliveryIds) &&
-    deliveryIds.length > 0 &&
-    deliveryIds.every((id) => ID_PATTERN.test(id)) &&
-    new Set(deliveryIds).size === deliveryIds.length &&
+    isUniqueIdList(value.deliveryIds) &&
     Number.isSafeInteger(value.count) &&
-    value.count === deliveryIds.length
+    value.count === value.deliveryIds.length &&
+    (!withNotifications ||
+      (isUniqueIdList(value.notificationIds) &&
+        value.notificationIds.includes(value.notificationId)))
   );
+}
+
+/**
+ * 카드에 모인 서로 다른 알림. 답글 집계 알림은 Push가 답글마다 와도 알림은 하나다(기능 명세 §14.9).
+ * 이 목록이 생기기 전에 띄운 카드는 몇 개의 알림인지 모르므로, 여러 건이었으면 delivery ID를 대신 세어
+ * 계속 묶음으로 둔다.
+ */
+function cardNotificationIds(data) {
+  if (data.notificationIds) return data.notificationIds;
+  return data.count > 1 ? data.deliveryIds : [data.notificationId];
+}
+
+function opensInbox(data) {
+  return cardNotificationIds(data).length > 1;
 }
 
 /** `app/features/app-shell/components/unread-badge-sync.tsx`와 같은 값이어야 한다. */
@@ -279,17 +330,22 @@ async function syncAppBadge() {
 
   try {
     const shown = await self.registration.getNotifications();
-    const total = shown.reduce(
-      (sum, notification) =>
-        sum +
-        (isClickData(notification.data)
-          ? notification.data.count
-          : isInboxCardData(notification.data) ||
-              isMessageClickData(notification.data)
-            ? 1
-            : 0),
-      0,
-    );
+    // 알림 카드는 서로 다른 알림 수로 센다. iOS에서는 한 알림의 Push가 카드 여러 장으로 쌓일 수 있다.
+    const notificationIds = new Set();
+    let otherCards = 0;
+    for (const notification of shown) {
+      if (isClickData(notification.data)) {
+        for (const id of cardNotificationIds(notification.data)) {
+          notificationIds.add(id);
+        }
+      } else if (
+        isInboxCardData(notification.data) ||
+        isMessageClickData(notification.data)
+      ) {
+        otherCards += 1;
+      }
+    }
+    const total = notificationIds.size + otherCards;
     if (total > 0) await badging.setAppBadge(total);
     else await badging.clearAppBadge();
   } catch {
@@ -351,23 +407,42 @@ async function showPush(data) {
     return;
   }
 
-  const existing = (
-    await self.registration.getNotifications({ tag: payload.tag })
-  )[0];
-  const existingData = existing?.data;
-  const previousDeliveryIds = isClickData(existingData)
-    ? existingData.deliveryIds
-    : [];
-  if (previousDeliveryIds.includes(payload.deliveryId)) return;
+  const perNotification = stacksSameTagCards();
+  // 카테고리 tag를 접두어로 남긴다. 앱이 접두어로 카드를 찾아 닫는다(콕 찌르기).
+  const tag = perNotification
+    ? `${payload.tag}:${payload.notificationId}`
+    : payload.tag;
+  const sameTagCards = await self.registration.getNotifications({ tag });
+  // iOS에서는 같은 tag 카드가 여러 장일 수 있어, 재전달인지는 모든 카드에서 본다.
+  if (
+    sameTagCards.some(
+      (card) =>
+        isClickData(card.data) &&
+        card.data.deliveryIds.includes(payload.deliveryId),
+    )
+  ) {
+    return;
+  }
+  const existing = sameTagCards[0];
+  const existingData = isClickData(existing?.data) ? existing.data : null;
 
-  const deliveryIds = LATEST_ONLY_CATEGORIES.includes(payload.category)
-    ? [payload.deliveryId]
-    : [...previousDeliveryIds, payload.deliveryId];
+  const latestOnly =
+    LATEST_ONLY_CATEGORIES.includes(payload.category) || perNotification;
+  const previous = latestOnly || !existingData ? null : existingData;
+  const deliveryIds = [...(previous?.deliveryIds ?? []), payload.deliveryId];
+  const notificationIds = [
+    ...(previous ? cardNotificationIds(previous) : []).filter(
+      (id) => id !== payload.notificationId,
+    ),
+    payload.notificationId,
+  ];
   const count = deliveryIds.length;
-  const grouped = count > 1;
+  const grouped = notificationIds.length > 1;
 
   await self.registration.showNotification(
-    grouped ? `${CATEGORY_TITLES[payload.category]} ${count}개` : payload.title,
+    grouped
+      ? `${CATEGORY_TITLES[payload.category]} ${notificationIds.length}개`
+      : payload.title,
     {
       // 제목은 누가·어디서, 본문은 무슨 일이다(기능 명세 §14.13). 묶음 카드는 가장 최근 알림을 한 줄로
       // 보인다. 새 그룹 게시물 본문이 `작성자: 제목`이라 구분자로 쌍점을 쓰지 않는다.
@@ -380,10 +455,11 @@ async function showPush(data) {
       // 본문이 한국어다. 화면 낭독기가 알림을 읽을 때 언어를 못 고르면 자모가 영어
       // 음성으로 나온다.
       lang: "ko",
-      tag: payload.tag,
+      tag,
       renotify: Boolean(existing) && payload.importance === "normal",
       data: {
         notificationId: payload.notificationId,
+        notificationIds,
         deliveryIds,
         count,
       },
@@ -428,7 +504,7 @@ async function openNotification(data) {
   if (isInboxCardData(data)) path = "/noti";
   else if (isMessageClickData(data)) path = `/messenger/${data.conversationId}`;
   else if (isClickData(data)) {
-    path = data.count > 1 ? "/noti" : `/noti/open/${data.notificationId}`;
+    path = opensInbox(data) ? "/noti" : `/noti/open/${data.notificationId}`;
   } else return;
 
   const destination = new URL(path, self.location.origin).href;
