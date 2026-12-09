@@ -256,7 +256,8 @@ export function RosterScreen({ members }: { members: RosterMember[] }) {
                   groups.map((item) => [item.key, item.label]),
                 ),
               }}
-              disabled={groups.length < 2 && activeGroup === null}
+              // 기수가 하나뿐이어도 열어 두어야 조작 직후 잠겨 고장처럼 보이지 않는다. 고를 기수가 없을 때만 잠근다.
+              disabled={!groups.length}
               onValueChange={(value) => {
                 setGroup(!value || value === ALL_GROUPS ? null : value);
                 setLimit(PAGE_SIZE);
