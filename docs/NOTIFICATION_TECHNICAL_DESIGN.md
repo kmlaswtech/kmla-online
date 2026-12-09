@@ -326,7 +326,7 @@ route가 history에 확정된 다음 그 entry를 replace한다. SPA navigation�
 부모라는 표시를 남겨, 대화방의 뒤로 버튼이 목록을 한 칸 더 쌓지 않고 깔아 둔 목록으로 돌아가게 한다.
 
 OS 뒤로가기(Android 뒤로 버튼·제스처, iOS 스와이프)는 Chrome과 WebKit 모두 페이지가 사용자 조작 없이 쌓은
-history entry를 건너뛴다. 위에서 깔아 둔 부모 화면과, 알림 클릭으로 router가 옮겨 가기 전 화면이 그렇다.
+history entry를 건너뛴다. 목적지 밑에 깔아 둔 화면(알림함이나 선언된 부모 화면)과, 알림 클릭으로 router가 옮겨 가기 전 화면이 그렇다.
 `history.back()`은 이 규칙에 걸리지 않아 인앱 뒤로 버튼은 영향이 없다. 플랫폼마다 다음처럼 막는다.
 
 - **iOS**: 카드마다 `navigate`(Safari Declarative Web Push)에 클릭이 여는 것과 같은 주소를 싣는다. iOS는
