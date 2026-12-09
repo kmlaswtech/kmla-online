@@ -108,9 +108,13 @@ function AcademicsForm({
     returning !== initial.isReturningStudent ||
     studentNumber.trim() !== (initial.studentNumber ?? "");
   const cohortNumber = Number(cohort);
-  const preview = Number.isInteger(cohortNumber)
-    ? formatCohort(cohortNumber, returning)
-    : null;
+  const preview =
+    cohort.trim() &&
+    Number.isInteger(cohortNumber) &&
+    cohortNumber >= 1 &&
+    cohortNumber <= 100
+      ? formatCohort(cohortNumber, returning)
+      : null;
 
   return (
     <fetcher.Form method="post" className="grid gap-4">

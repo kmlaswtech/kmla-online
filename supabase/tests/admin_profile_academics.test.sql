@@ -1,7 +1,7 @@
 begin;
 
 create extension if not exists pgtap with schema extensions;
-select plan(21);
+select plan(22);
 
 -- 김관리(…098)가 앱 관리자다. 학년도 경계가 테스트 날짜에 묶이지 않도록 기수는 지금 신입 기수에서 잡는다.
 select set_config(
@@ -16,6 +16,8 @@ values
   ('acad-student', '재학생', 'student', '250030', pg_temp.freshman(), 'accepted'),
   ('acad-alumni', '졸업생', 'alumni', '240029', pg_temp.freshman() - 3, 'accepted'),
   ('acad-other', '다른 재학생', 'student', '250031', pg_temp.freshman(), 'accepted'),
+  -- 잘못 졸업 처리돼 관리자가 재학생으로 되돌린 사람. 다음 졸업 전환까지 졸업한 기수의 재학생이다.
+  ('acad-reverted', '되돌린 재학생', 'student', '250033', pg_temp.freshman() - 3, 'accepted'),
   ('acad-pending', '대기', 'student', '250032', pg_temp.freshman(), 'pending');
 insert into public.profiles (pub_id, name, type, status)
 values ('acad-teacher', '교사', 'teacher', 'accepted');
@@ -121,6 +123,11 @@ select throws_ok(
   $$select public.admin_set_profile_academics(pg_temp.profile_id('acad-student'), (pg_temp.freshman() - 3)::smallint, false, '250030')$$,
   '22023', 'cohort already graduated',
   'a student cannot be moved into a graduated cohort'
+);
+
+select lives_ok(
+  $$select public.admin_set_profile_academics(pg_temp.profile_id('acad-reverted'), (pg_temp.freshman() - 3)::smallint, false, '250034')$$,
+  'a student left in a graduated cohort can still have the student number fixed'
 );
 
 -- 재학생: 복학생은 다음 기수와 함께 졸업하므로 한 기수 앞까지 재학생이다.

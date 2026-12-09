@@ -595,9 +595,11 @@ begin
   if target.type = 'student' and next_student_number is null then
     raise exception 'student number required' using errcode = '22023';
   end if;
-  -- 재학생을 졸업한 기수에 두면 다음 졸업 전환까지 어긋난 채 남는다. 졸업생 전환을 먼저 하게 한다.
+  -- 재학생을 졸업한 기수로 옮기면 다음 졸업 전환까지 어긋난 채 남는다. 졸업생 전환을 먼저 하게 한다.
+  -- 두 값이 그대로면 보지 않는다: 잘못된 졸업을 되돌린 재학생은 졸업한 기수에 남아도 학번은 고쳐야 한다.
   -- 졸업생은 막지 않는다: 유형 전환도 재학 중인 기수의 졸업생을 허용한다.
   if target.type = 'student'
+    and (p_cohort, p_is_returning_student) is distinct from (target.cohort, target.is_returning_student)
     and p_cohort + p_is_returning_student::integer
       < private.school_year_freshman_cohort((now() at time zone 'Asia/Seoul')::date) - 2 then
     raise exception 'cohort already graduated' using errcode = '22023';

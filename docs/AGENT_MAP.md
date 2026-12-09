@@ -142,10 +142,10 @@ Every Supabase call lives in a feature's `data/`. **Called from** is relative to
 | --------------------------------------------- | ------------------------------------------------------------------------------- | ----------------------------- |
 | `accept_group_invite`                         | `groups/data/mutations.ts`                                                      | `21-groups.sql`               |
 | `add_conversation_members`                    | `messaging/data/mutations.ts`                                                   | `71-messaging.sql`            |
+| `admin_get_profile_academics`                 | `admin/data/queries.ts`                                                         | `13-administration.sql`       |
 | `admin_list_accepted_users`                   | `admin/data/queries.ts`                                                         | `13-administration.sql`       |
 | `admin_list_applications`                     | `admin/data/queries.ts`                                                         | `13-administration.sql`       |
 | `admin_list_members`                          | `admin/data/queries.ts`                                                         | `13-administration.sql`       |
-| `admin_get_profile_academics`                 | `admin/data/queries.ts`                                                         | `13-administration.sql`       |
 | `admin_lift_suspension`                       | `admin/data/mutations.ts`                                                       | `13-administration.sql`       |
 | `admin_list_roster`                           | `admin/data/queries.ts`                                                         | `13-administration.sql`       |
 | `admin_reject_application`                    | `admin/data/mutations.ts`                                                       | `13-administration.sql`       |
