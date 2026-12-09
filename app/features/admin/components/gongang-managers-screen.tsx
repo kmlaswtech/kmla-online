@@ -73,7 +73,7 @@ export function GongangManagersScreen({
         candidates={candidates}
         status={(person) =>
           managerIds.has(person.profile_id) ? (
-            <Badge variant="secondary">관리 중</Badge>
+            <Badge variant="secondary">공강 관리자</Badge>
           ) : null
         }
         action={(person) => (

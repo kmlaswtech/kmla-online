@@ -105,7 +105,7 @@ describe("candidate pickers", () => {
     const list = screen.getByRole("list", { name: "공강 관리자 후보" });
     const row = rowOf(list, "이관리");
 
-    expect(within(row).getByText("관리 중")).toBeVisible();
+    expect(within(row).getByText("공강 관리자")).toBeVisible();
     expect(
       within(row).getByRole("button", { name: "권한 부여" }),
     ).toBeDisabled();
@@ -153,7 +153,7 @@ describe("candidate pickers", () => {
     const list = screen.getByRole("list", { name: "앱 관리자 후보" });
     const row = rowOf(list, "이관리");
 
-    expect(within(row).getByText("관리자")).toBeVisible();
+    expect(within(row).getByText("앱 관리자")).toBeVisible();
     expect(
       within(row).getByRole("button", { name: "관리자 임명" }),
     ).toBeDisabled();

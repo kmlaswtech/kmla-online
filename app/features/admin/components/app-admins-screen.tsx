@@ -127,7 +127,7 @@ export function AppAdminsScreen({
           <>
             {person.profile_id === selfId ? <Badge>나</Badge> : null}
             {person.is_app_admin ? (
-              <Badge variant="secondary">관리자</Badge>
+              <Badge variant="secondary">앱 관리자</Badge>
             ) : null}
           </>
         )}
