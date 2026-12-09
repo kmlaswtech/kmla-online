@@ -7,12 +7,14 @@ import { SuspensionDialog } from "~/features/admin/components/suspension-dialog"
 import { formatProfileType } from "~/features/admin/model/format";
 import {
   filterRoster,
+  isSuspendedNow,
   ROSTER_STATUSES,
   ROSTER_TYPES,
   rosterCsv,
   rosterGroups,
   rosterStatusCounts,
   rosterTypeCounts,
+  settleRosterSelection,
   type RosterSort,
   type RosterStatus,
   type RosterType,
@@ -78,15 +80,6 @@ function OptionCount({ count }: { count: number }) {
 function suspensionLabel(member: RosterMember, now: number): string {
   const end = describeSuspensionEnd(member.suspension_expires_at, now);
   return end ? `정지 중 · ${end.label}까지` : "정지 중 · 무기한";
-}
-
-/** 목록을 연 뒤 해제 시각이 지났으면 더는 정지 중이 아니다. 해제 대신 다시 정지할 수 있다. */
-function isSuspendedNow(member: RosterMember, now: number): boolean {
-  return (
-    member.is_suspended &&
-    (member.suspension_expires_at === null ||
-      Date.parse(member.suspension_expires_at) > now)
-  );
 }
 
 /**
@@ -168,29 +161,38 @@ export function RosterScreen({ members }: { members: RosterMember[] }) {
   const now = useClientNow();
 
   const typeCounts = useMemo(() => rosterTypeCounts(members), [members]);
+  // 유형·상태를 바꾸거나 마지막 정지가 끝나 고른 상태나 기수가 항목에서 빠지면 전체로 돌린다.
+  // 표시만 바꾸면 숨은 선택이 항목이 돌아올 때 되살아나므로 상태 자체를 렌더 중에 고친다.
+  const settled = useMemo(
+    () => settleRosterSelection(members, { type, status, group }, now),
+    [members, type, status, group, now],
+  );
+  if (settled.status !== status) setStatus(settled.status);
+  if (settled.group !== group) setGroup(settled.group);
+  const activeStatus = settled.status;
+  const activeGroup = settled.group;
   const statusCounts = useMemo(
-    () => rosterStatusCounts(members, type),
-    [members, type],
+    () => rosterStatusCounts(members, type, now),
+    [members, type, now],
   );
-  // 마지막 정지를 해제해 고른 상태가 0명이 되면, 빈 목록에 갇히지 않게 상태를 푼다.
-  const activeStatus = statusCounts[status] ? status : "all";
   const groups = useMemo(
-    () => rosterGroups(members, type, activeStatus),
-    [members, type, activeStatus],
+    () => rosterGroups(members, type, activeStatus, now),
+    [members, type, activeStatus, now],
   );
-  // 기수 항목은 유형·상태를 따라간다. 고른 기수가 항목에서 빠지면 전체로 돌아간다.
-  const activeGroup =
-    group !== null && groups.some((item) => item.key === group) ? group : null;
   const visible = useMemo(
     () =>
-      filterRoster(members, {
-        type,
-        group: activeGroup,
-        query,
-        sort,
-        status: activeStatus,
-      }),
-    [members, type, activeGroup, query, sort, activeStatus],
+      filterRoster(
+        members,
+        {
+          type,
+          group: activeGroup,
+          query,
+          sort,
+          status: activeStatus,
+        },
+        now,
+      ),
+    [members, type, activeGroup, query, sort, activeStatus, now],
   );
 
   return (

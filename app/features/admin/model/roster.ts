@@ -52,8 +52,21 @@ function matchesType(member: RosterMember, type: RosterType): boolean {
   return type === "all" || member.profile_type === type;
 }
 
-function matchesStatus(member: RosterMember, status: RosterStatus): boolean {
-  if (status === "suspended") return member.is_suspended;
+/** 목록을 연 뒤 해제 시각이 지났으면 더는 정지 중이 아니다. 행 표시와 상태 필터가 같은 판정을 쓴다. */
+export function isSuspendedNow(member: RosterMember, now: number): boolean {
+  return (
+    member.is_suspended &&
+    (member.suspension_expires_at === null ||
+      Date.parse(member.suspension_expires_at) > now)
+  );
+}
+
+function matchesStatus(
+  member: RosterMember,
+  status: RosterStatus,
+  now: number,
+): boolean {
+  if (status === "suspended") return isSuspendedNow(member, now);
   if (status === "returning") return member.is_returning_student;
   return true;
 }
@@ -75,6 +88,7 @@ export function rosterTypeCounts(
 export function rosterStatusCounts(
   members: RosterMember[],
   type: RosterType,
+  now: number,
 ): Record<RosterStatus, number> {
   const counts: Record<RosterStatus, number> = {
     all: 0,
@@ -84,7 +98,7 @@ export function rosterStatusCounts(
   for (const member of members) {
     if (!matchesType(member, type)) continue;
     for (const status of ROSTER_STATUSES)
-      if (matchesStatus(member, status)) counts[status] += 1;
+      if (matchesStatus(member, status, now)) counts[status] += 1;
   }
   return counts;
 }
@@ -94,10 +108,12 @@ export function rosterGroups(
   members: RosterMember[],
   type: RosterType,
   status: RosterStatus,
+  now: number,
 ): RosterGroup[] {
   const counts = new Map<string, number>();
   for (const member of members) {
-    if (!matchesType(member, type) || !matchesStatus(member, status)) continue;
+    if (!matchesType(member, type) || !matchesStatus(member, status, now))
+      continue;
     const key = groupKey(member);
     if (key === null) continue;
     counts.set(key, (counts.get(key) ?? 0) + 1);
@@ -112,11 +128,12 @@ export function rosterGroups(
 export function filterRoster(
   members: RosterMember[],
   { type, group, query, sort, status }: RosterFilter,
+  now: number,
 ): RosterMember[] {
   const needle = query.trim().toLowerCase();
   const filtered = members.filter(
     (member) =>
-      matchesStatus(member, status) &&
+      matchesStatus(member, status, now) &&
       matchesType(member, type) &&
       (group === null || groupKey(member) === group) &&
       (!needle ||
@@ -136,6 +153,35 @@ export function filterRoster(
       return b.approved_at.localeCompare(a.approved_at) || byName(a, b);
     return byName(a, b);
   });
+}
+
+export interface RosterSelection {
+  status: RosterStatus;
+  group: string | null;
+}
+
+/**
+ * 지금 항목에 남은 상태와 기수만 남긴다. 유형을 바꿔 그 유형에 해당 상태가 없거나, 마지막 정지가
+ * 끝났거나, 상태를 바꿔 고른 기수가 빠지면 전체로 돌린다. 화면은 이 결과로 선택 자체를 바꿔,
+ * 숨은 선택이 나중에 항목이 돌아올 때 되살아나지 않게 한다.
+ */
+export function settleRosterSelection(
+  members: RosterMember[],
+  { type, status, group }: RosterSelection & { type: RosterType },
+  now: number,
+): RosterSelection {
+  const settledStatus =
+    status === "all" || rosterStatusCounts(members, type, now)[status]
+      ? status
+      : "all";
+  const settledGroup =
+    group !== null &&
+    rosterGroups(members, type, settledStatus, now).some(
+      (item) => item.key === group,
+    )
+      ? group
+      : null;
+  return { status: settledStatus, group: settledGroup };
 }
 
 const BOM = String.fromCharCode(0xfeff);

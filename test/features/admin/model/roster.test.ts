@@ -6,6 +6,7 @@ import {
   rosterGroups,
   rosterStatusCounts,
   rosterTypeCounts,
+  settleRosterSelection,
   type RosterFilter,
 } from "~/features/admin/model/roster";
 import type { RosterMember } from "~/features/admin/model/types";
@@ -66,6 +67,9 @@ const members = [
   }),
 ];
 
+/** 목록을 연 뒤의 시각. 정지 해제 예정 시각을 이 앞뒤로 둔다. */
+const NOW = Date.parse("2026-06-01T00:00:00+00:00");
+
 const all: RosterFilter = {
   type: "all",
   group: null,
@@ -86,18 +90,18 @@ describe("roster", () => {
 
   it("groups students and alumni by newest cohort", () => {
     expect(
-      rosterGroups(members, "all", "all").map((group) => group.label),
+      rosterGroups(members, "all", "all", NOW).map((group) => group.label),
     ).toEqual(["30기", "29기", "20기"]);
-    expect(rosterGroups(members, "student", "all")).toEqual([
+    expect(rosterGroups(members, "student", "all", NOW)).toEqual([
       { key: "30", label: "30기", count: 1 },
       { key: "29", label: "29기", count: 1 },
     ]);
-    expect(rosterGroups(members, "teacher", "all")).toEqual([]);
+    expect(rosterGroups(members, "teacher", "all", NOW)).toEqual([]);
   });
 
   it("filters by type, group and search text", () => {
     const names = (filter: Partial<RosterFilter>) =>
-      filterRoster(members, { ...all, ...filter }).map((row) => row.name);
+      filterRoster(members, { ...all, ...filter }, NOW).map((row) => row.name);
 
     expect(names({ type: "student", group: "29" })).toEqual(["이학생"]);
     expect(names({ query: "학생회" })).toEqual(["김학생"]);
@@ -108,6 +112,7 @@ describe("roster", () => {
           member({ profile_id: 9, name: "정지중", is_suspended: true }),
         ],
         { ...all, status: "suspended" },
+        NOW,
       ).map((row) => row.name),
     ).toEqual(["정지중"]);
     expect(names({ query: "PARK" })).toEqual(["박졸업"]);
@@ -115,7 +120,7 @@ describe("roster", () => {
 
   it("sorts by name, newest cohort or latest approval", () => {
     const names = (sort: RosterFilter["sort"]) =>
-      filterRoster(members, { ...all, sort }).map((row) => row.name);
+      filterRoster(members, { ...all, sort }, NOW).map((row) => row.name);
 
     expect(names("name")).toEqual([
       "김학생",
@@ -143,6 +148,112 @@ describe("roster", () => {
     );
   });
 
+  describe("suspension status", () => {
+    // 목록을 불러올 때는 둘 다 정지 중이었지만, 한 명은 화면을 연 사이 해제 시각이 지났다.
+    const suspended = [
+      member({
+        profile_id: 11,
+        name: "만료됨",
+        is_suspended: true,
+        suspension_expires_at: "2026-05-31T23:50:00+00:00",
+      }),
+      member({
+        profile_id: 12,
+        name: "정지중",
+        is_suspended: true,
+        suspension_expires_at: "2026-06-01T00:10:00+00:00",
+      }),
+      member({ profile_id: 13, name: "무기한", is_suspended: true }),
+    ];
+
+    it("counts only suspensions that have not ended yet", () => {
+      expect(rosterStatusCounts(suspended, "all", NOW).suspended).toBe(2);
+    });
+
+    it("lists only suspensions that have not ended yet", () => {
+      expect(
+        filterRoster(suspended, { ...all, status: "suspended" }, NOW).map(
+          (row) => row.name,
+        ),
+      ).toEqual(["무기한", "정지중"]);
+    });
+  });
+
+  describe("settling the selection", () => {
+    const roster = [
+      member({ profile_id: 21, name: "현역", cohort: 30 }),
+      member({
+        profile_id: 22,
+        name: "복학",
+        cohort: 29,
+        is_returning_student: true,
+      }),
+      member({
+        profile_id: 23,
+        name: "정지",
+        cohort: 30,
+        is_suspended: true,
+      }),
+      member({
+        profile_id: 24,
+        name: "교사",
+        profile_type: "teacher",
+        cohort: null,
+      }),
+    ];
+
+    it("keeps a cohort and status that are still offered", () => {
+      expect(
+        settleRosterSelection(
+          roster,
+          { type: "student", status: "suspended", group: "30" },
+          NOW,
+        ),
+      ).toEqual({ status: "suspended", group: "30" });
+    });
+
+    it("clears a cohort the chosen status no longer offers", () => {
+      expect(
+        settleRosterSelection(
+          roster,
+          { type: "all", status: "returning", group: "30" },
+          NOW,
+        ),
+      ).toEqual({ status: "returning", group: null });
+    });
+
+    it("clears a status with nobody in the chosen type", () => {
+      expect(
+        settleRosterSelection(
+          roster,
+          { type: "teacher", status: "suspended", group: null },
+          NOW,
+        ),
+      ).toEqual({ status: "all", group: null });
+    });
+
+    it("clears a suspended status once its last suspension has ended", () => {
+      expect(
+        settleRosterSelection(
+          roster,
+          { type: "all", status: "suspended", group: null },
+          Date.parse("2026-06-01T00:00:00+00:00"),
+        ),
+      ).toEqual({ status: "suspended", group: null });
+      expect(
+        settleRosterSelection(
+          roster.map((row) =>
+            row.is_suspended
+              ? { ...row, suspension_expires_at: "2026-05-31T00:00:00+00:00" }
+              : row,
+          ),
+          { type: "all", status: "suspended", group: null },
+          NOW,
+        ),
+      ).toEqual({ status: "all", group: null });
+    });
+  });
+
   describe("returning students", () => {
     // 30기 현역 김학생과 30.5기 복학생 한복학(재학), 29.5기 졸업한 복학생 오복학.
     const withReturning = [
@@ -166,7 +277,7 @@ describe("roster", () => {
     ];
 
     it("gives returning students their own n.5 cohort group", () => {
-      expect(rosterGroups(withReturning, "all", "all")).toEqual([
+      expect(rosterGroups(withReturning, "all", "all", NOW)).toEqual([
         { key: "30.5", label: "30.5기", count: 1 },
         { key: "30", label: "30기", count: 1 },
         { key: "29.5", label: "29.5기", count: 1 },
@@ -177,7 +288,9 @@ describe("roster", () => {
 
     it("keeps the n.5 group apart from the cohort they entered with", () => {
       const names = (group: string) =>
-        filterRoster(withReturning, { ...all, group }).map((row) => row.name);
+        filterRoster(withReturning, { ...all, group }, NOW).map(
+          (row) => row.name,
+        );
 
       expect(names("30")).toEqual(["김학생"]);
       expect(names("30.5")).toEqual(["한복학"]);
@@ -185,7 +298,7 @@ describe("roster", () => {
 
     it("lists only returning students under the returning status", () => {
       expect(
-        filterRoster(withReturning, { ...all, status: "returning" }).map(
+        filterRoster(withReturning, { ...all, status: "returning" }, NOW).map(
           (row) => row.name,
         ),
       ).toEqual(["오복학", "한복학"]);
@@ -193,23 +306,29 @@ describe("roster", () => {
 
     it("offers only the cohort groups left by the chosen type and status", () => {
       expect(
-        rosterGroups(withReturning, "all", "returning").map((g) => g.label),
+        rosterGroups(withReturning, "all", "returning", NOW).map(
+          (g) => g.label,
+        ),
       ).toEqual(["30.5기", "29.5기"]);
       expect(
-        rosterGroups(withReturning, "student", "returning").map((g) => g.label),
+        rosterGroups(withReturning, "student", "returning", NOW).map(
+          (g) => g.label,
+        ),
       ).toEqual(["30.5기"]);
       expect(
-        rosterGroups(withReturning, "all", "suspended").map((g) => g.label),
+        rosterGroups(withReturning, "all", "suspended", NOW).map(
+          (g) => g.label,
+        ),
       ).toEqual(["29.5기"]);
     });
 
     it("counts each status within the chosen type", () => {
-      expect(rosterStatusCounts(withReturning, "all")).toEqual({
+      expect(rosterStatusCounts(withReturning, "all", NOW)).toEqual({
         all: 7,
         suspended: 1,
         returning: 2,
       });
-      expect(rosterStatusCounts(withReturning, "student")).toEqual({
+      expect(rosterStatusCounts(withReturning, "student", NOW)).toEqual({
         all: 3,
         suspended: 0,
         returning: 1,
@@ -218,7 +337,7 @@ describe("roster", () => {
 
     it("sorts an n.5 cohort between the cohort after it and its own", () => {
       expect(
-        filterRoster(withReturning, { ...all, sort: "cohort" })
+        filterRoster(withReturning, { ...all, sort: "cohort" }, NOW)
           .slice(0, 5)
           .map((row) => row.name),
       ).toEqual(["한복학", "김학생", "오복학", "이학생", "박졸업"]);
