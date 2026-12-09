@@ -77,35 +77,6 @@ describe("Web Push configuration", () => {
     expect(getRegistration).not.toHaveBeenCalled();
   });
 
-  it("waits for an active worker instead of one still installing", async () => {
-    vi.stubEnv("PROD", true);
-    vi.stubEnv("VITE_WEB_PUSH_VAPID_PUBLIC_KEY", VALID_VAPID_KEY);
-    // `subscribe()` throws AbortError on this one, so it must not be used.
-    const installing = {
-      active: null,
-      pushManager: { getSubscription: vi.fn() },
-    };
-    const activated = {
-      active: {},
-      pushManager: { getSubscription: vi.fn().mockResolvedValue(null) },
-    };
-    getRegistration.mockResolvedValue(installing);
-    vi.stubGlobal("navigator", {
-      maxTouchPoints: 0,
-      platform: "Win32",
-      serviceWorker: { getRegistration, ready: Promise.resolve(activated) },
-      userAgent: "test",
-    });
-
-    await expect(getPushSupport()).resolves.toEqual({
-      state: "available",
-      permission: "default",
-      subscribed: false,
-    });
-    expect(activated.pushManager.getSubscription).toHaveBeenCalled();
-    expect(installing.pushManager.getSubscription).not.toHaveBeenCalled();
-  });
-
   it("reports a browser subscription only when it is registered for the account", async () => {
     vi.stubEnv("VITE_WEB_PUSH_VAPID_PUBLIC_KEY", VALID_VAPID_KEY);
     const subscription = { endpoint: "https://push.example/subscription" };
@@ -441,6 +412,98 @@ describe("Web Push configuration", () => {
     await vi.advanceTimersByTimeAsync(5000);
 
     await expect(support).resolves.toEqual({ state: "unsupported" });
+  });
+
+  describe("while the first worker is still installing", () => {
+    // 첫 방문의 워커는 앱 셸 전체를 한 파일씩 받은 뒤에야 활성화된다. 느린 회선에서는 수십 초다.
+    function stubInstallingWorker() {
+      const worker = new EventTarget() as EventTarget & { state: string };
+      worker.state = "installing";
+      const activated = {
+        active: {},
+        pushManager: {
+          getSubscription: vi.fn().mockResolvedValue(null),
+          subscribe: vi.fn().mockResolvedValue({
+            endpoint: "https://push.example/subscription",
+            expirationTime: null,
+            options: {},
+            toJSON: () => ({
+              endpoint: "https://push.example/subscription",
+              keys: { p256dh: "p256dh", auth: "auth" },
+            }),
+          }),
+        },
+      };
+      let activate!: () => void;
+      const ready = new Promise((resolve) => {
+        activate = () => resolve(activated);
+      });
+      // `subscribe()` throws AbortError on this one, so it must not be used.
+      const installing = {
+        active: null,
+        installing: worker,
+        waiting: null,
+        pushManager: { getSubscription: vi.fn(), subscribe: vi.fn() },
+      };
+      getRegistration.mockResolvedValue(installing);
+      vi.stubGlobal("navigator", {
+        maxTouchPoints: 0,
+        platform: "Win32",
+        serviceWorker: { getRegistration, ready },
+        userAgent: "test",
+      });
+      return { worker, installing, activated, activate };
+    }
+
+    beforeEach(() => {
+      vi.useFakeTimers();
+      vi.stubEnv("PROD", true);
+      vi.stubEnv("VITE_WEB_PUSH_VAPID_PUBLIC_KEY", VALID_VAPID_KEY);
+    });
+
+    it("offers Push as off rather than unsupported", async () => {
+      stubInstallingWorker();
+
+      const support = getPushSupport();
+      await vi.advanceTimersByTimeAsync(5000);
+
+      await expect(support).resolves.toEqual({
+        state: "available",
+        permission: "default",
+        subscribed: false,
+      });
+    });
+
+    it("subscribes once the worker activates, however long that takes", async () => {
+      const { installing, activated, activate } = stubInstallingWorker();
+      requestPermission.mockResolvedValue("granted");
+      rpc.mockResolvedValue({ data: true, error: null });
+
+      const result = enableWebPush();
+      await vi.advanceTimersByTimeAsync(30_000);
+      activate();
+
+      await expect(result).resolves.toEqual({
+        state: "available",
+        permission: "granted",
+        subscribed: true,
+      });
+      expect(activated.pushManager.subscribe).toHaveBeenCalled();
+      expect(installing.pushManager.subscribe).not.toHaveBeenCalled();
+    });
+
+    it("fails instead of waiting forever when the install fails", async () => {
+      const { worker } = stubInstallingWorker();
+      requestPermission.mockResolvedValue("granted");
+
+      const result = enableWebPush();
+      const settled = expect(result).rejects.toThrow();
+      await vi.advanceTimersByTimeAsync(1000);
+      worker.state = "redundant";
+      worker.dispatchEvent(new Event("statechange"));
+
+      await settled;
+    });
   });
 
   describe("whether Push is off on this device", () => {
