@@ -6,6 +6,7 @@ import {
   syncUserScopedStorage,
   TIMETABLE_STORAGE_KEY,
   VISITED_POSTS_STORAGE_KEY,
+  WEB_PUSH_ENABLING_STORAGE_KEY,
 } from "~/shared/lib/user-scoped-storage";
 
 const DEVICE_PREFERENCE_KEYS = [
@@ -26,6 +27,7 @@ async function seedSignedInUser(userId: string): Promise<void> {
     '[{"postId":"post-1","hiddenUntil":123}]',
   );
   window.localStorage.setItem(RECENT_SEARCH_STORAGE_KEY, '[{"id":"person-1"}]');
+  window.localStorage.setItem(WEB_PUSH_ENABLING_STORAGE_KEY, "1");
   for (const key of DEVICE_PREFERENCE_KEYS) {
     window.localStorage.setItem(key, "kept");
   }
@@ -76,6 +78,10 @@ describe("user scoped storage", () => {
     await syncUserScopedStorage("user-b");
 
     expect(window.localStorage.getItem(RECENT_SEARCH_STORAGE_KEY)).toBeNull();
+    // A가 켜다 만 Push를 B의 계정으로 이어서 켜지 않는다.
+    expect(
+      window.localStorage.getItem(WEB_PUSH_ENABLING_STORAGE_KEY),
+    ).toBeNull();
     expect(window.localStorage.getItem(VISITED_POSTS_STORAGE_KEY)).toBeNull();
     expect(
       window.localStorage.getItem(HIDDEN_PROFILE_ACTIVITIES_STORAGE_KEY),
@@ -97,6 +103,7 @@ describe("user scoped storage", () => {
       VISITED_POSTS_STORAGE_KEY,
       HIDDEN_PROFILE_ACTIVITIES_STORAGE_KEY,
       RECENT_SEARCH_STORAGE_KEY,
+      WEB_PUSH_ENABLING_STORAGE_KEY,
     ]);
   });
 
