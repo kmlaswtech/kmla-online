@@ -179,6 +179,7 @@ Supabase 조회 캐시와 무효화 규칙을 정한다. 데이터와 권한의 
 | `kmla-online:visited-posts:v1`                   | 계정 | 열어 본 게시물 id                            |
 | `kmla-online:hidden-profile-activities:v1`       | 계정 | 이 기기에서 접은 프로필 활동 ID(최근 200개)  |
 | `kmla-online:search-recent:v1`                   | 계정 | 검색한 사람·그룹 이름                        |
+| `kmla-online:web-push-enabling:v1`               | 계정 | 권한 허용 뒤 마치지 못한 Web Push 켜기       |
 | `kmla-online:storage-owner:v1`                   | 계정 | 위 값들의 현재 주인                          |
 | `kmla-online-storage-media` (Cache Storage)      | 계정 | Storage 이미지·작은 동영상 본문              |
 | `kmla-online:posts-view:v1`                      | 기기 | 카드/목록 보기                               |

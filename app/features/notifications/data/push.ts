@@ -2,6 +2,7 @@ import type {
   PermissionHelpPlatform,
   PushSupport,
 } from "~/features/notifications/model/types";
+import { WEB_PUSH_ENABLING_STORAGE_KEY } from "~/shared/lib/user-scoped-storage";
 import { getSupabase } from "~/shared/supabase/client";
 
 function isIOS(): boolean {
@@ -176,6 +177,55 @@ async function registerLiveSubscription(
   );
 }
 
+/**
+ * 권한을 허용한 뒤 구독을 마치기 전에 앱이 닫히거나 실패하면 권한만 남는다. 그 상태는 알림 설정에서 끈
+ * 기기와 같아 보이므로, 켜는 중이라는 표시를 남겨 다음 실행의 `resyncWebPushSubscription()`이 이어서 켠다.
+ */
+function markEnabling(enabling: boolean): void {
+  try {
+    if (enabling)
+      window.localStorage.setItem(WEB_PUSH_ENABLING_STORAGE_KEY, "1");
+    else window.localStorage.removeItem(WEB_PUSH_ENABLING_STORAGE_KEY);
+  } catch {
+    // 저장소를 쓸 수 없으면 이어서 켜지 못할 뿐이다.
+  }
+}
+
+function isEnabling(): boolean {
+  try {
+    return window.localStorage.getItem(WEB_PUSH_ENABLING_STORAGE_KEY) !== null;
+  } catch {
+    return false;
+  }
+}
+
+/** 권한을 받은 기기를 구독하고 서버에 올린다. 끝나면 켜는 중 표시를 지운다. */
+async function subscribeThisDevice(
+  vapidKey: Uint8Array<ArrayBuffer>,
+): Promise<void> {
+  // `pushManager.subscribe()` rejects with AbortError unless the registration
+  // has an *active* worker.
+  const found = await findRegistration();
+  const registration = found?.active
+    ? found
+    : found && (await waitForReady(ACTIVATION_TIMEOUT_MS));
+  if (!registration) throw new Error("Service worker is not ready");
+  const existing = await registration.pushManager.getSubscription();
+  const subscription = !existing
+    ? await registration.pushManager.subscribe({
+        userVisibleOnly: true,
+        applicationServerKey: vapidKey,
+      })
+    : isSubscribedWithKey(existing, vapidKey)
+      ? existing
+      : await replaceSubscription(registration, existing, vapidKey);
+  // 새로 구독한 것까지 서버가 거부하면 스위치만 꺼진 채 남지 않도록 실패로 알린다.
+  if (!(await registerLiveSubscription(registration, subscription, vapidKey))) {
+    throw new Error("Push subscription was refused by the server");
+  }
+  markEnabling(false);
+}
+
 export async function getPushSupport(): Promise<PushSupport> {
   if (
     !("Notification" in window) ||
@@ -257,32 +307,15 @@ export async function enableWebPush(): Promise<PushSupport> {
     return { state: "available", permission, subscribed: false };
   }
 
-  // `pushManager.subscribe()` rejects with AbortError unless the registration
-  // has an *active* worker.
-  const found = await findRegistration();
-  const registration = found?.active
-    ? found
-    : found && (await waitForReady(ACTIVATION_TIMEOUT_MS));
-  if (!registration) throw new Error("Service worker is not ready");
-  const existing = await registration.pushManager.getSubscription();
-  const subscription = !existing
-    ? await registration.pushManager.subscribe({
-        userVisibleOnly: true,
-        applicationServerKey: vapidKey,
-      })
-    : isSubscribedWithKey(existing, vapidKey)
-      ? existing
-      : await replaceSubscription(registration, existing, vapidKey);
-  // 새로 구독한 것까지 서버가 거부하면 스위치만 꺼진 채 남지 않도록 실패로 알린다.
-  if (!(await registerLiveSubscription(registration, subscription, vapidKey))) {
-    throw new Error("Push subscription was refused by the server");
-  }
+  markEnabling(true);
+  await subscribeThisDevice(vapidKey);
   return { state: "available", permission, subscribed: true };
 }
 
 /**
  * 브라우저의 구독을 서버가 모르거나 죽은 endpoint로 알고 있으면 다시 등록한다(죽었으면 새로 구독해서). 서비스 워커의 `pushsubscriptionchange`는 로그인 세션이 없어 새 endpoint를 못 올리므로 그 나머지 절반이다.
- * 없는 구독은 만들지 않는다 — `disableWebPush()`가 권한은 남기고 구독만 해지하기 때문이다.
+ * 없는 구독은 만들지 않는다 — `disableWebPush()`가 권한은 남기고 구독만 해지하기 때문이다. 다만 권한을
+ * 허용하고 켜기를 마치지 못한 기기(`markEnabling`)는 이어서 켠다.
  * 배경 정비라 실패는 삼키고 다음 실행에서 다시 시도한다.
  */
 export async function resyncWebPushSubscription(): Promise<void> {
@@ -290,13 +323,22 @@ export async function resyncWebPushSubscription(): Promise<void> {
     if (
       !("Notification" in window) ||
       !("serviceWorker" in navigator) ||
-      !("PushManager" in window) ||
-      Notification.permission !== "granted"
+      !("PushManager" in window)
     ) {
+      return;
+    }
+    if (Notification.permission !== "granted") {
+      // 권한을 거두었으면 켜려던 뜻도 거둔 것이다.
+      markEnabling(false);
       return;
     }
     const vapidKey = readVapidKey();
     if (!vapidKey) return;
+
+    if (isEnabling()) {
+      await subscribeThisDevice(vapidKey);
+      return;
+    }
 
     const registration = await getActiveRegistration();
     const existing = await registration?.pushManager.getSubscription();
@@ -372,6 +414,7 @@ export function watchNotificationPermission(onChange: () => void): () => void {
 }
 
 export async function disableWebPush(): Promise<void> {
+  markEnabling(false);
   if (!("serviceWorker" in navigator)) return;
   const registration = await getActiveRegistration();
   if (!registration) return;
@@ -395,10 +438,12 @@ async function getBrowserSubscription(): Promise<PushSubscription | null> {
 
 /** 이 브라우저의 구독만 끊는다. 탈퇴처럼 서버 행이 이미 지워져 RPC를 부를 수 없을 때 쓴다. */
 export async function unsubscribeWebPushLocally(): Promise<void> {
+  markEnabling(false);
   await (await getBrowserSubscription())?.unsubscribe();
 }
 
 export async function disconnectWebPushForLogout(): Promise<void> {
+  markEnabling(false);
   const subscription = await getBrowserSubscription();
   if (!subscription) return;
 

@@ -8,6 +8,7 @@ const { getSupabase, rpc } = vi.hoisted(() => ({
 vi.mock("~/shared/supabase/client", () => ({ getSupabase }));
 
 import {
+  disableWebPush,
   disconnectWebPushForLogout,
   enableWebPush,
   getPushSupport,
@@ -35,9 +36,15 @@ describe("Web Push configuration", () => {
       requestPermission,
     };
     const pushManager = class PushManager {};
+    const stored = new Map<string, string>();
     vi.stubGlobal("window", {
       Notification: notification,
       PushManager: pushManager,
+      localStorage: {
+        getItem: (key: string) => stored.get(key) ?? null,
+        setItem: (key: string, value: string) => stored.set(key, value),
+        removeItem: (key: string) => stored.delete(key),
+      },
     });
     vi.stubGlobal("Notification", notification);
     vi.stubGlobal("PushManager", pushManager);
@@ -506,6 +513,86 @@ describe("Web Push configuration", () => {
       await vi.advanceTimersByTimeAsync(2 * 60 * 1000);
 
       await settled;
+    });
+
+    describe("when turning Push on did not finish", () => {
+      async function grantAndTimeOut() {
+        const worker = stubPendingWorker();
+        requestPermission.mockImplementation(() => {
+          vi.stubGlobal("Notification", {
+            permission: "granted",
+            requestPermission,
+          });
+          return Promise.resolve("granted");
+        });
+        rpc.mockResolvedValue({ data: true, error: null });
+        const result = enableWebPush();
+        const settled = expect(result).rejects.toThrow();
+        await vi.advanceTimersByTimeAsync(2 * 60 * 1000);
+        await settled;
+        // 다음 실행에는 워커가 이미 활성화되어 있다.
+        getRegistration.mockResolvedValue(worker.activated);
+        return worker;
+      }
+
+      it("finishes at the next launch", async () => {
+        const { activated } = await grantAndTimeOut();
+
+        await resyncWebPushSubscription();
+
+        expect(activated.pushManager.subscribe).toHaveBeenCalledOnce();
+        expect(rpc).toHaveBeenCalledWith(
+          "register_my_web_push_subscription",
+          expect.objectContaining({
+            p_endpoint: "https://push.example/subscription",
+          }),
+        );
+      });
+
+      it("finishes only once", async () => {
+        const { activated } = await grantAndTimeOut();
+        await resyncWebPushSubscription();
+        activated.pushManager.getSubscription.mockResolvedValue(null);
+
+        await resyncWebPushSubscription();
+
+        expect(activated.pushManager.subscribe).toHaveBeenCalledOnce();
+      });
+
+      it("does not finish after Push was turned off in settings", async () => {
+        const { activated } = await grantAndTimeOut();
+
+        await disableWebPush();
+        await resyncWebPushSubscription();
+
+        expect(activated.pushManager.subscribe).not.toHaveBeenCalled();
+      });
+
+      it("does not finish after logging out", async () => {
+        const { activated } = await grantAndTimeOut();
+
+        await disconnectWebPushForLogout();
+        await resyncWebPushSubscription();
+
+        expect(activated.pushManager.subscribe).not.toHaveBeenCalled();
+      });
+
+      it("gives up once the permission is taken back", async () => {
+        const { activated } = await grantAndTimeOut();
+        vi.stubGlobal("Notification", {
+          permission: "default",
+          requestPermission,
+        });
+        await resyncWebPushSubscription();
+        vi.stubGlobal("Notification", {
+          permission: "granted",
+          requestPermission,
+        });
+
+        await resyncWebPushSubscription();
+
+        expect(activated.pushManager.subscribe).not.toHaveBeenCalled();
+      });
     });
 
     it("counts Push as off on this device", async () => {
