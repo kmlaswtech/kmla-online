@@ -381,6 +381,30 @@ function notifyAppBadgeOverwritten(windows) {
   }
 }
 
+/**
+ * 이미 받은 delivery가 다시 오면 그 카드를 소리 없이 다시 띄운다. `userVisibleOnly` 구독에서 아무것도
+ * 띄우지 않으면 브라우저가 기본 카드("백그라운드에서 업데이트됨")를 대신 띄우거나 WebKit이 구독을 끊는다.
+ * 같은 tag 카드를 교체하지 않고 쌓는 WebKit에서는 그 카드를 먼저 닫아 한 장으로 남긴다.
+ */
+async function showRepeatedCard(card, stacksSameTag) {
+  if (stacksSameTag) card.close();
+  await self.registration.showNotification(card.title, {
+    body: card.body,
+    icon: "/pwa-192x192.png",
+    badge: "/badge-96x96.png",
+    lang: "ko",
+    tag: card.tag,
+    renotify: false,
+    silent: true,
+    data: card.data,
+    navigate: cardAddress(
+      opensInbox(card.data)
+        ? "/noti"
+        : `/noti/open/${card.data.notificationId}`,
+    ),
+  });
+}
+
 async function showPush(data) {
   let payload;
   try {
@@ -414,13 +438,14 @@ async function showPush(data) {
     : payload.tag;
   const sameTagCards = await self.registration.getNotifications({ tag });
   // iOS에서는 같은 tag 카드가 여러 장일 수 있어, 재전달인지는 모든 카드에서 본다.
-  if (
-    sameTagCards.some(
-      (card) =>
-        isClickData(card.data) &&
-        card.data.deliveryIds.includes(payload.deliveryId),
-    )
-  ) {
+  const repeated = sameTagCards.find(
+    (card) =>
+      isClickData(card.data) &&
+      card.data.deliveryIds.includes(payload.deliveryId),
+  );
+  if (repeated) {
+    await showRepeatedCard(repeated, perNotification);
+    await syncAppBadge();
     return;
   }
   const existing = sameTagCards[0];
