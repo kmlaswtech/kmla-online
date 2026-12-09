@@ -57,15 +57,18 @@ const LATEST_ONLY_CATEGORIES = ["poke"];
 /**
  * 같은 tag로 다시 띄운 카드가 기존 카드를 교체하지 않고 하나 더 쌓이는 플랫폼인가(iOS·iPadOS의 WebKit).
  * 그런 곳에서 카테고리별로 누적하면 이전 카드는 그대로 남고, 새 카드는 `N개` 제목에 알림함 주소를 달고
- * 쌓여 어느 카드도 자기 알림을 열지 못한다. 그래서 Push마다 한 건짜리 카드를 띄우고 묶음은 OS 스택에 맡긴다.
- * iPadOS는 Mac으로 보고하므로 Chrome 계열이 아닌 WebKit 전부를 이쪽으로 본다. macOS Safari가 함께
- * 걸리지만, 한 건짜리 카드는 교체 여부와 관계없이 자기 알림을 연다.
+ * 쌓여 어느 카드도 자기 알림을 열지 못한다. 그래서 알림마다 카드를 따로 띄우고 묶음은 OS 스택에 맡긴다.
+ * iOS의 브라우저는 UA에 Chrome 계열 표시(`CriOS` 등)가 있어도 모두 WebKit이다. iPadOS는 Mac으로
+ * 보고하고 서비스 워커에서는 터치 지원으로 가를 수도 없어, Chrome 계열이 아닌 WebKit 전부를 이쪽으로
+ * 본다. 함께 걸리는 macOS Safari가 같은 tag 카드를 교체하더라도 카드의 tag가 알림마다 달라 이전 알림이
+ * 남는다.
  */
 function stacksSameTagCards() {
   const userAgent = self.navigator?.userAgent ?? "";
+  if (/iPhone|iPad|iPod/.test(userAgent)) return true;
   return (
     /AppleWebKit/.test(userAgent) &&
-    !/Chrome|Chromium|CriOS|Edg|Android/.test(userAgent)
+    !/Chrome|Chromium|Edg|Android/.test(userAgent)
   );
 }
 
@@ -404,9 +407,12 @@ async function showPush(data) {
     return;
   }
 
-  const sameTagCards = await self.registration.getNotifications({
-    tag: payload.tag,
-  });
+  const perNotification = stacksSameTagCards();
+  // 카테고리 tag를 접두어로 남긴다. 앱이 접두어로 카드를 찾아 닫는다(콕 찌르기).
+  const tag = perNotification
+    ? `${payload.tag}:${payload.notificationId}`
+    : payload.tag;
+  const sameTagCards = await self.registration.getNotifications({ tag });
   // iOS에서는 같은 tag 카드가 여러 장일 수 있어, 재전달인지는 모든 카드에서 본다.
   if (
     sameTagCards.some(
@@ -421,7 +427,7 @@ async function showPush(data) {
   const existingData = isClickData(existing?.data) ? existing.data : null;
 
   const latestOnly =
-    LATEST_ONLY_CATEGORIES.includes(payload.category) || stacksSameTagCards();
+    LATEST_ONLY_CATEGORIES.includes(payload.category) || perNotification;
   const previous = latestOnly || !existingData ? null : existingData;
   const deliveryIds = [...(previous?.deliveryIds ?? []), payload.deliveryId];
   const notificationIds = [
@@ -449,7 +455,7 @@ async function showPush(data) {
       // 본문이 한국어다. 화면 낭독기가 알림을 읽을 때 언어를 못 고르면 자모가 영어
       // 음성으로 나온다.
       lang: "ko",
-      tag: payload.tag,
+      tag,
       renotify: Boolean(existing) && payload.importance === "normal",
       data: {
         notificationId: payload.notificationId,

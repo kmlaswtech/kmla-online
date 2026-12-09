@@ -258,11 +258,14 @@ worker 안에서 직렬화한다. 처리한 delivery ID를 카드 data에 보관
 
 iOS·iPadOS의 WebKit은 같은 tag로 다시 띄운 카드를 교체하지 않고 하나 더 쌓는다(실기기 확인). 누적하면
 이전 카드는 남고 새 카드는 `N개` 제목과 알림함 주소(`navigate`)를 단 채 쌓여, 첫 카드 말고는 자기 알림을
-열지 못한다. 그래서 서비스 워커는 Chrome 계열이 아닌 WebKit user agent에서 모든 카테고리를 콕 찌르기처럼
-가장 최근 delivery 하나만 담아 띄우고, 묶음은 OS의 앱별 스택에 맡긴다. iPadOS는 Mac으로 보고하므로
-macOS Safari도 같은 경로를 탄다. 한 건짜리 카드는 교체 여부와 관계없이 자기 알림을 열므로 안전하다.
-tag는 카테고리 tag를 그대로 써, 앱이 tag 접두어로 카드를 찾아 닫는 경로(콕 찌르기)를 유지한다. 같은 tag
-카드가 여러 장일 수 있어 재전달 확인은 모든 카드의 delivery ID를 본다.
+열지 못한다. 그래서 서비스 워커는 iOS 기기(`iPhone`·`iPad`·`iPod`, UA의 브라우저 표시와 무관)와 Chrome
+계열이 아닌 WebKit user agent에서 모든 카테고리를 콕 찌르기처럼 가장 최근 delivery 하나만 담아 띄우고, 묶음은
+OS의 앱별 스택에 맡긴다. iPadOS는 Mac으로 보고하고 서비스 워커에서는 터치 지원으로 가를 수 없어 macOS
+Safari도 같은 경로를 탄다. macOS Safari가 같은 tag 카드를 교체하는지는 확인하지 못했으므로, 이 경로의
+tag는 카테고리 tag 뒤에 notification ID를 붙여(`<카테고리 tag>:<notification ID>`) 교체하는 플랫폼에서도
+다른 알림의 카드를 지우지 않게 한다. 같은 알림의 다음 Push(답글 집계)는 그 알림의 카드를 바꾼다. 카테고리
+tag를 접두어로 남겨 앱이 접두어로 카드를 찾아 닫는 경로(콕 찌르기)를 유지한다. iOS에서는 같은 tag 카드가
+여러 장일 수 있어 재전달 확인은 모든 카드의 delivery ID를 본다.
 
 알림 카드는 컬러 아이콘(`pwa-192x192.png`)과 함께 단색 badge(`badge-96x96.png`)를 지정하고
 `lang`을 `ko`로 둔다. Android 상태바와 잠금 화면은 컬러 아이콘이 아니라 알파 채널만 읽는

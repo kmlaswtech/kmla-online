@@ -446,7 +446,7 @@ describe("public push service worker", () => {
       "민버스 아일랜드",
       expect.objectContaining({
         body: "익명: 엄",
-        tag: validPayload.tag,
+        tag: `${validPayload.tag}:${second.notificationId}`,
         navigate: `https://kmla.example/noti/open/${second.notificationId}`,
       }),
     );
@@ -477,6 +477,65 @@ describe("public push service worker", () => {
       expect.objectContaining({
         navigate:
           "https://kmla.example/noti/open/028f3f14-9b9a-7c1d-a1b2-0123456789ab",
+      }),
+    );
+  });
+
+  // iPadOS와 구분할 수 없어 macOS Safari도 iOS 경로를 탄다. 그곳이 같은 tag 카드를 교체해도 이전
+  // 알림이 사라지지 않아야 한다.
+  it("keeps every notification on a WebKit platform that replaces same-tag cards", async () => {
+    const worker = loadPushWorker([], {
+      userAgent:
+        "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.5 Safari/605.1.15",
+    });
+    const second = {
+      ...validPayload,
+      notificationId: "028f3f14-9b9a-7c1d-a1b2-0123456789ab",
+      deliveryId: "028f3f15-40c7-7d25-b2c3-abcdef012345",
+    };
+
+    await worker.dispatch("push", { data: { json: () => validPayload } });
+    await worker.dispatch("push", { data: { json: () => second } });
+    // 같은 알림의 다음 Push(답글 집계)는 그 알림의 카드를 바꾼다.
+    await worker.dispatch("push", {
+      data: {
+        json: () => ({
+          ...second,
+          deliveryId: "038f3f15-40c7-7d25-b2c3-abcdef012345",
+        }),
+      },
+    });
+
+    expect(
+      worker.notifications.map((card) => card.data.notificationId),
+    ).toEqual([validPayload.notificationId, second.notificationId]);
+    expect(
+      worker.notifications.every((card) =>
+        card.tag.startsWith(`${validPayload.tag}:`),
+      ),
+    ).toBe(true);
+    expect(worker.setAppBadge).toHaveBeenLastCalledWith(2);
+  });
+
+  it("treats Chrome on iOS like iOS", async () => {
+    const worker = loadPushWorker([], {
+      userAgent:
+        "Mozilla/5.0 (iPhone; CPU iPhone OS 18_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) CriOS/138.0.0.0 Mobile/15E148 Safari/604.1",
+      stacksSameTag: true,
+    });
+    const second = {
+      ...validPayload,
+      notificationId: "028f3f14-9b9a-7c1d-a1b2-0123456789ab",
+      deliveryId: "028f3f15-40c7-7d25-b2c3-abcdef012345",
+    };
+
+    await worker.dispatch("push", { data: { json: () => validPayload } });
+    await worker.dispatch("push", { data: { json: () => second } });
+
+    expect(worker.showNotification).toHaveBeenLastCalledWith(
+      "새 알림",
+      expect.objectContaining({
+        navigate: `https://kmla.example/noti/open/${second.notificationId}`,
       }),
     );
   });
