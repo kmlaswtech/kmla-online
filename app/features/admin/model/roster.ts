@@ -3,15 +3,16 @@ import type { RosterMember } from "~/features/admin/model/types";
 
 export type RosterType = "all" | RosterMember["profile_type"];
 export type RosterSort = "name" | "cohort" | "approved";
+/** 정지 중과 복학생은 한 드롭다운에서 하나만 고른다. */
+export type RosterStatus = "all" | "suspended" | "returning";
 
 export interface RosterFilter {
   type: RosterType;
-  /** 기수. `null`이면 전체. */
+  /** 기수 그룹 키(`30`, 복학생은 `30.5`). `null`이면 전체. */
   group: string | null;
   query: string;
   sort: RosterSort;
-  /** 이용 정지 중인 사람만. */
-  suspendedOnly: boolean;
+  status: RosterStatus;
 }
 
 export interface RosterGroup {
@@ -29,9 +30,32 @@ export const ROSTER_TYPES: RosterType[] = [
 
 const collator = new Intl.Collator("ko");
 
-/** 기수가 없는 교직원은 어느 기수에도 묶이지 않는다. */
+export const ROSTER_STATUSES: RosterStatus[] = [
+  "all",
+  "suspended",
+  "returning",
+];
+
+/** 프로필 표기(`n.5기`)대로 복학생은 원래 기수 뒤의 반 기수다. 기수가 없는 교직원은 `null`. */
+function effectiveCohort(member: RosterMember): number | null {
+  if (member.cohort === null) return null;
+  return member.cohort + (member.is_returning_student ? 0.5 : 0);
+}
+
+/** 복학생은 원래 기수(`30`)와 섞이지 않게 `30.5` 그룹에 따로 묶는다. */
 function groupKey(member: RosterMember): string | null {
-  return member.cohort === null ? null : String(member.cohort);
+  const cohort = effectiveCohort(member);
+  return cohort === null ? null : String(cohort);
+}
+
+function matchesType(member: RosterMember, type: RosterType): boolean {
+  return type === "all" || member.profile_type === type;
+}
+
+function matchesStatus(member: RosterMember, status: RosterStatus): boolean {
+  if (status === "suspended") return member.is_suspended;
+  if (status === "returning") return member.is_returning_student;
+  return true;
 }
 
 export function rosterTypeCounts(
@@ -47,14 +71,33 @@ export function rosterTypeCounts(
   return counts;
 }
 
-/** 지금 고른 유형 안의 기수별 인원. 최신 기수부터. */
+/** 지금 고른 유형 안의 상태별 인원. */
+export function rosterStatusCounts(
+  members: RosterMember[],
+  type: RosterType,
+): Record<RosterStatus, number> {
+  const counts: Record<RosterStatus, number> = {
+    all: 0,
+    suspended: 0,
+    returning: 0,
+  };
+  for (const member of members) {
+    if (!matchesType(member, type)) continue;
+    for (const status of ROSTER_STATUSES)
+      if (matchesStatus(member, status)) counts[status] += 1;
+  }
+  return counts;
+}
+
+/** 지금 고른 유형과 상태 안의 기수별 인원. 최신 기수부터. 둘 다 고른 채 빈 기수를 고를 수 없게 그 안에서만 센다. */
 export function rosterGroups(
   members: RosterMember[],
   type: RosterType,
+  status: RosterStatus,
 ): RosterGroup[] {
   const counts = new Map<string, number>();
   for (const member of members) {
-    if (type !== "all" && member.profile_type !== type) continue;
+    if (!matchesType(member, type) || !matchesStatus(member, status)) continue;
     const key = groupKey(member);
     if (key === null) continue;
     counts.set(key, (counts.get(key) ?? 0) + 1);
@@ -68,13 +111,13 @@ export function rosterGroups(
 
 export function filterRoster(
   members: RosterMember[],
-  { type, group, query, sort, suspendedOnly }: RosterFilter,
+  { type, group, query, sort, status }: RosterFilter,
 ): RosterMember[] {
   const needle = query.trim().toLowerCase();
   const filtered = members.filter(
     (member) =>
-      (!suspendedOnly || member.is_suspended) &&
-      (type === "all" || member.profile_type === type) &&
+      matchesStatus(member, status) &&
+      matchesType(member, type) &&
       (group === null || groupKey(member) === group) &&
       (!needle ||
         member.name.toLowerCase().includes(needle) ||
@@ -86,7 +129,9 @@ export function filterRoster(
   return filtered.sort((a, b) => {
     if (sort === "cohort")
       // 최신 기수 먼저, 기수 없는 교직원은 뒤로.
-      return (b.cohort ?? -1) - (a.cohort ?? -1) || byName(a, b);
+      return (
+        (effectiveCohort(b) ?? -1) - (effectiveCohort(a) ?? -1) || byName(a, b)
+      );
     if (sort === "approved")
       return b.approved_at.localeCompare(a.approved_at) || byName(a, b);
     return byName(a, b);
@@ -100,6 +145,7 @@ const CSV_HEADER = [
   "공개 ID",
   "유형",
   "기수",
+  "복학생",
   "부서",
   "앱 관리자",
   "승인 시각",
@@ -114,7 +160,8 @@ export function rosterCsv(members: RosterMember[]): string {
     member.name,
     member.pub_id,
     formatProfileType(member.profile_type),
-    member.cohort === null ? "" : String(member.cohort),
+    groupKey(member) ?? "",
+    member.is_returning_student ? "예" : "",
     member.department ?? "",
     member.is_app_admin ? "예" : "",
     member.approved_at,

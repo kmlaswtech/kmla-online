@@ -1,6 +1,8 @@
 import { Form, Link } from "react-router";
 
 import { formatProfileType } from "~/features/admin/model/format";
+// 배럴(`~/features/profiles`)은 프로필 화면 컴포넌트까지 끌고 온다. 기수 표기만 필요하다.
+import { formatCohort } from "~/features/profiles/model/format";
 import type {
   AcceptedUser,
   AdminMember,
@@ -61,8 +63,11 @@ export function AdminPersonRow({
         </div>
         <p className="mt-1 text-xs text-muted-foreground">
           @{person.pub_id} · {formatProfileType(person.profile_type)} ·{" "}
-          {person.cohort ? `${person.cohort}기` : "기수 없음"} ·{" "}
-          {person.department ?? "부서 없음"}
+          {formatCohort(
+            person.cohort,
+            "is_returning_student" in person && person.is_returning_student,
+          ) ?? "기수 없음"}{" "}
+          · {person.department ?? "부서 없음"}
         </p>
       </div>
       {action}

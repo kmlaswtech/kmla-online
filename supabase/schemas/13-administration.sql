@@ -171,7 +171,7 @@ $$;
 
 ALTER FUNCTION "public"."admin_list_members"("p_query" "text", "p_limit" integer, "p_offset" integer, "p_admins_only" boolean) OWNER TO "postgres";
 
-CREATE OR REPLACE FUNCTION "public"."admin_list_roster"() RETURNS TABLE("profile_id" bigint, "pub_id" "text", "name" "text", "profile_type" "public"."profile_type", "cohort" smallint, "department" "text", "is_app_admin" boolean, "approved_at" timestamp with time zone, "is_suspended" boolean, "suspension_expires_at" timestamp with time zone)
+CREATE OR REPLACE FUNCTION "public"."admin_list_roster"() RETURNS TABLE("profile_id" bigint, "pub_id" "text", "name" "text", "profile_type" "public"."profile_type", "cohort" smallint, "department" "text", "is_app_admin" boolean, "approved_at" timestamp with time zone, "is_suspended" boolean, "suspension_expires_at" timestamp with time zone, "is_returning_student" boolean)
     LANGUAGE "plpgsql" STABLE SECURITY DEFINER
     SET "search_path" TO ''
     AS $$
@@ -183,7 +183,7 @@ begin
   select
     profile.id, profile.pub_id, profile.name, profile.type, profile.cohort,
     profile.department, profile.role = 'admin', profile.status_updated_at,
-    suspension.id is not null, suspension.expires_at
+    suspension.id is not null, suspension.expires_at, profile.is_returning_student
   from public.profiles as profile
   left join private.profile_suspensions as suspension
     on suspension.profile_id = profile.id
