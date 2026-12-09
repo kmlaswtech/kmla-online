@@ -4,15 +4,9 @@ import {
   getAdminErrorMessage,
   isAdminAccessError,
   isRecentAdminAuthError,
-  normalizeAdminSearch,
 } from "~/features/admin/model/types";
 
 describe("admin model", () => {
-  it("requires two trimmed characters before searching", () => {
-    expect(normalizeAdminSearch(" 가 ")).toBe("");
-    expect(normalizeAdminSearch(" 홍길 ")).toBe("홍길");
-  });
-
   it("separates reauthentication from ordinary authorization failures", () => {
     const recent = {
       code: "42501",

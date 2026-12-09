@@ -47,7 +47,7 @@ $$;
 
 ALTER FUNCTION "private"."require_recent_password_auth"() OWNER TO "postgres";
 
-CREATE OR REPLACE FUNCTION "public"."admin_list_accepted_users"("p_query" "text" DEFAULT NULL::"text", "p_limit" integer DEFAULT 50, "p_offset" integer DEFAULT 0, "p_managers_only" boolean DEFAULT false) RETURNS TABLE("profile_id" bigint, "pub_id" "text", "name" "text", "profile_type" "public"."profile_type", "cohort" smallint, "department" "text", "has_gongang_manage" boolean, "total_count" bigint)
+CREATE OR REPLACE FUNCTION "public"."admin_list_accepted_users"("p_query" "text" DEFAULT NULL::"text", "p_limit" integer DEFAULT 50, "p_offset" integer DEFAULT 0, "p_managers_only" boolean DEFAULT false) RETURNS TABLE("profile_id" bigint, "pub_id" "text", "name" "text", "profile_type" "public"."profile_type", "cohort" smallint, "department" "text", "has_gongang_manage" boolean, "total_count" bigint, "is_returning_student" boolean)
     LANGUAGE "plpgsql" STABLE SECURITY DEFINER
     SET "search_path" TO ''
     AS $$
@@ -67,7 +67,7 @@ begin
       where permission.profile_id = profile.id
         and permission.permission_key = 'gongang.manage'
     ),
-    count(*) over ()
+    count(*) over (), profile.is_returning_student
   from public.profiles as profile
   where profile.status = 'accepted'
     and profile.deleted_at is null
@@ -137,7 +137,7 @@ $$;
 
 ALTER FUNCTION "public"."admin_list_applications"("p_status" "public"."profile_status", "p_limit" integer, "p_offset" integer) OWNER TO "postgres";
 
-CREATE OR REPLACE FUNCTION "public"."admin_list_members"("p_query" "text" DEFAULT NULL::"text", "p_limit" integer DEFAULT 50, "p_offset" integer DEFAULT 0, "p_admins_only" boolean DEFAULT false) RETURNS TABLE("profile_id" bigint, "pub_id" "text", "name" "text", "profile_type" "public"."profile_type", "cohort" smallint, "department" "text", "is_app_admin" boolean, "is_self" boolean, "total_count" bigint)
+CREATE OR REPLACE FUNCTION "public"."admin_list_members"("p_query" "text" DEFAULT NULL::"text", "p_limit" integer DEFAULT 50, "p_offset" integer DEFAULT 0, "p_admins_only" boolean DEFAULT false) RETURNS TABLE("profile_id" bigint, "pub_id" "text", "name" "text", "profile_type" "public"."profile_type", "cohort" smallint, "department" "text", "is_app_admin" boolean, "is_self" boolean, "total_count" bigint, "is_returning_student" boolean)
     LANGUAGE "plpgsql" STABLE SECURITY DEFINER
     SET "search_path" TO ''
     AS $$
@@ -152,7 +152,7 @@ begin
   select
     profile.id, profile.pub_id, profile.name, profile.type, profile.cohort,
     profile.department, profile.role = 'admin', profile.auth_user_id = auth.uid(),
-    count(*) over ()
+    count(*) over (), profile.is_returning_student
   from public.profiles as profile
   where profile.status = 'accepted'
     and profile.deleted_at is null

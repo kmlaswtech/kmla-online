@@ -1,28 +1,18 @@
 import { DownloadIcon, MoreHorizontalIcon } from "lucide-react";
-import { useCallback, useMemo, useState } from "react";
+import { useCallback, useState } from "react";
 
 import { AdminPersonRow } from "~/features/admin/components/member-list";
 import { ProfileTypeDialog } from "~/features/admin/components/profile-type-dialog";
-import { SuspensionDialog } from "~/features/admin/components/suspension-dialog";
-import { formatProfileType } from "~/features/admin/model/format";
 import {
-  filterRoster,
-  isSuspendedNow,
-  ROSTER_STATUSES,
-  ROSTER_TYPES,
-  rosterCsv,
-  rosterGroups,
-  rosterStatusCounts,
-  rosterTypeCounts,
-  settleRosterSelection,
-  type RosterSort,
-  type RosterStatus,
-  type RosterType,
-} from "~/features/admin/model/roster";
+  RosterFilterBar,
+  RosterMoreButton,
+  useRosterFilter,
+} from "~/features/admin/components/roster-filter";
+import { SuspensionDialog } from "~/features/admin/components/suspension-dialog";
+import { isSuspendedNow, rosterCsv } from "~/features/admin/model/roster";
 import type { RosterMember } from "~/features/admin/model/types";
 // 배럴(`~/features/auth`)은 인증 화면 컴포넌트까지 끌고 온다. 표시 함수만 필요하다.
 import { describeSuspensionEnd } from "~/features/auth/model/suspension";
-import { useClientNow } from "~/shared/hooks/use-client-now";
 import { getKoreaDateIso } from "~/shared/lib/korea-date";
 import { Badge } from "~/shared/ui/badge";
 import { Button } from "~/shared/ui/button";
@@ -33,49 +23,6 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from "~/shared/ui/dropdown-menu";
-import { Input } from "~/shared/ui/input";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "~/shared/ui/select";
-
-/** 좁은 화면은 2열로 채우고, 넓은 화면은 한 줄에 내용 폭으로 둔다. */
-const TRIGGER = "w-full sm:w-auto sm:min-w-32";
-
-/** 한 번에 그리는 줄 수. 졸업생이 쌓이면 수천 명이 되므로 나머지는 `더 보기`로 잇는다. */
-const PAGE_SIZE = 200;
-
-const SORT_LABELS: Record<RosterSort, string> = {
-  name: "이름순",
-  cohort: "최신 기수순",
-  approved: "최근 승인순",
-};
-
-/** 네 드롭다운이 나란히 있어 `전체`만으로는 무엇의 전체인지 모른다. 트리거에 그대로 보이는 이름이다. */
-const TYPE_LABELS: Record<RosterType, string> = {
-  all: "모든 유형",
-  student: formatProfileType("student"),
-  alumni: formatProfileType("alumni"),
-  teacher: formatProfileType("teacher"),
-};
-
-const STATUS_LABELS: Record<RosterStatus, string> = {
-  all: "모든 상태",
-  suspended: "정지 중",
-  returning: "복학생",
-};
-
-/** `Select` 값은 `null`을 쓸 수 없어 기수 전체를 이 키로 둔다. 기수 키는 숫자라 겹치지 않는다. */
-const ALL_GROUPS = "all";
-
-function OptionCount({ count }: { count: number }) {
-  return (
-    <span className="ml-auto text-muted-foreground tabular-nums">{count}</span>
-  );
-}
 
 function suspensionLabel(member: RosterMember, now: number): string {
   const end = describeSuspensionEnd(member.suspension_expires_at, now);
@@ -148,52 +95,12 @@ function downloadCsv(members: RosterMember[]) {
 }
 
 export function RosterScreen({ members }: { members: RosterMember[] }) {
-  const [type, setType] = useState<RosterType>("all");
-  const [group, setGroup] = useState<string | null>(null);
-  const [query, setQuery] = useState("");
-  const [sort, setSort] = useState<RosterSort>("name");
-  const [limit, setLimit] = useState(PAGE_SIZE);
-  const [status, setStatus] = useState<RosterStatus>("all");
+  const filter = useRosterFilter(members);
+  const { now, visible } = filter;
   const [target, setTarget] = useState<RosterMember | null>(null);
   const [typeTarget, setTypeTarget] = useState<RosterMember | null>(null);
   const closeDialog = useCallback(() => setTarget(null), []);
   const closeTypeDialog = useCallback(() => setTypeTarget(null), []);
-  const now = useClientNow();
-
-  const typeCounts = useMemo(() => rosterTypeCounts(members), [members]);
-  // 유형·상태를 바꾸거나 마지막 정지가 끝나 고른 상태나 기수가 항목에서 빠지면 전체로 돌린다.
-  // 표시만 바꾸면 숨은 선택이 항목이 돌아올 때 되살아나므로 상태 자체를 렌더 중에 고친다.
-  const settled = useMemo(
-    () => settleRosterSelection(members, { type, status, group }, now),
-    [members, type, status, group, now],
-  );
-  if (settled.status !== status) setStatus(settled.status);
-  if (settled.group !== group) setGroup(settled.group);
-  const activeStatus = settled.status;
-  const activeGroup = settled.group;
-  const statusCounts = useMemo(
-    () => rosterStatusCounts(members, type, now),
-    [members, type, now],
-  );
-  const groups = useMemo(
-    () => rosterGroups(members, type, activeStatus, now),
-    [members, type, activeStatus, now],
-  );
-  const visible = useMemo(
-    () =>
-      filterRoster(
-        members,
-        {
-          type,
-          group: activeGroup,
-          query,
-          sort,
-          status: activeStatus,
-        },
-        now,
-      ),
-    [members, type, activeGroup, query, sort, activeStatus, now],
-  );
 
   return (
     <div className="px-0 py-4 md:px-4">
@@ -212,126 +119,13 @@ export function RosterScreen({ members }: { members: RosterMember[] }) {
             </Button>
           </div>
 
-          <Input
-            type="search"
-            value={query}
-            onChange={(event) => {
-              setQuery(event.target.value);
-              setLimit(PAGE_SIZE);
-            }}
-            placeholder="이름, 공개 ID 또는 부서"
-            aria-label="사용자 검색"
-            className="[&::-webkit-search-cancel-button]:appearance-none"
-          />
-
-          <div className="grid grid-cols-2 gap-2 sm:flex sm:flex-wrap">
-            <Select
-              value={type}
-              items={TYPE_LABELS}
-              onValueChange={(value) => {
-                if (!value) return;
-                setType(value);
-                setGroup(null);
-                setLimit(PAGE_SIZE);
-              }}
-            >
-              <SelectTrigger aria-label="사용자 유형" className={TRIGGER}>
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent alignItemWithTrigger={false} align="start">
-                {ROSTER_TYPES.map((value) => (
-                  <SelectItem key={value} value={value}>
-                    {TYPE_LABELS[value]}
-                    <OptionCount count={typeCounts[value]} />
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-
-            <Select
-              value={activeGroup ?? ALL_GROUPS}
-              items={{
-                [ALL_GROUPS]: "모든 기수",
-                ...Object.fromEntries(
-                  groups.map((item) => [item.key, item.label]),
-                ),
-              }}
-              // 기수가 하나뿐이어도 열어 두어야 조작 직후 잠겨 고장처럼 보이지 않는다. 고를 기수가 없을 때만 잠근다.
-              disabled={!groups.length}
-              onValueChange={(value) => {
-                setGroup(!value || value === ALL_GROUPS ? null : value);
-                setLimit(PAGE_SIZE);
-              }}
-            >
-              <SelectTrigger aria-label="기수" className={TRIGGER}>
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent alignItemWithTrigger={false} align="start">
-                <SelectItem value={ALL_GROUPS}>모든 기수</SelectItem>
-                {groups.map((item) => (
-                  <SelectItem key={item.key} value={item.key}>
-                    {item.label}
-                    <OptionCount count={item.count} />
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-
-            <Select
-              value={activeStatus}
-              items={STATUS_LABELS}
-              onValueChange={(value) => {
-                if (!value) return;
-                setStatus(value);
-                setLimit(PAGE_SIZE);
-              }}
-            >
-              <SelectTrigger aria-label="상태" className={TRIGGER}>
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent alignItemWithTrigger={false} align="start">
-                {ROSTER_STATUSES.map((value) => (
-                  <SelectItem
-                    key={value}
-                    value={value}
-                    disabled={value !== "all" && !statusCounts[value]}
-                  >
-                    {STATUS_LABELS[value]}
-                    <OptionCount count={statusCounts[value]} />
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-
-            <Select
-              value={sort}
-              items={SORT_LABELS}
-              onValueChange={(value) => {
-                if (value) setSort(value);
-              }}
-            >
-              <SelectTrigger aria-label="정렬" className={TRIGGER}>
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent alignItemWithTrigger={false} align="start">
-                {(Object.keys(SORT_LABELS) as RosterSort[]).map((value) => (
-                  <SelectItem key={value} value={value}>
-                    {SORT_LABELS[value]}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          </div>
-
-          <p className="text-sm text-muted-foreground" aria-live="polite">
-            {visible.length}명
-          </p>
+          <RosterFilterBar filter={filter} searchLabel="사용자 검색" />
         </CardHeader>
 
         <CardContent className="px-0">
           {visible.length ? (
             <ul>
-              {visible.slice(0, limit).map((member) => (
+              {filter.shown.map((member) => (
                 <AdminPersonRow
                   key={member.profile_id}
                   person={member}
@@ -368,16 +162,7 @@ export function RosterScreen({ members }: { members: RosterMember[] }) {
               조건에 맞는 사용자가 없습니다.
             </p>
           )}
-          {visible.length > limit ? (
-            <div className="flex justify-center px-4 pt-4">
-              <Button
-                variant="outline"
-                onClick={() => setLimit((current) => current + PAGE_SIZE)}
-              >
-                더 보기 ({visible.length - limit}명 남음)
-              </Button>
-            </div>
-          ) : null}
+          <RosterMoreButton filter={filter} />
         </CardContent>
       </Card>
       <SuspensionDialog
