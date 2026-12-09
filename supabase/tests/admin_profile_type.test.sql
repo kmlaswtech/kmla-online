@@ -1,7 +1,7 @@
 begin;
 
 create extension if not exists pgtap with schema extensions;
-select plan(14);
+select plan(15);
 
 -- 김관리(…098)가 앱 관리자다.
 insert into public.profiles (
@@ -83,6 +83,12 @@ select throws_ok(
   $$select public.admin_set_profile_type(pg_temp.profile_id('type-student'), 'teacher')$$,
   '22023', 'only students and alumni can change type',
   'nobody can be converted into a teacher'
+);
+-- NULL은 두 검사를 모두 NULL로 지나가 else 갈래에서 재학생이 된다.
+select throws_ok(
+  $$select public.admin_set_profile_type(pg_temp.profile_id('type-alumni'), null)$$,
+  '22023', 'only students and alumni can change type',
+  'a missing type is rejected instead of returning an alumnus to student'
 );
 select throws_ok(
   $$select public.admin_set_profile_type(pg_temp.profile_id('type-student'), 'student')$$,
