@@ -9,8 +9,10 @@ const mocks = vi.hoisted(() => ({
   enableWebPush: vi.fn(),
   getPushSupport: vi.fn(),
 }));
+const toast = vi.hoisted(() => Object.assign(vi.fn(), { error: vi.fn() }));
 
 vi.mock("~/features/notifications/data/push", () => mocks);
+vi.mock("~/shared/lib/toast", () => ({ toast }));
 
 describe("NotificationPermissionPrompt", () => {
   beforeEach(() => {
@@ -65,6 +67,24 @@ describe("NotificationPermissionPrompt", () => {
     await waitFor(() =>
       expect(screen.queryByText("알림을 켜시겠어요?")).not.toBeInTheDocument(),
     );
+  });
+
+  // 권한을 허용한 뒤의 실패는 다음 실행이 이어서 켠다. 창이 닫힌 지 한참 뒤 "다시 시도하라"고 하면 틀린 안내다.
+  it("켜기에 실패해도 창을 닫은 뒤에는 알리지 않는다", async () => {
+    mocks.enableWebPush.mockRejectedValue(
+      new Error("Service worker is not ready"),
+    );
+    vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const { user } = renderRoute(() => (
+      <NotificationPermissionPrompt profileId={42} />
+    ));
+
+    await user.click(await screen.findByRole("button", { name: "알림 받기" }));
+
+    await waitFor(() =>
+      expect(screen.queryByText("알림을 켜시겠어요?")).not.toBeInTheDocument(),
+    );
+    expect(toast.error).not.toHaveBeenCalled();
   });
 
   /**

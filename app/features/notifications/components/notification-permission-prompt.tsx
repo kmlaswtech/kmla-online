@@ -1,6 +1,5 @@
 import { BellRingIcon } from "lucide-react";
 import { useEffect, useState } from "react";
-import { toast } from "~/shared/lib/toast";
 
 import {
   enableWebPush,
@@ -96,8 +95,8 @@ export function NotificationPermissionPrompt({
         recordNotificationPromptHandled(profileId);
       }
     } catch (error) {
+      // 창은 이미 닫혔고, 권한을 허용한 뒤의 실패는 다음 실행이 이어서 켠다. 알리면 틀린 안내가 된다.
       console.error("Failed to enable Web Push", error);
-      toast.error("알림을 켜지 못했습니다. 알림 설정에서 다시 시도해 주세요.");
     }
   };
 

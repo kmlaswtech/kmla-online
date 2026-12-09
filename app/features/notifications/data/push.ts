@@ -181,13 +181,17 @@ async function registerLiveSubscription(
  * 권한을 허용한 뒤 구독을 마치기 전에 앱이 닫히거나 실패하면 권한만 남는다. 그 상태는 알림 설정에서 끈
  * 기기와 같아 보이므로, 켜는 중이라는 표시를 남겨 다음 실행의 `resyncWebPushSubscription()`이 이어서 켠다.
  */
-function markEnabling(enabling: boolean): void {
+/** 기록했으면 true다. 저장소를 쓸 수 없으면 이어서 켜지 못할 뿐 켜기는 막지 않는다. */
+function markEnabling(enabling: boolean): boolean {
   try {
-    if (enabling)
+    if (enabling) {
       window.localStorage.setItem(WEB_PUSH_ENABLING_STORAGE_KEY, "1");
-    else window.localStorage.removeItem(WEB_PUSH_ENABLING_STORAGE_KEY);
+    } else {
+      window.localStorage.removeItem(WEB_PUSH_ENABLING_STORAGE_KEY);
+    }
+    return true;
   } catch {
-    // 저장소를 쓸 수 없으면 이어서 켜지 못할 뿐이다.
+    return false;
   }
 }
 
@@ -199,10 +203,15 @@ function isEnabling(): boolean {
   }
 }
 
-/** 권한을 받은 기기를 구독하고 서버에 올린다. 끝나면 켜는 중 표시를 지운다. */
+/**
+ * 권한을 받은 기기를 구독하고 서버에 올린다. 끝나면 켜는 중 표시를 지운다. 활성화를 기다리는 사이 로그아웃·
+ * 탈퇴·끄기·다른 계정 로그인이 표시를 지웠으면 켜려던 사람이 떠난 것이라 구독하지 않고 false를 돌려준다.
+ * 표시를 기록하지 못했으면(`tracked`가 false) 사라졌는지 알 수 없으므로 확인하지 않는다.
+ */
 async function subscribeThisDevice(
   vapidKey: Uint8Array<ArrayBuffer>,
-): Promise<void> {
+  tracked: boolean,
+): Promise<boolean> {
   // `pushManager.subscribe()` rejects with AbortError unless the registration
   // has an *active* worker.
   const found = await findRegistration();
@@ -210,6 +219,7 @@ async function subscribeThisDevice(
     ? found
     : found && (await waitForReady(ACTIVATION_TIMEOUT_MS));
   if (!registration) throw new Error("Service worker is not ready");
+  if (tracked && !isEnabling()) return false;
   const existing = await registration.pushManager.getSubscription();
   const subscription = !existing
     ? await registration.pushManager.subscribe({
@@ -224,6 +234,7 @@ async function subscribeThisDevice(
     throw new Error("Push subscription was refused by the server");
   }
   markEnabling(false);
+  return true;
 }
 
 export async function getPushSupport(): Promise<PushSupport> {
@@ -307,9 +318,8 @@ export async function enableWebPush(): Promise<PushSupport> {
     return { state: "available", permission, subscribed: false };
   }
 
-  markEnabling(true);
-  await subscribeThisDevice(vapidKey);
-  return { state: "available", permission, subscribed: true };
+  const subscribed = await subscribeThisDevice(vapidKey, markEnabling(true));
+  return { state: "available", permission, subscribed };
 }
 
 /**
@@ -336,7 +346,7 @@ export async function resyncWebPushSubscription(): Promise<void> {
     if (!vapidKey) return;
 
     if (isEnabling()) {
-      await subscribeThisDevice(vapidKey);
+      await subscribeThisDevice(vapidKey, true);
       return;
     }
 

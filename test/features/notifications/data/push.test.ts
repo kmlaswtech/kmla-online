@@ -504,6 +504,26 @@ describe("Web Push configuration", () => {
       },
     );
 
+    it.each([
+      ["logging out", () => disconnectWebPushForLogout()],
+      ["turning Push off", () => disableWebPush()],
+    ])(
+      "does not subscribe when the user is gone by %s before activation",
+      async (_label, leave) => {
+        const { activated, activate } = stubPendingWorker();
+        requestPermission.mockResolvedValue("granted");
+        rpc.mockResolvedValue({ data: true, error: null });
+
+        const result = enableWebPush();
+        await vi.advanceTimersByTimeAsync(10_000);
+        await leave();
+        activate();
+
+        await expect(result).resolves.toMatchObject({ subscribed: false });
+        expect(activated.pushManager.subscribe).not.toHaveBeenCalled();
+      },
+    );
+
     it("gives up on a worker that never activates", async () => {
       stubPendingWorker();
       requestPermission.mockResolvedValue("granted");
