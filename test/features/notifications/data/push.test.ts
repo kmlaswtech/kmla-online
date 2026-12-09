@@ -414,11 +414,10 @@ describe("Web Push configuration", () => {
     await expect(support).resolves.toEqual({ state: "unsupported" });
   });
 
-  describe("while the first worker is still installing", () => {
+  describe("while the first worker is not active yet", () => {
     // 첫 방문의 워커는 앱 셸 전체를 한 파일씩 받은 뒤에야 활성화된다. 느린 회선에서는 수십 초다.
-    function stubInstallingWorker() {
-      const worker = new EventTarget() as EventTarget & { state: string };
-      worker.state = "installing";
+    // 그 전에도 `sw.js`를 받는 동안은 등록만 있고 워커 칸이 모두 비어 있다.
+    function stubPendingWorker({ scriptArrived = true } = {}) {
       const activated = {
         active: {},
         pushManager: {
@@ -439,20 +438,20 @@ describe("Web Push configuration", () => {
         activate = () => resolve(activated);
       });
       // `subscribe()` throws AbortError on this one, so it must not be used.
-      const installing = {
+      const pending = {
         active: null,
-        installing: worker,
+        installing: scriptArrived ? { state: "installing" } : null,
         waiting: null,
         pushManager: { getSubscription: vi.fn(), subscribe: vi.fn() },
       };
-      getRegistration.mockResolvedValue(installing);
+      getRegistration.mockResolvedValue(pending);
       vi.stubGlobal("navigator", {
         maxTouchPoints: 0,
         platform: "Win32",
         serviceWorker: { getRegistration, ready },
         userAgent: "test",
       });
-      return { worker, installing, activated, activate };
+      return { pending, activated, activate };
     }
 
     beforeEach(() => {
@@ -462,47 +461,61 @@ describe("Web Push configuration", () => {
     });
 
     it("offers Push as off rather than unsupported", async () => {
-      stubInstallingWorker();
+      const { pending } = stubPendingWorker();
 
-      const support = getPushSupport();
-      await vi.advanceTimersByTimeAsync(5000);
-
-      await expect(support).resolves.toEqual({
+      await expect(getPushSupport()).resolves.toEqual({
         state: "available",
         permission: "default",
         subscribed: false,
       });
+      expect(pending.pushManager.getSubscription).not.toHaveBeenCalled();
     });
 
-    it("subscribes once the worker activates, however long that takes", async () => {
-      const { installing, activated, activate } = stubInstallingWorker();
-      requestPermission.mockResolvedValue("granted");
-      rpc.mockResolvedValue({ data: true, error: null });
+    it.each([
+      ["while the worker installs", true],
+      ["before the worker script has arrived", false],
+    ])(
+      "subscribes once the worker activates when asked %s",
+      async (_label, scriptArrived) => {
+        const { pending, activated, activate } = stubPendingWorker({
+          scriptArrived,
+        });
+        requestPermission.mockResolvedValue("granted");
+        rpc.mockResolvedValue({ data: true, error: null });
 
-      const result = enableWebPush();
-      await vi.advanceTimersByTimeAsync(30_000);
-      activate();
+        const result = enableWebPush();
+        await vi.advanceTimersByTimeAsync(30_000);
+        activate();
 
-      await expect(result).resolves.toEqual({
-        state: "available",
-        permission: "granted",
-        subscribed: true,
-      });
-      expect(activated.pushManager.subscribe).toHaveBeenCalled();
-      expect(installing.pushManager.subscribe).not.toHaveBeenCalled();
-    });
+        await expect(result).resolves.toEqual({
+          state: "available",
+          permission: "granted",
+          subscribed: true,
+        });
+        expect(activated.pushManager.subscribe).toHaveBeenCalled();
+        expect(pending.pushManager.subscribe).not.toHaveBeenCalled();
+      },
+    );
 
-    it("fails instead of waiting forever when the install fails", async () => {
-      const { worker } = stubInstallingWorker();
+    it("gives up on a worker that never activates", async () => {
+      stubPendingWorker();
       requestPermission.mockResolvedValue("granted");
 
       const result = enableWebPush();
       const settled = expect(result).rejects.toThrow();
-      await vi.advanceTimersByTimeAsync(1000);
-      worker.state = "redundant";
-      worker.dispatchEvent(new Event("statechange"));
+      await vi.advanceTimersByTimeAsync(2 * 60 * 1000);
 
       await settled;
+    });
+
+    it("counts Push as off on this device", async () => {
+      vi.stubGlobal("Notification", {
+        permission: "granted",
+        requestPermission,
+      });
+      stubPendingWorker();
+
+      await expect(isWebPushOffOnThisDevice()).resolves.toBe(true);
     });
   });
 

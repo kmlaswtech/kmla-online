@@ -53,6 +53,20 @@ describe("NotificationPermissionPrompt", () => {
     );
   });
 
+  // 첫 방문에는 워커가 활성화될 때까지 구독이 수십 초 기다린다. 그동안 모달이 화면을 막으면 안 된다.
+  it("알림 받기를 누르면 구독이 끝나기를 기다리지 않고 창을 닫는다", async () => {
+    mocks.enableWebPush.mockReturnValue(new Promise(() => undefined));
+    const { user } = renderRoute(() => (
+      <NotificationPermissionPrompt profileId={42} />
+    ));
+
+    await user.click(await screen.findByRole("button", { name: "알림 받기" }));
+
+    await waitFor(() =>
+      expect(screen.queryByText("알림을 켜시겠어요?")).not.toBeInTheDocument(),
+    );
+  });
+
   /**
    * 회귀: 권한을 허용한 기기인데도 서버 구독 확인이 "아니오"로 오면 안내가 떴다. 앱을 열 때 빠진
    * 서버 기록을 다시 등록하는 동안이나 확인 요청이 실패한 경우다. 설정의 스위치는 켜져 있는데 안내가 떴다.

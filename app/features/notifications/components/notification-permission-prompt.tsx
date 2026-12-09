@@ -40,7 +40,6 @@ export function NotificationPermissionPrompt({
 }) {
   const [eligible, setEligible] = useState(false);
   const [dismissed, setDismissed] = useState(false);
-  const [pending, setPending] = useState(false);
   // 필수 업데이트·연결 끊김·새 버전·약관 동의 안내가 떠 있는 동안 미룬다(기능 명세 §3.7). 설치 안내는 이
   // 창을 보고 물러난다.
   const requiredUpdate = usePromptActive("required-update");
@@ -84,20 +83,21 @@ export function NotificationPermissionPrompt({
   };
 
   const enable = async () => {
-    setPending(true);
+    // 권한은 `enableWebPush()`가 첫 await 전에 묻는다. 그 뒤 구독은 첫 방문의 워커가 활성화될 때까지
+    // 수십 초 기다릴 수 있어, 모달이 그동안 화면을 막지 않게 바로 닫는다.
+    const enabling = enableWebPush();
+    setDismissed(true);
     try {
-      const result = await enableWebPush();
+      const result = await enabling;
       // 브라우저 권한 창을 그냥 닫았으면 넘긴 것과 같다. 알림함 카드가 다시 권한다.
       if (result.state === "available" && result.subscribed) {
         recordNotificationEnabled(profileId);
       } else {
         recordNotificationPromptHandled(profileId);
       }
-      setDismissed(true);
     } catch (error) {
       console.error("Failed to enable Web Push", error);
       toast.error("알림을 켜지 못했습니다. 알림 설정에서 다시 시도해 주세요.");
-      setPending(false);
     }
   };
 
@@ -107,7 +107,7 @@ export function NotificationPermissionPrompt({
       // 화면을 쓰던 손가락이 배경을 눌러 읽기 전에 닫히지 않게 한다. 나가려면 버튼을 누른다.
       disablePointerDismissal
       onOpenChange={(next) => {
-        if (!next && !pending) dismiss();
+        if (!next) dismiss();
       }}
     >
       <DialogContent className="sm:max-w-sm" showCloseButton={false}>
@@ -122,16 +122,11 @@ export function NotificationPermissionPrompt({
           </DialogDescription>
         </DialogHeader>
         <DialogFooter>
-          <Button
-            variant="ghost"
-            size="lg"
-            onClick={dismiss}
-            disabled={pending}
-          >
+          <Button variant="ghost" size="lg" onClick={dismiss}>
             나중에
           </Button>
-          <Button size="lg" onClick={() => void enable()} disabled={pending}>
-            {pending ? "설정 중" : "알림 받기"}
+          <Button size="lg" onClick={() => void enable()}>
+            알림 받기
           </Button>
         </DialogFooter>
       </DialogContent>

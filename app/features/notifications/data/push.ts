@@ -47,57 +47,37 @@ function readVapidKey(): Uint8Array<ArrayBuffer> | null {
 // `serviceWorker.ready` then never settles; without a bound the settings
 // clientLoader would stay pending forever with nothing to show the user.
 const REGISTRATION_LOOKUP_TIMEOUT_MS = 5000;
+// 첫 워커는 앱 셸 전체를 한 파일씩 받은 뒤에야 활성화된다. 요청당 40 ms 지연에서 20초를 넘었으므로
+// 아주 느린 회선까지 기다리되, 설치가 실패해 `ready`가 끝나지 않는 경우에는 끝을 둔다.
+const ACTIVATION_TIMEOUT_MS = 2 * 60 * 1000;
 
-/** 이 앱의 등록. 워커가 아직 설치 중일 수 있다. */
-async function findRegistration(): Promise<ServiceWorkerRegistration | null> {
-  const registration = await navigator.serviceWorker.getRegistration("/");
-  if (registration) return registration;
-  if (!import.meta.env.PROD) return null;
-
+/** `ready`를 정해진 시간까지만 기다린다. 넘기면 null이다. */
+async function waitForReady(
+  timeoutMs: number,
+): Promise<ServiceWorkerRegistration | null> {
   let timer: ReturnType<typeof setTimeout> | undefined;
   try {
-    const ready = await Promise.race([
+    return await Promise.race([
       navigator.serviceWorker.ready,
       new Promise<null>((resolve) => {
-        timer = setTimeout(() => resolve(null), REGISTRATION_LOOKUP_TIMEOUT_MS);
+        timer = setTimeout(() => resolve(null), timeoutMs);
       }),
     ]);
-    return (
-      ready ?? (await navigator.serviceWorker.getRegistration("/")) ?? null
-    );
   } finally {
     clearTimeout(timer);
   }
 }
 
-/**
- * `pushManager.subscribe()` rejects with AbortError unless the registration has
- * an *active* worker. 첫 설치는 앱 셸 전체를 한 파일씩 받은 뒤에야 끝나 느린 회선에서 수십 초가
- * 걸리므로 시간으로 끊지 않고, 설치가 실패해 워커가 폐기될 때만 포기한다.
- */
-async function waitForActiveRegistration(
-  registration: ServiceWorkerRegistration,
-): Promise<ServiceWorkerRegistration | null> {
-  if (registration.active) return registration;
-  const pending = registration.installing ?? registration.waiting;
-  if (!pending) return null;
-  const abandoned = new AbortController();
-  try {
-    return await Promise.race([
-      navigator.serviceWorker.ready,
-      new Promise<null>((resolve) => {
-        pending.addEventListener(
-          "statechange",
-          () => {
-            if (pending.state === "redundant") resolve(null);
-          },
-          { signal: abandoned.signal },
-        );
-      }),
-    ]);
-  } finally {
-    abandoned.abort();
-  }
+/** 이 앱의 등록. 워커가 아직 설치 중이거나, 워커 스크립트를 받는 중이라 워커가 하나도 없을 수 있다. */
+async function findRegistration(): Promise<ServiceWorkerRegistration | null> {
+  const registration = await navigator.serviceWorker.getRegistration("/");
+  if (registration) return registration;
+  if (!import.meta.env.PROD) return null;
+  return (
+    (await waitForReady(REGISTRATION_LOOKUP_TIMEOUT_MS)) ??
+    (await navigator.serviceWorker.getRegistration("/")) ??
+    null
+  );
 }
 
 /** 활성화된 등록만. 구독은 활성 워커에만 있으므로 설치 중이면 구독도 없다. */
@@ -244,8 +224,10 @@ export async function isWebPushOffOnThisDevice(): Promise<boolean> {
     return false;
   }
   if (Notification.permission !== "granted") return true;
-  const registration = await getActiveRegistration();
+  const registration = await findRegistration();
   if (!registration) return false;
+  // 활성화 전에는 구독이 있을 수 없다.
+  if (!registration.active) return true;
   return !(await registration.pushManager.getSubscription());
 }
 
@@ -275,8 +257,12 @@ export async function enableWebPush(): Promise<PushSupport> {
     return { state: "available", permission, subscribed: false };
   }
 
+  // `pushManager.subscribe()` rejects with AbortError unless the registration
+  // has an *active* worker.
   const found = await findRegistration();
-  const registration = found && (await waitForActiveRegistration(found));
+  const registration = found?.active
+    ? found
+    : found && (await waitForReady(ACTIVATION_TIMEOUT_MS));
   if (!registration) throw new Error("Service worker is not ready");
   const existing = await registration.pushManager.getSubscription();
   const subscription = !existing
