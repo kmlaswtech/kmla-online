@@ -38,8 +38,8 @@ select results_eq(
     where namespace.nspname = 'public'
       and procedure.proname like 'admin_%'
       and has_function_privilege('authenticated', procedure.oid, 'EXECUTE')$$,
-  array[16],
-  'authenticated clients can execute all sixteen admin RPCs'
+  array[17],
+  'authenticated clients can execute all seventeen admin RPCs'
 );
 select results_eq(
   $$select count(*)::integer

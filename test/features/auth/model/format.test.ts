@@ -40,6 +40,18 @@ describe("auth error format", () => {
     ).toBe("요청을 처리하지 못했습니다. 잠시 후 다시 시도해 주세요.");
   });
 
+  // 졸업한 기수는 졸업생으로 신청한다(§5.2). 서버만 오늘 날짜로 판정하므로 그 거절을 안내한다.
+  it("asks a graduated cohort to apply as alumni", () => {
+    expect(
+      getAuthErrorMessage({
+        code: "22023",
+        message: "graduated cohort cannot apply as student",
+      }),
+    ).toBe(
+      "이미 졸업한 기수입니다. 사용자 유형을 졸업생으로 바꿔 신청해 주세요.",
+    );
+  });
+
   it("falls back to a generic message for unknown failures", () => {
     expect(getAuthErrorMessage(new Error("boom"))).toBe(
       "요청을 처리하지 못했습니다. 잠시 후 다시 시도해 주세요.",

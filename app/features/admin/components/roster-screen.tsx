@@ -1,7 +1,8 @@
-import { DownloadIcon } from "lucide-react";
+import { DownloadIcon, MoreHorizontalIcon } from "lucide-react";
 import { useCallback, useMemo, useState } from "react";
 
 import { AdminPersonRow } from "~/features/admin/components/member-list";
+import { ProfileTypeDialog } from "~/features/admin/components/profile-type-dialog";
 import { SuspensionDialog } from "~/features/admin/components/suspension-dialog";
 import { formatProfileType } from "~/features/admin/model/format";
 import {
@@ -22,6 +23,12 @@ import { cn } from "~/shared/lib/utils";
 import { Badge } from "~/shared/ui/badge";
 import { Button } from "~/shared/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "~/shared/ui/card";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "~/shared/ui/dropdown-menu";
 import { Input } from "~/shared/ui/input";
 import { NativeSelect, NativeSelectOption } from "~/shared/ui/native-select";
 
@@ -52,6 +59,60 @@ function isSuspendedNow(member: RosterMember, now: number): boolean {
   );
 }
 
+/**
+ * 한 사용자에게 할 수 있는 관리. 앱 관리자는 정지할 수 없고(먼저 관리자에서 내려야 한다), 유형은
+ * 재학생과 졸업생 사이에서만 바꾼다(§16.12). 할 일이 없으면 메뉴를 두지 않는다.
+ */
+function MemberActions({
+  member,
+  suspended,
+  onSuspension,
+  onTypeChange,
+}: {
+  member: RosterMember;
+  suspended: boolean;
+  onSuspension: () => void;
+  onTypeChange: () => void;
+}) {
+  const canSuspend = suspended || !member.is_app_admin;
+  const canChangeType =
+    member.profile_type === "student" || member.profile_type === "alumni";
+  if (!canSuspend && !canChangeType) return null;
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger
+        render={
+          <Button
+            size="icon-sm"
+            variant="ghost"
+            className="text-muted-foreground"
+            aria-label={`${member.name} 관리`}
+          />
+        }
+      >
+        <MoreHorizontalIcon className="size-4" />
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="end">
+        {canChangeType ? (
+          <DropdownMenuItem onClick={onTypeChange}>
+            {member.profile_type === "student"
+              ? "졸업생으로 전환"
+              : "재학생으로 전환"}
+          </DropdownMenuItem>
+        ) : null}
+        {canSuspend ? (
+          <DropdownMenuItem
+            variant={suspended ? "default" : "destructive"}
+            onClick={onSuspension}
+          >
+            {suspended ? "정지 해제" : "정지"}
+          </DropdownMenuItem>
+        ) : null}
+      </DropdownMenuContent>
+    </DropdownMenu>
+  );
+}
+
 function downloadCsv(members: RosterMember[]) {
   const url = URL.createObjectURL(
     new Blob([rosterCsv(members)], { type: "text/csv;charset=utf-8" }),
@@ -71,7 +132,9 @@ export function RosterScreen({ members }: { members: RosterMember[] }) {
   const [limit, setLimit] = useState(PAGE_SIZE);
   const [suspendedOnly, setSuspendedOnly] = useState(false);
   const [target, setTarget] = useState<RosterMember | null>(null);
+  const [typeTarget, setTypeTarget] = useState<RosterMember | null>(null);
   const closeDialog = useCallback(() => setTarget(null), []);
+  const closeTypeDialog = useCallback(() => setTypeTarget(null), []);
   const now = useClientNow();
 
   const typeCounts = useMemo(() => rosterTypeCounts(members), [members]);
@@ -239,22 +302,17 @@ export function RosterScreen({ members }: { members: RosterMember[] }) {
                     </>
                   }
                   action={
-                    // 앱 관리자는 정지할 수 없다. 먼저 관리자에서 내려야 한다.
-                    member.is_app_admin &&
-                    !isSuspendedNow(member, now) ? null : (
-                      <Button
-                        variant="outline"
-                        size="sm"
-                        onClick={() =>
-                          setTarget({
-                            ...member,
-                            is_suspended: isSuspendedNow(member, now),
-                          })
-                        }
-                      >
-                        {isSuspendedNow(member, now) ? "정지 해제" : "정지"}
-                      </Button>
-                    )
+                    <MemberActions
+                      member={member}
+                      suspended={isSuspendedNow(member, now)}
+                      onSuspension={() =>
+                        setTarget({
+                          ...member,
+                          is_suspended: isSuspendedNow(member, now),
+                        })
+                      }
+                      onTypeChange={() => setTypeTarget(member)}
+                    />
                   }
                 />
               ))}
@@ -280,6 +338,11 @@ export function RosterScreen({ members }: { members: RosterMember[] }) {
         key={target?.profile_id ?? "closed"}
         member={target}
         onOpenChange={closeDialog}
+      />
+      <ProfileTypeDialog
+        key={`type-${typeTarget?.profile_id ?? "closed"}`}
+        member={typeTarget}
+        onOpenChange={closeTypeDialog}
       />
     </div>
   );

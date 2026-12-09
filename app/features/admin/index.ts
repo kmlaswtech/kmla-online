@@ -23,6 +23,7 @@ export {
   reviewApplications,
   setAppAdmin,
   setGongangManager,
+  setProfileType,
   setSchoolNoticeAccount,
   suspendProfile,
   syncSchoolNotices,

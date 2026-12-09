@@ -120,6 +120,18 @@ export function getAdminErrorMessage(error: unknown): string {
   if (message.includes("days must be between 1 and 180")) {
     return "기간은 1~180일로 입력해 주세요.";
   }
+  if (message.includes("student number required")) {
+    return "재학생으로 전환하려면 학번을 입력해 주세요.";
+  }
+  if (message.includes("profiles_student_number_format")) {
+    return "학번은 숫자 6자리여야 합니다.";
+  }
+  if (message.includes("profiles_student_number_key")) {
+    return "다른 사용자가 이미 쓰는 학번입니다.";
+  }
+  if (message.includes("profile type unchanged")) {
+    return "이미 바뀐 사용자입니다. 목록을 새로고침해 주세요.";
+  }
   if (message.includes("recent password authentication required")) {
     return "보안을 위해 현재 비밀번호를 다시 확인해 주세요.";
   }

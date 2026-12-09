@@ -1898,6 +1898,14 @@ export type Database = {
           profile_id: number
         }[]
       }
+      admin_set_profile_type: {
+        Args: {
+          p_profile_id: number
+          p_student_number?: string
+          p_type: Database["public"]["Enums"]["profile_type"]
+        }
+        Returns: undefined
+      }
       admin_set_school_notice_account: {
         Args: { p_login_id: string; p_password: string }
         Returns: undefined
@@ -4121,6 +4129,7 @@ export type Database = {
         | "comment_mentioned"
         | "poked"
         | "group_kind_changed"
+        | "profile_graduated"
       post_attachment_status: "pending" | "ready" | "deleted"
       post_identity: "identified" | "anonymous" | "staff"
       post_kind: "group" | "profile"
@@ -4334,6 +4343,7 @@ export const Constants = {
         "comment_mentioned",
         "poked",
         "group_kind_changed",
+        "profile_graduated",
       ],
       post_attachment_status: ["pending", "ready", "deleted"],
       post_identity: ["identified", "anonymous", "staff"],
