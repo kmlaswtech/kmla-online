@@ -54,6 +54,8 @@ function loadPushWorker(
     body?: string;
     data: Record<string, unknown>;
     tag: string;
+    // 테스트가 미리 넣어 두는 카드는 닫을 일이 없다.
+    close?: () => void;
   }[] = [];
   // 필터 없는 호출은 지금 떠 있는 카드 전부를 준다 — 뱃지 합계가 그 경로를 쓴다.
   const getNotifications = vi.fn((filter?: { tag: string }) =>
@@ -76,6 +78,10 @@ function loadPushWorker(
         body: options.body,
         data: options.data,
         tag: options.tag,
+        close() {
+          const index = notifications.indexOf(notification);
+          if (index !== -1) notifications.splice(index, 1);
+        },
       };
       if (existingIndex === -1 || stacksSameTag)
         notifications.push(notification);
@@ -540,7 +546,11 @@ describe("public push service worker", () => {
     );
   });
 
-  it("skips a repeated delivery on iOS even when it is not the first stacked card", async () => {
+  /**
+   * 카드를 띄우지 않은 push는 브라우저가 기본 카드를 대신 띄우거나 WebKit이 구독을 끊는다. iOS는 같은
+   * tag로 다시 띄우면 한 장 더 쌓으므로, 그 카드를 닫고 다시 띄운다.
+   */
+  it("shows a repeated delivery's card again quietly on iOS without stacking another", async () => {
     const worker = loadPushWorker([], {
       userAgent: IOS_USER_AGENT,
       stacksSameTag: true,
@@ -555,6 +565,15 @@ describe("public push service worker", () => {
     await worker.dispatch("push", { data: { json: () => second } });
     await worker.dispatch("push", { data: { json: () => second } });
 
+    expect(worker.showNotification).toHaveBeenCalledTimes(3);
+    expect(worker.showNotification).toHaveBeenLastCalledWith(
+      second.title,
+      expect.objectContaining({
+        renotify: false,
+        silent: true,
+        navigate: `https://kmla.example/noti/open/${second.notificationId}`,
+      }),
+    );
     expect(worker.notifications).toHaveLength(2);
   });
 
@@ -670,14 +689,19 @@ describe("public push service worker", () => {
     await worker.dispatch("push", { data: { json: () => secondPayload } });
     await worker.dispatch("push", { data: { json: () => validPayload } });
 
-    expect(worker.showNotification).toHaveBeenCalledTimes(2);
+    // 카드를 띄우지 않으면 브라우저가 기본 카드를 대신 띄운다. 떠 있던 카드를 그대로 조용히 다시 띄운다.
+    expect(worker.showNotification).toHaveBeenCalledTimes(3);
     expect(worker.showNotification).toHaveBeenLastCalledWith(
       "콘텐츠 알림 2개",
       expect.objectContaining({
         body: "또 다른 알림 — 확인할 새 알림이 있습니다.",
         data: expect.objectContaining({ count: 2 }),
+        renotify: false,
+        silent: true,
+        navigate: "https://kmla.example/noti",
       }),
     );
+    expect(worker.notifications).toHaveLength(1);
   });
 
   it("serializes concurrent pushes before updating a category card", async () => {

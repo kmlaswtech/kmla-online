@@ -247,7 +247,8 @@ handler는 `push`와 `notificationclick`을 처리한다. 높음 중요도는 no
 나눈다. 기존 알림은 `getNotifications()`로 읽어 최신 알림과 누적 개수로 교체하고(제목 `카테고리 알림 N개`, 본문
 `최신 제목 — 최신 본문`), 동시에 도착한 Push는
 worker 안에서 직렬화한다. 처리한 delivery ID를 카드 data에 보관해 순서가 뒤섞인 재전달도 중복 집계하지
-않는다. 카드 data에는 서로 다른 notification ID 목록(`notificationIds`)도 보관하고 개수는 이 목록으로 센다.
+않는다. 재전달이어도 카드는 띄운다. `userVisibleOnly` 구독에서 아무것도 띄우지 않으면 브라우저가 기본 카드를
+대신 띄우거나 WebKit이 구독을 끊으므로, 그 delivery가 담긴 카드를 그대로 소리 없이 다시 띄운다. 카드 data에는 서로 다른 notification ID 목록(`notificationIds`)도 보관하고 개수는 이 목록으로 센다.
 답글 집계 알림은 답글마다 delivery가 생기지만 notification은 하나라, delivery 수로 세면 알림 하나가 묶음이
 된다. 이 목록이 생기기 전에 띄운 카드는 몇 개의 알림인지 모르므로 delivery 수로 묶음 여부를 판단한다.
 한 건인 카드는 notification resolver를 열고, 둘 이상인 카드는 일반 알림함을 연다. 보통 중요도
@@ -265,7 +266,8 @@ Safari도 같은 경로를 탄다. macOS Safari가 같은 tag 카드를 교체�
 tag는 카테고리 tag 뒤에 notification ID를 붙여(`<카테고리 tag>:<notification ID>`) 교체하는 플랫폼에서도
 다른 알림의 카드를 지우지 않게 한다. 같은 알림의 다음 Push(답글 집계)는 그 알림의 카드를 바꾼다. 카테고리
 tag를 접두어로 남겨 앱이 접두어로 카드를 찾아 닫는 경로(콕 찌르기)를 유지한다. iOS에서는 같은 tag 카드가
-여러 장일 수 있어 재전달 확인은 모든 카드의 delivery ID를 본다.
+여러 장일 수 있어 재전달 확인은 모든 카드의 delivery ID를 본다. 재전달 카드를 다시 띄울 때는 한 장 더
+쌓이지 않도록 그 카드를 먼저 닫는다.
 
 알림 카드는 컬러 아이콘(`pwa-192x192.png`)과 함께 단색 badge(`badge-96x96.png`)를 지정하고
 `lang`을 `ko`로 둔다. Android 상태바와 잠금 화면은 컬러 아이콘이 아니라 알파 채널만 읽는
