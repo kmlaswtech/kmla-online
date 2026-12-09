@@ -30,9 +30,23 @@ const validClickData = {
   count: 1,
 };
 
+const IOS_USER_AGENT =
+  "Mozilla/5.0 (iPhone; CPU iPhone OS 18_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.5 Mobile/15E148 Safari/604.1";
+const ANDROID_USER_AGENT =
+  "Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/138.0.0.0 Mobile Safari/537.36";
+
 function loadPushWorker(
   clients: object[] = [],
-  { badging = true }: { badging?: boolean } = {},
+  {
+    badging = true,
+    userAgent = ANDROID_USER_AGENT,
+    stacksSameTag = false,
+  }: {
+    badging?: boolean;
+    userAgent?: string;
+    // iOS는 같은 tag로 다시 띄운 카드를 교체하지 않고 하나 더 쌓는다.
+    stacksSameTag?: boolean;
+  } = {},
 ) {
   const listeners = new Map<string, WorkerListener>();
   const notifications: {
@@ -63,7 +77,8 @@ function loadPushWorker(
         data: options.data,
         tag: options.tag,
       };
-      if (existingIndex === -1) notifications.push(notification);
+      if (existingIndex === -1 || stacksSameTag)
+        notifications.push(notification);
       else notifications[existingIndex] = notification;
       return Promise.resolve();
     },
@@ -86,7 +101,9 @@ function loadPushWorker(
     self: {
       location: { origin: "https://kmla.example" },
       // 데스크톱 Firefox처럼 Badging API가 없는 환경도 정상 경로다.
-      navigator: badging ? { setAppBadge, clearAppBadge } : {},
+      navigator: badging
+        ? { userAgent, setAppBadge, clearAppBadge }
+        : { userAgent },
       registration: {
         getNotifications,
         showNotification,
@@ -343,11 +360,163 @@ describe("public push service worker", () => {
       renotify: false,
       data: {
         notificationId: validPayload.notificationId,
+        notificationIds: [validPayload.notificationId],
         deliveryIds: [validPayload.deliveryId],
         count: 1,
       },
       navigate: `https://kmla.example/noti/open/${validPayload.notificationId}`,
     });
+  });
+
+  // 답글 집계 알림은 서버에서 한 알림으로 모이고 Push만 답글마다 나간다(기능 명세 §14.9).
+  it("opens a category card whose deliveries all belong to one notification as that notification", async () => {
+    const worker = loadPushWorker();
+    await worker.dispatch("push", { data: { json: () => validPayload } });
+    await worker.dispatch("push", {
+      data: {
+        json: () => ({
+          ...validPayload,
+          deliveryId: "028f3f15-40c7-7d25-b2c3-abcdef012345",
+          title: "박영희",
+          body: "내 댓글에 새 답글이 등록되었습니다.",
+        }),
+      },
+    });
+
+    expect(worker.notifications).toHaveLength(1);
+    expect(worker.showNotification).toHaveBeenLastCalledWith(
+      "박영희",
+      expect.objectContaining({
+        body: "내 댓글에 새 답글이 등록되었습니다.",
+        renotify: true,
+        navigate: `https://kmla.example/noti/open/${validPayload.notificationId}`,
+      }),
+    );
+    expect(worker.setAppBadge).toHaveBeenLastCalledWith(1);
+
+    await worker.dispatch("notificationclick", {
+      notification: { close: vi.fn(), data: worker.notifications[0]?.data },
+    });
+    expect(worker.openWindow).toHaveBeenCalledWith(
+      `/noti/open/${validPayload.notificationId}`,
+    );
+  });
+
+  it("keeps grouping a card shown before it recorded its notifications", async () => {
+    const worker = loadPushWorker();
+    worker.notifications.push({
+      title: "콘텐츠 알림 2개",
+      body: "새 알림 — 확인할 새 알림이 있습니다.",
+      tag: validPayload.tag,
+      data: {
+        notificationId: validPayload.notificationId,
+        deliveryIds: [
+          "038f3f15-40c7-7d25-b2c3-abcdef012345",
+          "048f3f15-40c7-7d25-b2c3-abcdef012345",
+        ],
+        count: 2,
+      },
+    });
+
+    await worker.dispatch("push", { data: { json: () => validPayload } });
+
+    expect(worker.showNotification).toHaveBeenLastCalledWith(
+      "콘텐츠 알림 3개",
+      expect.objectContaining({ navigate: "https://kmla.example/noti" }),
+    );
+  });
+
+  it("shows every iOS push on its own card that opens its own notification", async () => {
+    const worker = loadPushWorker([], {
+      userAgent: IOS_USER_AGENT,
+      stacksSameTag: true,
+    });
+    const second = {
+      ...validPayload,
+      notificationId: "028f3f14-9b9a-7c1d-a1b2-0123456789ab",
+      deliveryId: "028f3f15-40c7-7d25-b2c3-abcdef012345",
+      title: "민버스 아일랜드",
+      body: "익명: 엄",
+    };
+
+    await worker.dispatch("push", { data: { json: () => validPayload } });
+    await worker.dispatch("push", { data: { json: () => second } });
+
+    expect(worker.showNotification).toHaveBeenLastCalledWith(
+      "민버스 아일랜드",
+      expect.objectContaining({
+        body: "익명: 엄",
+        tag: validPayload.tag,
+        navigate: `https://kmla.example/noti/open/${second.notificationId}`,
+      }),
+    );
+    expect(worker.notifications.map((card) => card.data.count)).toEqual([1, 1]);
+    expect(worker.setAppBadge).toHaveBeenLastCalledWith(2);
+  });
+
+  it("treats iPadOS, which reports a Mac, like iOS", async () => {
+    const worker = loadPushWorker([], {
+      userAgent:
+        "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.5 Safari/605.1.15",
+      stacksSameTag: true,
+    });
+
+    await worker.dispatch("push", { data: { json: () => validPayload } });
+    await worker.dispatch("push", {
+      data: {
+        json: () => ({
+          ...validPayload,
+          notificationId: "028f3f14-9b9a-7c1d-a1b2-0123456789ab",
+          deliveryId: "028f3f15-40c7-7d25-b2c3-abcdef012345",
+        }),
+      },
+    });
+
+    expect(worker.showNotification).toHaveBeenLastCalledWith(
+      "새 알림",
+      expect.objectContaining({
+        navigate:
+          "https://kmla.example/noti/open/028f3f14-9b9a-7c1d-a1b2-0123456789ab",
+      }),
+    );
+  });
+
+  it("skips a repeated delivery on iOS even when it is not the first stacked card", async () => {
+    const worker = loadPushWorker([], {
+      userAgent: IOS_USER_AGENT,
+      stacksSameTag: true,
+    });
+    const second = {
+      ...validPayload,
+      notificationId: "028f3f14-9b9a-7c1d-a1b2-0123456789ab",
+      deliveryId: "028f3f15-40c7-7d25-b2c3-abcdef012345",
+    };
+
+    await worker.dispatch("push", { data: { json: () => validPayload } });
+    await worker.dispatch("push", { data: { json: () => second } });
+    await worker.dispatch("push", { data: { json: () => second } });
+
+    expect(worker.notifications).toHaveLength(2);
+  });
+
+  it("counts iOS cards of one aggregated notification once in the app badge", async () => {
+    const worker = loadPushWorker([], {
+      userAgent: IOS_USER_AGENT,
+      stacksSameTag: true,
+    });
+
+    await worker.dispatch("push", { data: { json: () => validPayload } });
+    await worker.dispatch("push", {
+      data: {
+        json: () => ({
+          ...validPayload,
+          deliveryId: "028f3f15-40c7-7d25-b2c3-abcdef012345",
+        }),
+      },
+    });
+
+    expect(worker.notifications).toHaveLength(2);
+    expect(worker.setAppBadge).toHaveBeenLastCalledWith(1);
   });
 
   it("replaces normal notifications by category and opens grouped cards in the inbox", async () => {
@@ -414,6 +583,7 @@ describe("public push service worker", () => {
         tag: pokeTag,
         data: {
           notificationId: poke.notificationId,
+          notificationIds: [poke.notificationId],
           deliveryIds: ["028f3f15-40c7-7d25-b2c3-abcdef012345"],
           count: 1,
         },
