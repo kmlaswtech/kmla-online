@@ -2,6 +2,7 @@ import { DownloadIcon, MoreHorizontalIcon } from "lucide-react";
 import { useCallback, useState } from "react";
 
 import { AdminPersonRow } from "~/features/admin/components/member-list";
+import { ProfileAcademicsDialog } from "~/features/admin/components/profile-academics-dialog";
 import { ProfileTypeDialog } from "~/features/admin/components/profile-type-dialog";
 import {
   RosterFilterBar,
@@ -30,19 +31,21 @@ function suspensionLabel(member: RosterMember, now: number): string {
 }
 
 /**
- * 한 사용자에게 할 수 있는 관리. 앱 관리자는 정지할 수 없고(먼저 관리자에서 내려야 한다), 유형은
- * 재학생과 졸업생 사이에서만 바꾼다(§16.12). 할 일이 없으면 메뉴를 두지 않는다.
+ * 한 사용자에게 할 수 있는 관리. 앱 관리자는 정지할 수 없고(먼저 관리자에서 내려야 한다), 학적 정보와
+ * 유형은 재학생과 졸업생만 고친다(교사는 학적 정보가 없다). 할 일이 없으면 메뉴를 두지 않는다.
  */
 function MemberActions({
   member,
   suspended,
   onSuspension,
   onTypeChange,
+  onAcademicsChange,
 }: {
   member: RosterMember;
   suspended: boolean;
   onSuspension: () => void;
   onTypeChange: () => void;
+  onAcademicsChange: () => void;
 }) {
   const canSuspend = suspended || !member.is_app_admin;
   const canChangeType =
@@ -63,6 +66,11 @@ function MemberActions({
         <MoreHorizontalIcon className="size-4" />
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end">
+        {canChangeType ? (
+          <DropdownMenuItem onClick={onAcademicsChange}>
+            학적 정보 수정
+          </DropdownMenuItem>
+        ) : null}
         {canChangeType ? (
           <DropdownMenuItem onClick={onTypeChange}>
             {member.profile_type === "student"
@@ -100,7 +108,11 @@ export function RosterScreen({ members }: { members: RosterMember[] }) {
   const [target, setTarget] = useState<RosterMember | null>(null);
   const [typeTarget, setTypeTarget] = useState<RosterMember | null>(null);
   const closeDialog = useCallback(() => setTarget(null), []);
+  const [academicsTarget, setAcademicsTarget] = useState<RosterMember | null>(
+    null,
+  );
   const closeTypeDialog = useCallback(() => setTypeTarget(null), []);
+  const closeAcademicsDialog = useCallback(() => setAcademicsTarget(null), []);
 
   return (
     <div className="px-0 py-4 md:px-4">
@@ -152,6 +164,7 @@ export function RosterScreen({ members }: { members: RosterMember[] }) {
                         })
                       }
                       onTypeChange={() => setTypeTarget(member)}
+                      onAcademicsChange={() => setAcademicsTarget(member)}
                     />
                   }
                 />
@@ -174,6 +187,11 @@ export function RosterScreen({ members }: { members: RosterMember[] }) {
         key={`type-${typeTarget?.profile_id ?? "closed"}`}
         member={typeTarget}
         onOpenChange={closeTypeDialog}
+      />
+      <ProfileAcademicsDialog
+        key={`academics-${academicsTarget?.profile_id ?? "closed"}`}
+        member={academicsTarget}
+        onOpenChange={closeAcademicsDialog}
       />
     </div>
   );
