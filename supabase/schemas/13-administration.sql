@@ -537,6 +537,82 @@ $$;
 
 ALTER FUNCTION "public"."admin_set_profile_type"("p_profile_id" bigint, "p_type" "public"."profile_type", "p_student_number" "text") OWNER TO "postgres";
 
+-- 전체 인원 목록은 학번을 싣지 않는다. 학적 정보 수정 대화상자를 열 때 그 한 사람의 값만 읽는다.
+CREATE OR REPLACE FUNCTION "public"."admin_get_profile_academics"("p_profile_id" bigint) RETURNS TABLE("cohort" smallint, "is_returning_student" boolean, "student_number" "text")
+    LANGUAGE "plpgsql" STABLE SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+begin
+  perform private.require_app_admin();
+
+  return query
+  select profile.cohort, profile.is_returning_student, profile.student_number
+  from public.profiles as profile
+  where profile.id = p_profile_id
+    and profile.status = 'accepted'
+    and profile.deleted_at is null
+    and profile.type in ('student', 'alumni');
+
+  if not found then
+    raise exception 'student or alumni profile required' using errcode = '22023';
+  end if;
+end;
+$$;
+
+ALTER FUNCTION "public"."admin_get_profile_academics"("p_profile_id" bigint) OWNER TO "postgres";
+
+-- 사용자가 직접 바꿀 수 없는 기수·학번과, 본인이 켜지 않은 복학생 여부를 앱 관리자가 바로잡는다.
+-- 기수와 복학생 여부는 함께 졸업 판정에 쓰이므로 세 값을 한 번에 교체한다. 유형은 바꾸지 않는다.
+CREATE OR REPLACE FUNCTION "public"."admin_set_profile_academics"("p_profile_id" bigint, "p_cohort" smallint, "p_is_returning_student" boolean, "p_student_number" "text" DEFAULT NULL::"text") RETURNS "void"
+    LANGUAGE "plpgsql" SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+declare
+  target public.profiles;
+  next_student_number text := nullif(btrim(coalesce(p_student_number, '')), '');
+begin
+  perform private.require_app_admin();
+  perform private.require_recent_password_auth();
+
+  -- 공식 그룹 멤버십 동기화가 트리거로 따라온다. 프로필 수정 RPC와 잠금 순서를 맞춘다.
+  perform private.lock_official_group_memberships();
+
+  select profile.*
+  into target
+  from public.profiles as profile
+  where profile.id = p_profile_id
+    and profile.status = 'accepted'
+    and profile.deleted_at is null
+    and profile.type in ('student', 'alumni')
+  for update;
+
+  if target.id is null then
+    raise exception 'student or alumni profile required' using errcode = '22023';
+  end if;
+  if p_cohort is null or p_is_returning_student is null then
+    raise exception 'invalid school record' using errcode = '22023';
+  end if;
+  if target.type = 'student' and next_student_number is null then
+    raise exception 'student number required' using errcode = '22023';
+  end if;
+  -- 재학생을 졸업한 기수에 두면 다음 졸업 전환까지 어긋난 채 남는다. 졸업생 전환을 먼저 하게 한다.
+  -- 졸업생은 막지 않는다: 유형 전환도 재학 중인 기수의 졸업생을 허용한다.
+  if target.type = 'student'
+    and p_cohort + p_is_returning_student::integer
+      < private.school_year_freshman_cohort((now() at time zone 'Asia/Seoul')::date) - 2 then
+    raise exception 'cohort already graduated' using errcode = '22023';
+  end if;
+
+  update public.profiles
+  set cohort = p_cohort,
+    is_returning_student = p_is_returning_student,
+    student_number = next_student_number
+  where id = target.id;
+end;
+$$;
+
+ALTER FUNCTION "public"."admin_set_profile_academics"("p_profile_id" bigint, "p_cohort" smallint, "p_is_returning_student" boolean, "p_student_number" "text") OWNER TO "postgres";
+
 CREATE OR REPLACE FUNCTION "public"."admin_lift_suspension"("p_profile_id" bigint) RETURNS bigint
     LANGUAGE "plpgsql" SECURITY DEFINER
     SET "search_path" TO ''
@@ -600,6 +676,12 @@ GRANT ALL ON FUNCTION "public"."admin_unblock_application"("p_profile_id" bigint
 
 REVOKE ALL ON FUNCTION "public"."admin_set_profile_type"("p_profile_id" bigint, "p_type" "public"."profile_type", "p_student_number" "text") FROM PUBLIC;
 GRANT ALL ON FUNCTION "public"."admin_set_profile_type"("p_profile_id" bigint, "p_type" "public"."profile_type", "p_student_number" "text") TO "authenticated";
+
+REVOKE ALL ON FUNCTION "public"."admin_get_profile_academics"("p_profile_id" bigint) FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."admin_get_profile_academics"("p_profile_id" bigint) TO "authenticated";
+
+REVOKE ALL ON FUNCTION "public"."admin_set_profile_academics"("p_profile_id" bigint, "p_cohort" smallint, "p_is_returning_student" boolean, "p_student_number" "text") FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."admin_set_profile_academics"("p_profile_id" bigint, "p_cohort" smallint, "p_is_returning_student" boolean, "p_student_number" "text") TO "authenticated";
 
 REVOKE ALL ON FUNCTION "public"."admin_suspend_profile"("p_profile_id" bigint, "p_reason" "text", "p_duration_days" integer) FROM PUBLIC;
 GRANT ALL ON FUNCTION "public"."admin_suspend_profile"("p_profile_id" bigint, "p_reason" "text", "p_duration_days" integer) TO "authenticated";

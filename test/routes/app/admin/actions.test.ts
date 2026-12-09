@@ -8,6 +8,7 @@ const mocks = vi.hoisted(() => ({
   suspendProfile: vi.fn(),
   liftSuspension: vi.fn(),
   setProfileType: vi.fn(),
+  setProfileAcademics: vi.fn(),
   refreshShellProfile: vi.fn(),
   shellProfileId: 1,
   recentError: new Error("recent"),
@@ -31,6 +32,7 @@ vi.mock("~/features/admin", () => ({
   rejectApplication: mocks.rejectApplication,
   setAppAdmin: mocks.setAppAdmin,
   setProfileType: mocks.setProfileType,
+  setProfileAcademics: mocks.setProfileAcademics,
   unblockApplication: vi.fn(),
 }));
 
@@ -246,6 +248,61 @@ describe("admin route actions", () => {
     expect(result).toMatchObject({ init: { status: 400 } });
     expect(mocks.reauthenticateWithPassword).not.toHaveBeenCalled();
     expect(mocks.setProfileType).not.toHaveBeenCalled();
+  });
+
+  it("confirms the password before correcting school records", async () => {
+    await membersAction({
+      request: postRequest({
+        intent: "set-academics",
+        profileId: "12",
+        cohort: "29",
+        returning: "on",
+        studentNumber: " 240029 ",
+        password: "pw",
+      }),
+    } as never);
+    expect(mocks.reauthenticateWithPassword).toHaveBeenCalledWith("pw");
+    expect(mocks.setProfileAcademics).toHaveBeenCalledWith(12, {
+      cohort: 29,
+      isReturningStudent: true,
+      studentNumber: "240029",
+    });
+
+    // 꺼진 체크박스는 폼에 실리지 않는다. 졸업생은 학번을 비울 수 있다.
+    await membersAction({
+      request: postRequest({
+        intent: "set-academics",
+        profileId: String(mocks.shellProfileId),
+        cohort: "29",
+        studentNumber: "",
+        password: "pw",
+      }),
+    } as never);
+    expect(mocks.setProfileAcademics).toHaveBeenLastCalledWith(
+      mocks.shellProfileId,
+      { cohort: 29, isReturningStudent: false, studentNumber: null },
+    );
+    // 자기 기수를 고치면 셸의 기수 표시와 메뉴를 바로 새로 읽는다.
+    expect(mocks.refreshShellProfile).toHaveBeenCalledOnce();
+  });
+
+  it("rejects a cohort outside 1 to 100 before asking for the password", async () => {
+    for (const cohort of ["0", "101", "29.5", ""]) {
+      const result = await membersAction({
+        request: postRequest({
+          intent: "set-academics",
+          profileId: "12",
+          cohort,
+          password: "pw",
+        }),
+      } as never);
+      expect(result).toMatchObject({
+        data: { error: "기수는 1~100으로 입력해 주세요." },
+        init: { status: 400 },
+      });
+    }
+    expect(mocks.reauthenticateWithPassword).not.toHaveBeenCalled();
+    expect(mocks.setProfileAcademics).not.toHaveBeenCalled();
   });
 
   it("confirms the password before lifting a suspension", async () => {

@@ -9,6 +9,7 @@ export { RosterScreen } from "~/features/admin/components/roster-screen";
 export { SchoolNoticeAccountScreen } from "~/features/admin/components/school-notice-account-screen";
 export { StorageCleanupScreen } from "~/features/admin/components/storage-cleanup-screen";
 export {
+  getProfileAcademics,
   getSchoolNoticeStatus,
   getStorageCleanupStatus,
   listAcceptedUsers,
@@ -23,6 +24,7 @@ export {
   reviewApplications,
   setAppAdmin,
   setGongangManager,
+  setProfileAcademics,
   setProfileType,
   setSchoolNoticeAccount,
   suspendProfile,

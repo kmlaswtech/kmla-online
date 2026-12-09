@@ -1775,6 +1775,14 @@ export type Database = {
         Args: { p_conversation_id: string; p_profile_ids: number[] }
         Returns: undefined
       }
+      admin_get_profile_academics: {
+        Args: { p_profile_id: number }
+        Returns: {
+          cohort: number
+          is_returning_student: boolean
+          student_number: string
+        }[]
+      }
       admin_lift_suspension: { Args: { p_profile_id: number }; Returns: number }
       admin_list_accepted_users: {
         Args: {
@@ -1900,6 +1908,15 @@ export type Database = {
           has_gongang_manage: boolean
           profile_id: number
         }[]
+      }
+      admin_set_profile_academics: {
+        Args: {
+          p_cohort: number
+          p_is_returning_student: boolean
+          p_profile_id: number
+          p_student_number?: string
+        }
+        Returns: undefined
       }
       admin_set_profile_type: {
         Args: {
