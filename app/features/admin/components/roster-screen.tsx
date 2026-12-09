@@ -7,11 +7,16 @@ import { SuspensionDialog } from "~/features/admin/components/suspension-dialog"
 import { formatProfileType } from "~/features/admin/model/format";
 import {
   filterRoster,
+  isSuspendedNow,
+  ROSTER_STATUSES,
   ROSTER_TYPES,
   rosterCsv,
   rosterGroups,
+  rosterStatusCounts,
   rosterTypeCounts,
+  settleRosterSelection,
   type RosterSort,
+  type RosterStatus,
   type RosterType,
 } from "~/features/admin/model/roster";
 import type { RosterMember } from "~/features/admin/model/types";
@@ -19,7 +24,6 @@ import type { RosterMember } from "~/features/admin/model/types";
 import { describeSuspensionEnd } from "~/features/auth/model/suspension";
 import { useClientNow } from "~/shared/hooks/use-client-now";
 import { getKoreaDateIso } from "~/shared/lib/korea-date";
-import { cn } from "~/shared/lib/utils";
 import { Badge } from "~/shared/ui/badge";
 import { Button } from "~/shared/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "~/shared/ui/card";
@@ -30,7 +34,16 @@ import {
   DropdownMenuTrigger,
 } from "~/shared/ui/dropdown-menu";
 import { Input } from "~/shared/ui/input";
-import { NativeSelect, NativeSelectOption } from "~/shared/ui/native-select";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "~/shared/ui/select";
+
+/** 좁은 화면은 2열로 채우고, 넓은 화면은 한 줄에 내용 폭으로 둔다. */
+const TRIGGER = "w-full sm:w-auto sm:min-w-32";
 
 /** 한 번에 그리는 줄 수. 졸업생이 쌓이면 수천 명이 되므로 나머지는 `더 보기`로 잇는다. */
 const PAGE_SIZE = 200;
@@ -41,22 +54,32 @@ const SORT_LABELS: Record<RosterSort, string> = {
   approved: "최근 승인순",
 };
 
-function typeLabel(type: RosterType): string {
-  return type === "all" ? "전체" : formatProfileType(type);
+/** 네 드롭다운이 나란히 있어 `전체`만으로는 무엇의 전체인지 모른다. 트리거에 그대로 보이는 이름이다. */
+const TYPE_LABELS: Record<RosterType, string> = {
+  all: "모든 유형",
+  student: formatProfileType("student"),
+  alumni: formatProfileType("alumni"),
+  teacher: formatProfileType("teacher"),
+};
+
+const STATUS_LABELS: Record<RosterStatus, string> = {
+  all: "모든 상태",
+  suspended: "정지 중",
+  returning: "복학생",
+};
+
+/** `Select` 값은 `null`을 쓸 수 없어 기수 전체를 이 키로 둔다. 기수 키는 숫자라 겹치지 않는다. */
+const ALL_GROUPS = "all";
+
+function OptionCount({ count }: { count: number }) {
+  return (
+    <span className="ml-auto text-muted-foreground tabular-nums">{count}</span>
+  );
 }
 
 function suspensionLabel(member: RosterMember, now: number): string {
   const end = describeSuspensionEnd(member.suspension_expires_at, now);
   return end ? `정지 중 · ${end.label}까지` : "정지 중 · 무기한";
-}
-
-/** 목록을 연 뒤 해제 시각이 지났으면 더는 정지 중이 아니다. 해제 대신 다시 정지할 수 있다. */
-function isSuspendedNow(member: RosterMember, now: number): boolean {
-  return (
-    member.is_suspended &&
-    (member.suspension_expires_at === null ||
-      Date.parse(member.suspension_expires_at) > now)
-  );
 }
 
 /**
@@ -130,7 +153,7 @@ export function RosterScreen({ members }: { members: RosterMember[] }) {
   const [query, setQuery] = useState("");
   const [sort, setSort] = useState<RosterSort>("name");
   const [limit, setLimit] = useState(PAGE_SIZE);
-  const [suspendedOnly, setSuspendedOnly] = useState(false);
+  const [status, setStatus] = useState<RosterStatus>("all");
   const [target, setTarget] = useState<RosterMember | null>(null);
   const [typeTarget, setTypeTarget] = useState<RosterMember | null>(null);
   const closeDialog = useCallback(() => setTarget(null), []);
@@ -138,32 +161,39 @@ export function RosterScreen({ members }: { members: RosterMember[] }) {
   const now = useClientNow();
 
   const typeCounts = useMemo(() => rosterTypeCounts(members), [members]);
-  const groups = useMemo(() => rosterGroups(members, type), [members, type]);
-  const suspendedCount = useMemo(
-    () => members.filter((member) => member.is_suspended).length,
-    [members],
+  // 유형·상태를 바꾸거나 마지막 정지가 끝나 고른 상태나 기수가 항목에서 빠지면 전체로 돌린다.
+  // 표시만 바꾸면 숨은 선택이 항목이 돌아올 때 되살아나므로 상태 자체를 렌더 중에 고친다.
+  const settled = useMemo(
+    () => settleRosterSelection(members, { type, status, group }, now),
+    [members, type, status, group, now],
   );
-  // 마지막 정지를 해제하면 필터 칩이 사라지므로, 걸린 채로 빈 목록에 갇히지 않게 함께 푼다.
-  const onlySuspended = suspendedOnly && suspendedCount > 0;
+  if (settled.status !== status) setStatus(settled.status);
+  if (settled.group !== group) setGroup(settled.group);
+  const activeStatus = settled.status;
+  const activeGroup = settled.group;
+  const statusCounts = useMemo(
+    () => rosterStatusCounts(members, type, now),
+    [members, type, now],
+  );
+  const groups = useMemo(
+    () => rosterGroups(members, type, activeStatus, now),
+    [members, type, activeStatus, now],
+  );
   const visible = useMemo(
     () =>
-      filterRoster(members, {
-        type,
-        group,
-        query,
-        sort,
-        suspendedOnly: onlySuspended,
-      }),
-    [members, type, group, query, sort, onlySuspended],
+      filterRoster(
+        members,
+        {
+          type,
+          group: activeGroup,
+          query,
+          sort,
+          status: activeStatus,
+        },
+        now,
+      ),
+    [members, type, activeGroup, query, sort, activeStatus, now],
   );
-
-  const chip = (selected: boolean) =>
-    cn(
-      "shrink-0 rounded-full border px-3 py-1 text-sm whitespace-nowrap transition-colors",
-      selected
-        ? "border-action bg-action text-action-foreground"
-        : "hover:bg-muted",
-    );
 
   return (
     <div className="px-0 py-4 md:px-4">
@@ -182,101 +212,117 @@ export function RosterScreen({ members }: { members: RosterMember[] }) {
             </Button>
           </div>
 
-          <div
-            role="group"
-            aria-label="사용자 유형"
-            className="flex gap-2 overflow-x-auto"
-          >
-            {ROSTER_TYPES.map((value) => (
-              <button
-                key={value}
-                type="button"
-                aria-pressed={type === value}
-                className={chip(type === value)}
-                onClick={() => {
-                  setType(value);
-                  setGroup(null);
-                  setLimit(PAGE_SIZE);
-                }}
-              >
-                {typeLabel(value)} {typeCounts[value]}
-              </button>
-            ))}
-            {suspendedCount ? (
-              <button
-                type="button"
-                aria-pressed={onlySuspended}
-                className={chip(onlySuspended)}
-                onClick={() => {
-                  setSuspendedOnly(!onlySuspended);
-                  setLimit(PAGE_SIZE);
-                }}
-              >
-                정지 중 {suspendedCount}
-              </button>
-            ) : null}
-          </div>
+          <Input
+            type="search"
+            value={query}
+            onChange={(event) => {
+              setQuery(event.target.value);
+              setLimit(PAGE_SIZE);
+            }}
+            placeholder="이름, 공개 ID 또는 부서"
+            aria-label="사용자 검색"
+            className="[&::-webkit-search-cancel-button]:appearance-none"
+          />
 
-          {groups.length > 1 ? (
-            <div
-              role="group"
-              aria-label="기수"
-              className="flex flex-wrap gap-1.5"
-            >
-              <button
-                type="button"
-                aria-pressed={group === null}
-                className={chip(group === null)}
-                onClick={() => {
-                  setGroup(null);
-                  setLimit(PAGE_SIZE);
-                }}
-              >
-                전체
-              </button>
-              {groups.map((item) => (
-                <button
-                  key={item.key}
-                  type="button"
-                  aria-pressed={group === item.key}
-                  className={chip(group === item.key)}
-                  onClick={() => {
-                    setGroup(group === item.key ? null : item.key);
-                    setLimit(PAGE_SIZE);
-                  }}
-                >
-                  {item.label}{" "}
-                  <span className="tabular-nums opacity-70">{item.count}</span>
-                </button>
-              ))}
-            </div>
-          ) : null}
-
-          <div className="flex gap-2">
-            <Input
-              type="search"
-              value={query}
-              onChange={(event) => {
-                setQuery(event.target.value);
+          <div className="grid grid-cols-2 gap-2 sm:flex sm:flex-wrap">
+            <Select
+              value={type}
+              items={TYPE_LABELS}
+              onValueChange={(value) => {
+                if (!value) return;
+                setType(value);
+                setGroup(null);
                 setLimit(PAGE_SIZE);
               }}
-              placeholder="이름, 공개 ID 또는 부서"
-              aria-label="사용자 검색"
-              className="[&::-webkit-search-cancel-button]:appearance-none"
-            />
-            <NativeSelect
-              value={sort}
-              onChange={(event) => setSort(event.target.value as RosterSort)}
-              aria-label="정렬"
-              className="shrink-0"
             >
-              {Object.entries(SORT_LABELS).map(([value, label]) => (
-                <NativeSelectOption key={value} value={value}>
-                  {label}
-                </NativeSelectOption>
-              ))}
-            </NativeSelect>
+              <SelectTrigger aria-label="사용자 유형" className={TRIGGER}>
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent alignItemWithTrigger={false} align="start">
+                {ROSTER_TYPES.map((value) => (
+                  <SelectItem key={value} value={value}>
+                    {TYPE_LABELS[value]}
+                    <OptionCount count={typeCounts[value]} />
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+
+            <Select
+              value={activeGroup ?? ALL_GROUPS}
+              items={{
+                [ALL_GROUPS]: "모든 기수",
+                ...Object.fromEntries(
+                  groups.map((item) => [item.key, item.label]),
+                ),
+              }}
+              // 기수가 하나뿐이어도 열어 두어야 조작 직후 잠겨 고장처럼 보이지 않는다. 고를 기수가 없을 때만 잠근다.
+              disabled={!groups.length}
+              onValueChange={(value) => {
+                setGroup(!value || value === ALL_GROUPS ? null : value);
+                setLimit(PAGE_SIZE);
+              }}
+            >
+              <SelectTrigger aria-label="기수" className={TRIGGER}>
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent alignItemWithTrigger={false} align="start">
+                <SelectItem value={ALL_GROUPS}>모든 기수</SelectItem>
+                {groups.map((item) => (
+                  <SelectItem key={item.key} value={item.key}>
+                    {item.label}
+                    <OptionCount count={item.count} />
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+
+            <Select
+              value={activeStatus}
+              items={STATUS_LABELS}
+              onValueChange={(value) => {
+                if (!value) return;
+                setStatus(value);
+                setLimit(PAGE_SIZE);
+              }}
+            >
+              <SelectTrigger aria-label="상태" className={TRIGGER}>
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent alignItemWithTrigger={false} align="start">
+                {ROSTER_STATUSES.map((value) => (
+                  <SelectItem
+                    key={value}
+                    value={value}
+                    disabled={value !== "all" && !statusCounts[value]}
+                  >
+                    {STATUS_LABELS[value]}
+                    <OptionCount count={statusCounts[value]} />
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+
+            <Select
+              value={sort}
+              items={SORT_LABELS}
+              onValueChange={(value) => {
+                if (value) setSort(value);
+              }}
+            >
+              <SelectTrigger aria-label="정렬" className={TRIGGER}>
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent alignItemWithTrigger={false} align="start">
+                {(Object.keys(SORT_LABELS) as RosterSort[]).map((value) => (
+                  <SelectItem key={value} value={value}>
+                    {SORT_LABELS[value]}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
           </div>
+
           <p className="text-sm text-muted-foreground" aria-live="polite">
             {visible.length}명
           </p>

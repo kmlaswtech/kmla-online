@@ -1,7 +1,7 @@
 begin;
 
 create extension if not exists pgtap with schema extensions;
-select plan(42);
+select plan(43);
 
 -- 시행 중인 약관 판. 날짜를 적어 두면 개정 때마다 테스트도 고쳐야 한다. 함수는 private라
 -- authenticated가 부를 수 없으므로 여기서 읽어 둔다.
@@ -192,6 +192,13 @@ select ok(
 select ok(
   not exists (select 1 from public.admin_list_roster() where pub_id = 'pending-third'),
   'the member roster excludes blocked applications'
+);
+reset role;
+update public.profiles set is_returning_student = true where pub_id = 'pending-second';
+set local role authenticated;
+select ok(
+  (select is_returning_student from public.admin_list_roster() where pub_id = 'pending-second'),
+  'the member roster shows who is a returning student'
 );
 
 reset role;

@@ -1841,6 +1841,7 @@ export type Database = {
           cohort: number
           department: string
           is_app_admin: boolean
+          is_returning_student: boolean
           is_suspended: boolean
           name: string
           profile_id: number
