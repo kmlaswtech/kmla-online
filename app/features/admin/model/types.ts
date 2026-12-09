@@ -79,11 +79,6 @@ export interface AdminActionResult {
   error?: string;
 }
 
-export function normalizeAdminSearch(value: string | null): string {
-  const query = value?.trim() ?? "";
-  return query.length >= 2 ? query : "";
-}
-
 export function isRecentAdminAuthError(error: unknown): boolean {
   return errorMessage(error).includes(
     "recent password authentication required",

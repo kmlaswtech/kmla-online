@@ -1787,6 +1787,7 @@ export type Database = {
           cohort: number
           department: string
           has_gongang_manage: boolean
+          is_returning_student: boolean
           name: string
           profile_id: number
           profile_type: Database["public"]["Enums"]["profile_type"]
@@ -1826,6 +1827,7 @@ export type Database = {
           cohort: number
           department: string
           is_app_admin: boolean
+          is_returning_student: boolean
           is_self: boolean
           name: string
           profile_id: number

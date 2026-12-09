@@ -33,5 +33,4 @@ export {
   getAdminErrorMessage,
   isAdminAccessError,
   isRecentAdminAuthError,
-  normalizeAdminSearch,
 } from "~/features/admin/model/types";

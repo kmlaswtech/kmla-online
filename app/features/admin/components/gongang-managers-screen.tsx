@@ -1,30 +1,38 @@
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { useFetcher } from "react-router";
 
-import {
-  AdminPersonRow,
-  AdminSearch,
-} from "~/features/admin/components/member-list";
+import { CandidatePicker } from "~/features/admin/components/candidate-picker";
+import { AdminPersonRow } from "~/features/admin/components/member-list";
 import type {
   AcceptedUser,
   AdminActionResult,
+  RosterMember,
 } from "~/features/admin/model/types";
 import { ConfirmDialog } from "~/shared/components/confirm-dialog";
 import { Badge } from "~/shared/ui/badge";
 import { Button } from "~/shared/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "~/shared/ui/card";
 
+/** 확인 창에 필요한 만큼. 현재 관리자와 후보(전체 인원 목록) 어느 쪽에서든 고른다. */
+type ManagerTarget = Pick<
+  AcceptedUser,
+  "profile_id" | "name" | "pub_id" | "has_gongang_manage"
+>;
+
 export function GongangManagersScreen({
   managers,
   candidates,
-  query,
 }: {
   managers: AcceptedUser[];
-  candidates: AcceptedUser[];
-  query: string;
+  candidates: RosterMember[];
 }) {
   const fetcher = useFetcher<AdminActionResult>();
-  const [target, setTarget] = useState<AcceptedUser | null>(null);
+  const [target, setTarget] = useState<ManagerTarget | null>(null);
+  // 후보는 전체 인원 목록이라 공강 권한을 모른다. 현재 관리자 명단으로 표시한다.
+  const managerIds = useMemo(
+    () => new Set(managers.map((manager) => manager.profile_id)),
+    [managers],
+  );
   const busy = fetcher.state !== "idle";
   const submit = () => {
     if (!target) return;
@@ -54,47 +62,25 @@ export function GongangManagersScreen({
           </Button>
         )}
       />
-      <Card className="rounded-none md:rounded-xl">
-        <CardHeader>
-          <CardTitle>관리자 후보 검색</CardTitle>
-          <AdminSearch query={query} label="공강 관리자 후보 검색" />
-        </CardHeader>
-        <CardContent className="px-0">
-          <ul>
-            {candidates.map((person) => (
-              <AdminPersonRow
-                key={person.profile_id}
-                person={person}
-                status={
-                  person.has_gongang_manage ? (
-                    <Badge variant="secondary">관리 중</Badge>
-                  ) : null
-                }
-                action={
-                  <Button
-                    size="sm"
-                    variant="outline"
-                    disabled={person.has_gongang_manage}
-                    onClick={() => setTarget(person)}
-                  >
-                    권한 부여
-                  </Button>
-                }
-              />
-            ))}
-          </ul>
-          {query && !candidates.length ? (
-            <p className="px-4 py-8 text-center text-sm text-muted-foreground">
-              검색 결과가 없습니다.
-            </p>
-          ) : null}
-          {!query ? (
-            <p className="px-4 py-8 text-center text-sm text-muted-foreground">
-              두 글자 이상 입력해 검색하세요.
-            </p>
-          ) : null}
-        </CardContent>
-      </Card>
+      <CandidatePicker
+        label="공강 관리자 후보"
+        candidates={candidates}
+        status={(person) =>
+          managerIds.has(person.profile_id) ? (
+            <Badge variant="secondary">관리 중</Badge>
+          ) : null
+        }
+        action={(person) => (
+          <Button
+            size="sm"
+            variant="outline"
+            disabled={managerIds.has(person.profile_id)}
+            onClick={() => setTarget({ ...person, has_gongang_manage: false })}
+          >
+            권한 부여
+          </Button>
+        )}
+      />
       {fetcher.data?.error ? (
         <p role="alert" className="px-4 text-sm text-destructive md:px-0">
           {fetcher.data.error}
