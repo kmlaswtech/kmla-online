@@ -10,6 +10,7 @@ import {
 } from "lucide-react";
 import { useLocation, useNavigation, useSearchParams } from "react-router";
 
+import { isSamePathUiOverlayNavigation } from "~/features/app-shell/model/navigation";
 import { GroupDetailHero } from "~/features/groups/components/group-detail-hero";
 import { GroupMembersPanel } from "~/features/groups/components/group-members-panel";
 import { GroupSettings } from "~/features/groups/components/group-settings";
@@ -111,10 +112,18 @@ export function GroupDetailScreen({
   const canCreatePost =
     isMember && (group.posting_policy === "members" || canCurate);
   const canViewMembers = isMember;
+  // 사진 뷰어 같은 오버레이를 여닫는 이동에 skeleton을 띄우면 더 불러온 목록이 언마운트돼 스크롤이
+  // 맨 위로 튄다.
   const tabNavigationPending =
     navigation.state === "loading" &&
     navigation.location?.pathname === location.pathname &&
-    navigation.location.search !== location.search;
+    navigation.location.search !== location.search &&
+    !isSamePathUiOverlayNavigation(
+      location.pathname,
+      location.search,
+      navigation.location.pathname,
+      navigation.location.search,
+    );
   const showTabSkeleton = useDelayedPending(tabNavigationPending);
   const visibleSearchParams =
     showTabSkeleton && navigation.location

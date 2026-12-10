@@ -193,10 +193,12 @@ export function refreshStaleGroupPosts(
     counts.dataUpdatedAt < posts.state.dataUpdatedAt ||
     counts.data[groupId]
   ) {
+    // 화면에 떠 있는 목록은 추측만으로 낡았다고 하지 않는다. 더 불러오면 목록이 새 글 수보다 늦어져
+    // 언제나 위 조건에 걸리고, 그대로 두면 이 그룹에 머무는 동안의 재검증마다 읽던 목록이 첫 페이지로 준다.
     for (const list of cache.findAll({
       queryKey: groupKeys.postLists(groupId),
     }))
-      list.invalidate();
+      if (list.getObserversCount() === 0) list.invalidate();
   }
 }
 
