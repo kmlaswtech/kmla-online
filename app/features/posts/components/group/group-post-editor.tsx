@@ -214,7 +214,10 @@ export function GroupPostEditor({
     // 본문만 폼 밖에서 온다 — Markdown 편집기는 네이티브 폼 필드가 아니라 ref에 싣는다.
     const nextValues: PostFormValues = {
       ...readPostForm(new FormData(event.currentTarget)),
-      body: normalizePostMarkdownSource(bodyRef.current),
+      // `bodyRef`는 편집기가 늦게 알려 준 값이라 붙여넣은 직후에는 그 내용이 빠져 있다.
+      body: normalizePostMarkdownSource(
+        bodyHandle.current?.getValue() ?? bodyRef.current,
+      ),
       mentions: mentionDraft.entries,
     };
     const nextErrors = validatePostForm(
@@ -370,9 +373,11 @@ export function GroupPostEditor({
                     mentionDraft.entries,
                   )}
                   onSelect={(candidates) => {
+                    // 번호는 본문에 남은 토큰을 보고 고른다. 늦게 온 `draftBody`로 고르면 방금
+                    // 붙여넣은 멘션의 번호를 다시 쓴다.
                     const assigned = mentionDraft.register(
                       candidates,
-                      draftBody,
+                      bodyHandle.current?.getValue() ?? draftBody,
                     );
                     bodyHandle.current?.insertMentions(
                       assigned.map(({ name, ordinal }) => ({

@@ -4,6 +4,7 @@ import {
   editorViewCtx,
   remarkStringifyOptionsCtx,
   rootCtx,
+  serializerCtx,
 } from "@milkdown/core";
 import { history, redoCommand, undoCommand } from "@milkdown/plugin-history";
 import { listener, listenerCtx } from "@milkdown/plugin-listener";
@@ -39,19 +40,20 @@ import {
   toggleStrikethroughCommand,
 } from "@milkdown/preset-gfm";
 import { Milkdown, MilkdownProvider, useEditor } from "@milkdown/react";
-import { toggleMark } from "@milkdown/prose/commands";
+import { splitBlock, toggleMark } from "@milkdown/prose/commands";
 import { redo, undo } from "@milkdown/prose/history";
 import {
   Fragment,
   Slice,
-  type Mark,
   type Node as ProseNode,
+  type Schema,
 } from "@milkdown/prose/model";
 import { Plugin, Selection } from "@milkdown/prose/state";
 import type { EditorView } from "@milkdown/prose/view";
 import {
   $command,
   $markSchema,
+  $nodeSchema,
   $prose,
   $remark,
   callCommand,
@@ -91,6 +93,7 @@ import {
   expandDeletionOverMentions,
   isMentionDeleteInput,
   isMentionHref,
+  mentionOrdinalFromHref,
   sanitizeMentionLabel,
   type DeletionRange,
 } from "~/features/posts/model/mentions";
@@ -142,8 +145,95 @@ const underlineSchema = $markSchema("underline", () => ({
   },
 }));
 
+/** mdast 노드 안의 글자만 잇는다. */
+function mdastText(node: { value?: unknown; children?: unknown }): string {
+  if (typeof node.value === "string") return node.value;
+  return Array.isArray(node.children)
+    ? node.children
+        .map((child) => mdastText(child as Parameters<typeof mdastText>[0]))
+        .join("")
+    : "";
+}
+
+const MENTION_NODE = "mention";
+
+/**
+ * 멘션은 저장할 때만 CommonMark 링크(`[@이름](m:<ordinal>)`)이고 편집기 안에서는 쪼갤 수 없는 노드다.
+ * link mark로 두면 이름 가운데에 글자를 넣거나 반쪽만 남길 수 있고, 그 조각도 주소가 `m:`이라
+ * 저장 때 `normalizeMentions()`가 이름을 되살려 고쳐 쓴 줄 아는 사람을 부른다.
+ * `source`는 복사한 편집기의 표식이다(`pastedMentions`). 저장 문법에는 나가지 않는다.
+ */
+const mentionSchema = $nodeSchema(MENTION_NODE, () => ({
+  group: "inline",
+  inline: true,
+  atom: true,
+  selectable: false,
+  attrs: {
+    ordinal: { default: 0 },
+    label: { default: "" },
+    source: { default: null },
+  },
+  leafText: (node) => `@${node.attrs.label as string}`,
+  parseDOM: [
+    {
+      tag: "span[data-mention]",
+      getAttrs: (dom) => {
+        const ordinal = mentionOrdinalFromHref(
+          `m:${dom.getAttribute("data-mention") ?? ""}`,
+        );
+        if (ordinal === null) return false;
+        return {
+          ordinal,
+          label: (dom.textContent ?? "").replace(/^@/, ""),
+          source: dom.getAttribute("data-mention-source"),
+        };
+      },
+    },
+  ],
+  toDOM: (node) => [
+    "span",
+    {
+      "data-mention": String(node.attrs.ordinal),
+      "data-mention-source": node.attrs.source as string | null,
+      contenteditable: "false",
+      // 읽기 화면의 멘션 칩(`MentionChip`)과 같은 모양. 칩은 링크라 본문 링크의 밑줄이 함께 붙는다.
+      class: "rounded-sm font-medium text-primary underline underline-offset-2",
+    },
+    `@${node.attrs.label as string}`,
+  ],
+  parseMarkdown: {
+    match: (node) =>
+      node.type === "link" &&
+      typeof node.url === "string" &&
+      isMentionHref(node.url),
+    runner: (state, node, type) => {
+      const label = mdastText(node);
+      // 서버는 `[@`로 시작하는 토큰만 멘션으로 센다. 옛 편집기가 남긴 반쪽(`[별](m:1)`)은 글자로 푼다.
+      if (!label.startsWith("@")) {
+        state.next(node.children);
+        return;
+      }
+      state.addNode(type, {
+        ordinal: mentionOrdinalFromHref(node.url as string),
+        label: label.slice(1),
+      });
+    },
+  },
+  toMarkdown: {
+    match: (node) => node.type.name === MENTION_NODE,
+    runner: (state, node) => {
+      state
+        .openNode("link", undefined, {
+          url: `m:${node.attrs.ordinal as number}`,
+        })
+        .addNode("text", undefined, `@${node.attrs.label as string}`)
+        .closeNode();
+    },
+  },
+}));
+
 // ProseMirror mark는 기본이 inclusive라 링크 끝에 이어 쓴 글자까지 링크가 된다. 링크는 대화창으로만
-// 걸므로 끝에서 자라지 않게 한다. 멘션도 link mark라 함께 끝이 닫힌다.
+// 걸므로 끝에서 자라지 않게 한다.
 const postLinkSchema = linkSchema.extendSchema((prev) => (ctx) => ({
   ...prev(ctx),
   inclusive: false,
@@ -171,6 +261,7 @@ const markdownSchema = [
   strongSchema,
   linkAttr,
   postLinkSchema,
+  mentionSchema,
   toggleEmphasisCommand,
   toggleStrongCommand,
   wrapInHeadingCommand,
@@ -200,6 +291,10 @@ const imeSafeShortcuts = $prose(
           if (event.isComposing || view.composing || event.keyCode === 229)
             return false;
           const mod = event.ctrlKey || event.metaKey;
+          // 편집기는 줄 하나를 문단 하나로 든다. Shift+Enter를 브라우저에 맡기면 hard break가 들어가
+          // `\`+줄바꿈으로 저장되고, 다시 열 때 그 역슬래시가 글자로 보인다.
+          if (event.key === "Enter" && event.shiftKey && !mod && !event.altKey)
+            return splitBlock(view.state, view.dispatch);
           if (!mod || event.altKey) return false;
           const key = event.key.toLowerCase();
 
@@ -238,30 +333,22 @@ const imeSafeShortcuts = $prose(
         // 줄바꿈 하나로 이어도 그대로 남는다.
         clipboardTextSerializer: (slice) =>
           slice.content.textBetween(0, slice.content.size, "\n", (leaf) =>
-            leaf.type.name === "hardbreak" ? "\n" : "",
+            leaf.type.name === "hardbreak"
+              ? "\n"
+              : leaf.type.name === MENTION_NODE
+                ? `@${leaf.attrs.label as string}`
+                : "",
           ),
       },
     }),
 );
 
-/** 본문의 멘션 링크 자리. 같은 멘션이 서식으로 쪼개진 글자 노드들은 한 자리로 잇는다. */
+/** 본문의 멘션 노드 자리. */
 function mentionRanges(doc: ProseNode): { start: number; end: number }[] {
-  const ranges: { start: number; end: number; href: string }[] = [];
+  const ranges: { start: number; end: number }[] = [];
   doc.descendants((node, pos) => {
-    if (!node.isText) return;
-    const href = node.marks.find(
-      (mark) =>
-        mark.type.name === "link" &&
-        typeof mark.attrs.href === "string" &&
-        isMentionHref(mark.attrs.href),
-    )?.attrs.href as string | undefined;
-    if (href === undefined) return;
-    const last = ranges.at(-1);
-    if (last?.end === pos && last.href === href) {
-      last.end = pos + node.nodeSize;
-      return;
-    }
-    ranges.push({ start: pos, end: pos + node.nodeSize, href });
+    if (node.type.name === MENTION_NODE)
+      ranges.push({ start: pos, end: pos + node.nodeSize });
   });
   return ranges;
 }
@@ -281,7 +368,7 @@ function deletionRange(view: EditorView, event: InputEvent): DeletionRange {
   return caretDeletionRange(view.state.selection, event.inputType);
 }
 
-/** 멘션은 한 덩어리로 지운다(`expandDeletionOverMentions()`). 반쪽만 남은 링크도 저장 때 `normalizeMentions()`가 이름을 되살려 지운 줄 아는 사람을 부른다. */
+/** 멘션은 한 덩어리로 지운다(`expandDeletionOverMentions()`). 편집할 수 없는 노드를 지우는 일을 브라우저에 맡기면 모바일 키보드마다 결과가 달라 여기서 직접 지운다. */
 const atomicMentions = $prose(
   () =>
     new Plugin({
@@ -305,38 +392,25 @@ const atomicMentions = $prose(
     }),
 );
 
-/** 조각 안 글자 노드의 mark를 바꾼다. `null`을 돌려주면 그 mark를 뺀다. */
-function mapTextMarks(
+/** 조각 안의 글자·잎 노드를 바꾼다. */
+function mapLeaves(
   fragment: Fragment,
-  map: (mark: Mark) => Mark | null,
+  map: (node: ProseNode) => ProseNode,
 ): Fragment {
   const children: ProseNode[] = [];
   fragment.forEach((node) => {
-    if (node.isText) {
-      children.push(
-        node.mark(
-          node.marks.flatMap((mark) => {
-            const next = map(mark);
-            return next ? [next] : [];
-          }),
-        ),
-      );
-    } else children.push(node.copy(mapTextMarks(node.content, map)));
+    children.push(
+      node.isLeaf ? map(node) : node.copy(mapLeaves(node.content, map)),
+    );
   });
   return Fragment.fromArray(children);
 }
 
-function isMentionMark(mark: Mark): boolean {
-  const href: unknown = mark.attrs.href;
-  return (
-    mark.type.name === "link" && typeof href === "string" && isMentionHref(href)
-  );
-}
-
 /**
- * 멘션 토큰의 ordinal은 그 글의 멘션 표 안에서만 뜻이 있다. 다른 글에서 복사한 `m:1`을 그대로
+ * 멘션의 ordinal은 그 글의 멘션 표 안에서만 뜻이 있다. 다른 글에서 복사한 1번을 그대로
  * 받으면 이 글의 1번 대상, 곧 엉뚱한 사람을 부르거나 저장 때 조용히 평문이 된다. 복사할 때 편집기
- * 표식을 link `title`에 실어 두고, 같은 편집기에서 온 멘션만 남기고 나머지는 평문 `@이름`으로 푼다.
+ * 표식을 `source`에 실어 두고, 같은 편집기에서 온 멘션만 남기고 나머지는 평문 `@이름`으로 푼다.
+ * 바깥 HTML의 `m:` 링크도 같은 이유로 링크를 걷는다.
  */
 const pastedMentions = $prose(() => {
   const source = `kmla-editor:${randomUUID()}`;
@@ -344,20 +418,39 @@ const pastedMentions = $prose(() => {
     props: {
       transformCopied: (slice) =>
         new Slice(
-          mapTextMarks(slice.content, (mark) =>
-            isMentionMark(mark)
-              ? mark.type.create({ ...mark.attrs, title: source })
-              : mark,
+          mapLeaves(slice.content, (node) =>
+            node.type.name === MENTION_NODE
+              ? node.type.create({ ...node.attrs, source }, null, node.marks)
+              : node,
           ),
           slice.openStart,
           slice.openEnd,
         ),
       transformPasted: (slice) =>
         new Slice(
-          mapTextMarks(slice.content, (mark) => {
-            if (!isMentionMark(mark)) return mark;
-            if (mark.attrs.title !== source) return null;
-            return mark.type.create({ ...mark.attrs, title: null });
+          mapLeaves(slice.content, (node) => {
+            if (node.type.name === MENTION_NODE)
+              return node.attrs.source === source
+                ? node.type.create(
+                    { ...node.attrs, source: null },
+                    null,
+                    node.marks,
+                  )
+                : node.type.schema.text(
+                    `@${node.attrs.label as string}`,
+                    node.marks,
+                  );
+            if (!node.isText) return node;
+            return node.mark(
+              node.marks.filter((mark) => {
+                const href: unknown = mark.attrs.href;
+                return !(
+                  mark.type.name === "link" &&
+                  typeof href === "string" &&
+                  isMentionHref(href)
+                );
+              }),
+            );
           }),
           slice.openStart,
           slice.openEnd,
@@ -365,6 +458,113 @@ const pastedMentions = $prose(() => {
     },
   });
 });
+
+/** 표를 행마다 한 줄, 칸 사이는 탭으로 바꾼다. 평문으로 붙인 표와 같은 모양이다. */
+function flattenPastedTables(html: string): string {
+  if (!/<table[\s>]/i.test(html)) return html;
+  const doc = new DOMParser().parseFromString(html, "text/html");
+  // 안쪽 표부터 푼다. 바깥 표를 먼저 풀면 안쪽 표가 문서에서 떨어져 나간다.
+  for (const table of Array.from(doc.querySelectorAll("table")).reverse()) {
+    const lines = doc.createDocumentFragment();
+    for (const row of Array.from(table.rows)) {
+      const line = doc.createElement("p");
+      Array.from(row.cells).forEach((cell, index) => {
+        if (index > 0) {
+          // 붙여넣기 파서는 공백을 하나로 접는다. 탭이 남도록 접지 않는 자리에 싣는다.
+          const tab = doc.createElement("span");
+          tab.style.whiteSpace = "pre";
+          tab.textContent = "\t";
+          line.append(tab);
+        }
+        line.append(...Array.from(cell.childNodes));
+      });
+      lines.append(line);
+    }
+    table.replaceWith(lines);
+  }
+  return doc.body.innerHTML;
+}
+
+/** 편집기는 줄 하나를 문단 하나로 든다. 붙여 넣은 hard break(`<br>`)도 문단으로 가른다 — 남겨 두면 `\`+줄바꿈으로 저장되어 다시 열 때 역슬래시가 글자로 보인다. */
+function splitAtHardBreaks(slice: Slice, schema: Schema): Slice {
+  let found = false;
+  slice.content.descendants((node) => {
+    if (node.type.name === "hardbreak") found = true;
+    return !found;
+  });
+  if (!found) return slice;
+
+  const split = (
+    content: Fragment,
+    make: (content: Fragment) => ProseNode,
+  ): ProseNode[] => {
+    const lines: ProseNode[][] = [[]];
+    content.forEach((child) => {
+      if (child.type.name === "hardbreak") lines.push([]);
+      else lines.at(-1)!.push(child);
+    });
+    // 줄 끝의 `<br>`은 새 줄이 아니라 그 줄의 끝이다.
+    if (lines.length > 1 && lines.at(-1)!.length === 0) lines.pop();
+    return lines.map((line) => make(Fragment.fromArray(line)));
+  };
+
+  const children: ProseNode[] = [];
+  slice.content.forEach((node) => children.push(node));
+  if (children.every((node) => node.isInline)) {
+    const paragraph = schema.nodes.paragraph;
+    return new Slice(
+      Fragment.fromArray(
+        split(slice.content, (content) => paragraph.create(null, content)),
+      ),
+      1,
+      1,
+    );
+  }
+  return new Slice(
+    Fragment.fromArray(
+      children.flatMap((node) =>
+        node.isTextblock
+          ? split(node.content, (content) => node.copy(content))
+          : [node],
+      ),
+    ),
+    slice.openStart,
+    slice.openEnd,
+  );
+}
+
+/** 붙여넣기에서 편집기가 못 담는 구조(표, 빈 줄, hard break)를 줄 단위로 남긴다. */
+const pastedLines = $prose(
+  () =>
+    new Plugin({
+      props: {
+        transformPastedHTML: flattenPastedTables,
+        transformPasted: (slice, view) =>
+          splitAtHardBreaks(slice, view.state.schema),
+        // 기본 처리는 연속한 줄바꿈을 하나로 봐 빈 줄을 버린다. 줄마다 문단을 만들어 빈 줄을 빈 문단으로 남긴다.
+        clipboardTextParser(text, $context, _plain, view) {
+          const { schema } = view.state;
+          const marks = $context.marks();
+          const lines = text
+            .replace(/\r\n?/g, "\n")
+            .replace(/^\n+|\n+$/g, "")
+            .split("\n");
+          return new Slice(
+            Fragment.fromArray(
+              lines.map((line) =>
+                schema.nodes.paragraph.create(
+                  null,
+                  line ? schema.text(line, marks) : null,
+                ),
+              ),
+            ),
+            1,
+            1,
+          );
+        },
+      },
+    }),
+);
 
 export default function DesktopMarkdownEditor({
   initialValue,
@@ -401,6 +601,8 @@ function EditorSurface({
   className?: string;
 }) {
   const input = useRef<HTMLInputElement>(null);
+  // 편집기가 뜨기 전에 값을 물으면 돌려줄, 마지막으로 알린 본문.
+  const notified = useRef<string | null>(null);
   const lastValue = useRef(
     toMilkdownMarkdown(sanitizePostMarkdown(initialValue)),
   );
@@ -423,6 +625,7 @@ function EditorSurface({
           }));
           ctx.get(listenerCtx).markdownUpdated((_ctx, markdown) => {
             const safe = sanitizePostMarkdown(fromPostEditorMarkdown(markdown));
+            notified.current = safe;
             if (input.current) input.current.value = safe;
             onValueChangeRef.current?.(safe);
           });
@@ -432,6 +635,7 @@ function EditorSurface({
         .use(imeSafeShortcuts)
         .use(atomicMentions)
         .use(pastedMentions)
+        .use(pastedLines)
         .use(listener),
     [],
   );
@@ -442,20 +646,31 @@ function EditorSurface({
     get()?.action(command);
   };
 
-  // 멘션은 CommonMark 링크로 저장하므로(`model/mentions.ts`) link mark로 넣는다. 원문을 글자로 넣으면 WYSIWYG이 다시 링크로 읽지 않는다.
   useImperativeHandle(
     handleRef,
     () => ({
+      getValue() {
+        try {
+          const markdown = get()?.action((ctx) =>
+            ctx.get(serializerCtx)(ctx.get(editorViewCtx).state.doc),
+          );
+          if (markdown !== undefined)
+            return sanitizePostMarkdown(fromPostEditorMarkdown(markdown));
+        } catch {
+          // 편집기가 아직 뜨지 않았다. 마지막으로 알린 값을 돌려준다.
+        }
+        return notified.current ?? sanitizePostMarkdown(initialValue);
+      },
       insertMentions(mentions: { label: string; ordinal: number }[]) {
         if (mentions.length === 0) return;
         get()?.action((ctx) => {
           const view = ctx.get(editorViewCtx);
           const { state, dispatch } = view;
-          // 뒤에 이어 쓸 때 링크 안으로 빨려 들어가지 않도록 멘션마다 mark 없는 공백을 함께 넣는다.
+          // 편집할 수 없는 노드 바로 뒤는 캐럿이 잡히지 않는 브라우저가 있어 멘션마다 공백을 함께 넣는다.
           const nodes = mentions.flatMap(({ label, ordinal }) => [
-            state.schema.text(`@${sanitizeMentionLabel(label)}`, [
-              postLinkSchema.type(ctx).create({ href: `m:${ordinal}` }),
-            ]),
+            mentionSchema
+              .type(ctx)
+              .create({ ordinal, label: sanitizeMentionLabel(label) }),
             state.schema.text(" "),
           ]);
           const { from, to } = state.selection;
@@ -464,7 +679,7 @@ function EditorSurface({
         });
       },
     }),
-    [get],
+    [get, initialValue],
   );
   // 창이 뜨면 편집기 포커스가 빠지므로 열 때의 선택 범위를 들고 있다가 그 자리에 넣는다.
   const [linkDraft, setLinkDraft] = useState<
@@ -481,9 +696,7 @@ function EditorSurface({
         from,
         to,
         text: state.doc.textBetween(from, to, " "),
-        // 멘션도 link mark라 그 주소(`m:`)는 채우지 않는다.
-        href:
-          typeof current === "string" && !isMentionHref(current) ? current : "",
+        href: typeof current === "string" ? current : "",
       });
     });
   };
@@ -503,19 +716,10 @@ function EditorSurface({
       const tr = state.tr;
       let end: number;
       if (from < to && text === draft.text) {
-        // 고른 글자에는 mark만 더해 굵게·기울임 같은 서식을 지킨다. 멘션도 link mark라 덮으면
-        // 멘션이 주소 링크로 바뀌어 사라지므로, 멘션이 아닌 글자에만 건다.
+        // 고른 글자에는 mark만 더해 굵게·기울임 같은 서식을 지킨다. 멘션 노드에는 걸지 않는다 —
+        // 링크 안의 멘션은 저장 문법으로 쓸 수 없다.
         state.doc.nodesBetween(from, to, (node, pos) => {
           if (!node.isText) return;
-          const isMention = node.marks.some((existing) => {
-            const href: unknown = existing.attrs.href;
-            return (
-              existing.type === linkType &&
-              typeof href === "string" &&
-              isMentionHref(href)
-            );
-          });
-          if (isMention) return;
           const start = Math.max(from, pos);
           const stop = Math.min(to, pos + node.nodeSize);
           tr.removeMark(start, stop, linkType).addMark(start, stop, mark);
