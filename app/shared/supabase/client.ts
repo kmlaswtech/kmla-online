@@ -2,6 +2,7 @@ import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 
 import { env } from "~/shared/lib/env";
 import type { Database } from "./database.types";
+import { fetchWithEarlyRpc } from "./early-rpc";
 
 export type TypedSupabaseClient = SupabaseClient<Database>;
 
@@ -11,8 +12,8 @@ let client: TypedSupabaseClient | undefined;
  * 세션을 담는 `localStorage` key. supabase-js의 기본값과 같은 값을 직접 넘긴다. 바꾸면 저장된 세션을
  * 못 찾아 모두 로그아웃되고, 기본값에 맡기면 `hasStoredSession()`이 라이브러리 내부 형식을 따라가야 한다.
  */
-function sessionStorageKey(): string {
-  return `sb-${new URL(env.supabaseUrl).hostname.split(".")[0]}-auth-token`;
+export function sessionStorageKey(supabaseUrl = env.supabaseUrl): string {
+  return `sb-${new URL(supabaseUrl).hostname.split(".")[0]}-auth-token`;
 }
 
 /**
@@ -46,6 +47,7 @@ export function getSupabase(): TypedSupabaseClient {
     env.supabaseUrl,
     env.supabasePublishableKey,
     {
+      global: { fetch: fetchWithEarlyRpc },
       auth: {
         persistSession: true,
         autoRefreshToken: true,

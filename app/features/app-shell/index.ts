@@ -15,7 +15,7 @@ export {
   appShellKeys,
   isShellProfile,
   loadShellData,
-  readShellProfileId,
+  readShellProfile,
   refreshShellProfile,
 } from "~/features/app-shell/data/queries";
 export {
