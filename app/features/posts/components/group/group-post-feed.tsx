@@ -16,7 +16,7 @@ export function GroupPostFeed({
   slug: string;
   viewMode: PostViewMode;
   /** 서명 중인 게시물. URL이 없는 미디어를 실패가 아니라 로딩으로 그린다. */
-  pendingMediaIds?: ReadonlySet<string>;
+  pendingMediaIds: ReadonlySet<string>;
   onPin: (post: GroupPost) => void;
   onDelete: (post: GroupPost) => void;
 }) {
@@ -46,7 +46,7 @@ export function GroupPostFeed({
       {posts.map((post) => (
         <MediaPendingContext
           key={post.post_id}
-          value={pendingMediaIds?.has(post.post_id) ?? false}
+          value={pendingMediaIds.has(post.post_id)}
         >
           <GroupPostCard
             post={post}

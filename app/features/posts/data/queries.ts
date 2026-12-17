@@ -182,7 +182,7 @@ export async function listGroupPosts(
   });
   if (error) throw error;
   const rows = (data ?? []).map(withMentions);
-  // 첨부는 목록 RPC가 같이 내려준다. 서명은 아래에서 아바타와 함께 한 번에 한다.
+  // 첨부는 목록 RPC가 같이 내려준다. 서명은 아래에서 아바타와 함께 띄운다.
   const postsWithFiles = rows.slice(0, GROUP_POST_PAGE_SIZE).map((row) => ({
     ...row,
     attachments: readAttachmentsJson(row.attachments, row.post_id),

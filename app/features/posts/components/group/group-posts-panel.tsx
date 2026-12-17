@@ -39,37 +39,35 @@ const FIRST_PAINT_POSTS = 4;
 const paintedGroups = new Set<string>();
 
 /**
- * 고정 게시물의 아바타·표지를 뒤에서 채운다. 목록을 다시 읽으면 그 목록으로 다시 채우고, 이미 서명한
- * 경로는 쿼리가 URL을 붙여 주므로 깜박이지 않는다.
+ * 고정 게시물의 아바타·표지를 뒤에서 서명해 캐시에 되돌린다. 다시 들어온 화면은 채워진 목록으로 시작한다.
+ * 서명이 끝날 때까지 `true`를 돌려주고, 실패한 미디어는 로딩으로 남기지 않는다.
  */
-function useSignedPinnedPosts(
+function usePinnedMediaPending(
+  groupId: string,
   posts: GroupPost[] | undefined,
   enabled: boolean,
-) {
-  const [signed, setSigned] = useState<{
-    source: GroupPost[];
-    posts: GroupPost[];
-  } | null>(null);
-  const unsigned = useMemo(
-    () => (enabled && posts?.some(hasUnsignedMedia) ? posts : null),
-    [enabled, posts],
-  );
+): boolean {
+  const queryClient = useQueryClient();
+  const [settled, setSettled] = useState<GroupPost[]>();
+  const pending =
+    enabled && posts !== settled && (posts?.some(hasUnsignedMedia) ?? false);
   useEffect(() => {
-    if (!unsigned) return;
+    if (!pending || !posts) return;
     let active = true;
-    const settle = (result: GroupPost[]) => {
-      if (active) setSigned({ source: unsigned, posts: result });
-    };
-    void hydrateGroupPostMedia(unsigned).then(settle, () => settle(unsigned));
+    const { queryKey } = groupPinnedPostsQuery(groupId);
+    void hydrateGroupPostMedia(posts)
+      .catch(() => posts)
+      .then((signed) => {
+        // 서명 중에 목록이 바뀌었으면 버린다. 새 목록은 이 효과가 다시 맡는다.
+        if (queryClient.getQueryData(queryKey) !== posts) return;
+        updateGroupPostsData(queryClient, queryKey, () => signed);
+        if (active) setSettled(queryClient.getQueryData(queryKey));
+      });
     return () => {
       active = false;
     };
-  }, [unsigned]);
-
-  if (!unsigned) return { posts: posts ?? [], mediaPending: false };
-  return signed?.source === unsigned
-    ? { posts: signed.posts, mediaPending: false }
-    : { posts: unsigned, mediaPending: true };
+  }, [groupId, pending, posts, queryClient]);
+  return pending;
 }
 
 /**
@@ -220,7 +218,11 @@ export function GroupPostsPanel({
   // 목록 보기에는 가로 고정 섹션이 없다. 고정 글은 카테고리와 무관하게 목록 맨 위 행으로 올리고, 시간순
   // 자리에서는 빼 같은 글이 두 번 나오지 않게 한다.
   const listView = viewMode === "list";
-  const pinnedCards = useSignedPinnedPosts(pinned.data, !listView);
+  const pinnedMediaPending = usePinnedMediaPending(
+    groupId,
+    pinned.data,
+    !listView,
+  );
   const feedPosts = useMemo(() => {
     if (!listView || !pinned.data?.length) return posts;
     const pinnedIds = new Set(pinned.data.map((post) => post.post_id));
@@ -235,8 +237,8 @@ export function GroupPostsPanel({
       <GroupPinnedPosts
         slug={slug}
         // 목록 보기에서는 실패 알림만 이 자리에 남는다.
-        posts={listView ? [] : pinnedCards.posts}
-        mediaPending={pinnedCards.mediaPending}
+        posts={listView ? [] : (pinned.data ?? [])}
+        mediaPending={pinnedMediaPending}
         failed={pinned.isError}
         onRetry={() => void pinned.refetch()}
         collapsed={pinnedCollapsed}
