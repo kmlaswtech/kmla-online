@@ -795,7 +795,7 @@ describe("RoomScreen", () => {
     ).toBeInTheDocument();
   });
 
-  it("답장 중에는 끌어 놓은 파일을 쌓지 않는다", async () => {
+  it("답장 중에도 끌어 놓은 파일을 쌓는다", async () => {
     const conversation = await loadConversation("student-council");
     const { user } = renderRoute(
       () => <RoomScreen conversation={conversation!} />,
@@ -820,9 +820,7 @@ describe("RoomScreen", () => {
       },
     );
 
-    expect(
-      screen.queryByRole("list", { name: "보낼 첨부" }),
-    ).not.toBeInTheDocument();
+    expect(screen.getByRole("list", { name: "보낼 첨부" })).toBeInTheDocument();
   });
 
   it("삭제를 누르면 그 메시지를 고른 삭제 모드가 되고, 더 고른 뒤 한 번에 지운다", async () => {

@@ -169,21 +169,19 @@ select 'message-attachments', object_path, '10000000-0000-0000-0000-000000000001
   '{"size":4,"mimetype":"image/webp"}'::jsonb
 from prepared;
 
-select throws_ok(
+select lives_ok(
   $$select public.send_message(
       'c0000000-0000-0000-0000-000000000001', 'e0000000-0000-0000-0000-000000000701', '',
       'd0000000-0000-0000-0000-000000000001'
     )$$,
-  '22023',
-  null,
-  'attachments are not sent as a reply'
+  'a message can carry attachments without a body, as a reply'
 );
 
-select lives_ok(
-  $$select public.send_message(
-      'c0000000-0000-0000-0000-000000000001', 'e0000000-0000-0000-0000-000000000701', ''
-    )$$,
-  'a message can carry attachments without a body'
+select is(
+  (select reply_to_id from public.list_messages('c0000000-0000-0000-0000-000000000001')
+    where id = 'e0000000-0000-0000-0000-000000000701'),
+  'd0000000-0000-0000-0000-000000000001'::uuid,
+  'an attachment message keeps its reply target'
 );
 
 select results_eq(

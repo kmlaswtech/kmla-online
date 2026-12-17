@@ -316,7 +316,12 @@ export function useConversationMessages(conversation: Conversation) {
         if (!isAlreadySent(error)) throw error;
       }
       const sent = await sendMessage(
-        { conversationId, id: draft.id, body: draft.body },
+        {
+          conversationId,
+          id: draft.id,
+          body: draft.body,
+          replyToMessageId: draft.replyTo?.id,
+        },
         draft,
       );
       preparedAttachments.current.delete(draft.id);
@@ -451,16 +456,23 @@ export function useConversationMessages(conversation: Conversation) {
    * 메시지 하나다(기능 명세 §13.5). 크기 상한을 넘는 것과 넘친 것은 빼고 알린다. 각 메시지는
    * 기기 안의 미리보기로 먼저 그린다.
    */
-  const sendFiles = async (selected: File[]) => {
+  const sendFiles = async (
+    selected: File[],
+    /** 답장 대상. 첫 메시지에만 붙인다. */
+    replyTo?: MessageReplyPreview,
+  ) => {
     const { files, notices } = screenAttachments(selected);
     for (const notice of notices) toast.error(notice);
     let allSent = files.length === selected.length;
-    for (const group of groupAttachmentsIntoMessages(files)) {
+    for (const [groupIndex, group] of groupAttachmentsIntoMessages(
+      files,
+    ).entries()) {
       const id = randomUUID();
       const draft: ConversationMessage = {
         id,
         senderId: conversation.viewerId,
         body: "",
+        replyTo: groupIndex === 0 ? replyTo : undefined,
         sentAt: new Date().toISOString(),
         unreadMemberCount: activeParticipants(conversation).length - 1,
         pending: true,
