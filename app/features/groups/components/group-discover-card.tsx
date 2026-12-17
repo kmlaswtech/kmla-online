@@ -3,6 +3,7 @@ import { Link } from "react-router";
 
 import { GroupAvatar } from "~/features/groups/components/group-avatar";
 import { GroupMembershipAction } from "~/features/groups/components/group-membership-action";
+import { useGroupMediaUrl } from "~/features/groups/hooks/use-group-media-url";
 import { getGroupJoinMethodLabel } from "~/features/groups/model/format";
 import type {
   GroupIdentityPolicy,
@@ -28,12 +29,15 @@ export function GroupDiscoverCard({
   };
   profileId: number;
 }) {
+  const iconUrl = useGroupMediaUrl(group.icon_path);
+  const coverUrl = useGroupMediaUrl(group.cover_path);
+
   return (
     <article className="flex h-full flex-col overflow-hidden rounded-2xl border bg-card">
       <div className="aspect-[4/1] w-full overflow-hidden bg-gradient-to-br from-primary/30 to-primary/5">
-        {group.cover_path ? (
+        {coverUrl ? (
           <img
-            src={group.cover_path}
+            src={coverUrl}
             alt=""
             crossOrigin="anonymous"
             width={800}
@@ -46,7 +50,7 @@ export function GroupDiscoverCard({
       <div className="flex flex-1 flex-col p-4 pt-0">
         <GroupAvatar
           name={group.name}
-          iconPath={group.icon_path}
+          iconUrl={iconUrl}
           className="-mt-7 mb-2 size-14 border-4 border-card text-lg"
         />
         <h3 className="line-clamp-2 text-base font-semibold">

@@ -1,6 +1,7 @@
 import { ArrowLeftIcon, SearchIcon } from "lucide-react";
 import { useNavigate } from "react-router";
 
+import { useGroupMediaUrl } from "~/features/groups/hooks/use-group-media-url";
 import { useScrollToTopOnTap } from "~/shared/hooks/use-scroll-to-top-on-tap";
 import { useSearchDialogParam } from "~/shared/hooks/use-search-dialog-param";
 import { Button } from "~/shared/ui/button";
@@ -15,6 +16,7 @@ export function GroupDetailMobileHeader({
   canSearch: boolean;
 }) {
   const navigate = useNavigate();
+  const iconUrl = useGroupMediaUrl(iconPath);
   // 검색창은 `GroupDetailScreen`이 하나만 그린다. 여기서는 URL만 연다.
   const { openSearch } = useSearchDialogParam();
   const onTap = useScrollToTopOnTap();
@@ -42,9 +44,9 @@ export function GroupDetailMobileHeader({
 
       <div className="flex min-w-0 flex-1 items-center gap-2">
         <div className="flex size-7 shrink-0 items-center justify-center overflow-hidden rounded-md border bg-muted text-sm font-semibold">
-          {iconPath ? (
+          {iconUrl ? (
             <img
-              src={iconPath}
+              src={iconUrl}
               alt=""
               crossOrigin="anonymous"
               width={28}

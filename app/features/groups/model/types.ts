@@ -42,6 +42,7 @@ export type GroupSummary = Pick<
   | "member_count"
 >;
 
+/** `icon_path`·`cover_path`는 Storage 경로다. 화면은 `useGroupMediaUrl`로 URL을 얻는다. */
 export type GroupHomeItem = GroupSummary & {
   group_id: GroupRow["id"];
   /** 그룹의 최신 게시물 발행 시각. 목록 정렬에만 쓴다(§7.3). */

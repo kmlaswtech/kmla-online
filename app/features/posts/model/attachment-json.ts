@@ -80,6 +80,22 @@ export function isMissingFileUrl(attachment: PostAttachment): boolean {
   return !attachment.expired && !attachment.signedUrl;
 }
 
+/** 경로는 있는데 아직 URL이 없는 사진·파일·아바타가 있는지. */
+export function hasUnsignedMedia(post: {
+  author_avatar_path: string | null;
+  author_avatar_url: string | null;
+  attachments: readonly PostAttachment[];
+}): boolean {
+  return (
+    Boolean(post.author_avatar_path && !post.author_avatar_url) ||
+    post.attachments.some(
+      (attachment) =>
+        isMissingFileUrl(attachment) ||
+        Boolean(attachment.thumbnail_path && !attachment.thumbnailUrl),
+    )
+  );
+}
+
 /**
  * 첨부 묶음의 원본, 축소본과 보관 GIF 경로. 한 번의 `createPostAttachmentUrls()`로 넘긴다 — 경로를
  * 나눠 두 번 부르면 서명 배치가 갈라져 왕복이 는다.

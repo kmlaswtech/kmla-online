@@ -1,4 +1,7 @@
-import { createSignedUrls } from "~/shared/supabase/signed-urls";
+import {
+  createSignedUrls,
+  type SignedUrlOptions,
+} from "~/shared/supabase/signed-urls";
 import { uploadStorageObject } from "~/shared/supabase/upload";
 
 const BUCKET = "post-attachments";
@@ -13,6 +16,7 @@ export function uploadPostAttachment(
 
 export function createPostAttachmentUrls(
   paths: readonly (string | null | undefined)[],
+  options?: SignedUrlOptions,
 ): Promise<Map<string, string>> {
-  return createSignedUrls(BUCKET, paths);
+  return createSignedUrls(BUCKET, paths, options);
 }
