@@ -49,11 +49,29 @@ function isOutdatedTermsError(error: unknown): boolean {
   );
 }
 
+/**
+ * 졸업한 기수를 재학생으로 신청했다. 재학 기수는 오늘 날짜로 정해지므로 서버만 판정한다. 다시 제출해도
+ * 같으므로 사용자 유형을 졸업생으로 고쳐야 한다.
+ */
+export function isGraduatedCohortError(error: unknown): boolean {
+  return (
+    readErrorCode(error) === "22023" &&
+    typeof error === "object" &&
+    error !== null &&
+    "message" in error &&
+    String(error.message).includes("graduated cohort cannot apply as student")
+  );
+}
+
 export function getAuthErrorMessage(error: unknown): string {
   const code = readErrorCode(error);
 
   if (isOutdatedTermsError(error)) {
     return "앱이 새 버전으로 바뀌었어요. 새로고침한 뒤 다시 시도해 주세요.";
+  }
+
+  if (isGraduatedCohortError(error)) {
+    return "이미 졸업한 기수입니다. 사용자 유형을 졸업생으로 바꿔 신청해 주세요.";
   }
 
   if (code === "invalid_credentials") {

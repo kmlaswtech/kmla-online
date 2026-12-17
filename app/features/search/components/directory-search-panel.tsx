@@ -75,7 +75,7 @@ export function DirectorySearchPanel({
               ) : (
                 <GroupAvatar
                   name={entry.name}
-                  iconPath={entry.avatarUrl}
+                  iconUrl={entry.avatarUrl}
                   className="size-6"
                 />
               )}
@@ -162,7 +162,7 @@ export function DirectorySearchPanel({
             >
               <GroupAvatar
                 name={group.name}
-                iconPath={group.avatarUrl}
+                iconUrl={group.avatarUrl}
                 className="size-6"
               />
               <span className="truncate text-sm">{group.name}</span>

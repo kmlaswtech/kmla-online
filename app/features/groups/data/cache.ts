@@ -44,6 +44,7 @@ export const groupKeys = {
   ) => [...groupKeys.discoveries(), { query, includeJoined, cursor }] as const,
   details: () => [...groupKeys.all, "detail"] as const,
   detail: (slug: string) => [...groupKeys.details(), slug] as const,
+  mediaUrl: (path: string) => [...groupKeys.all, "media-url", path] as const,
   categories: (groupId: string) =>
     [...groupKeys.all, "categories", groupId] as const,
   /** 모든 그룹의 게시물 목록. 어느 그룹이 바뀌었는지 모를 때 한꺼번에 stale로 둔다. */

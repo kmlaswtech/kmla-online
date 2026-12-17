@@ -6,7 +6,7 @@ create extension if not exists pgtap with schema extensions;
 -- seed 학생의 공개 ID는 reset마다 바뀐다. 이 테스트 안에서만 읽기 쉬운 ID를 붙인다.
 update public.profiles set pub_id = 'seed-student-a' where auth_user_id = '10000000-0000-0000-0000-000000000001';
 update public.profiles set pub_id = 'seed-student-b' where auth_user_id = '10000000-0000-0000-0000-000000000100';
-select plan(29);
+select plan(30);
 
 create temporary table official_targets (
   label text primary key,
@@ -139,13 +139,40 @@ select ok(
   'a graduate keeps a cohort-targeted membership'
 );
 
+-- 졸업으로 빠진 그룹은 졸업 전환 알림 하나가 대신 알린다(§5.9).
+select results_eq(
+  $$select notification.kind from public.notifications as notification
+    join public.profiles as profile on profile.id = notification.recipient_profile_id
+    where profile.pub_id = 'seed-student-a'
+      and notification.kind in ('official_group_left', 'profile_graduated')$$,
+  $$values ('profile_graduated'::public.notification_kind)$$,
+  'graduating sends the graduation notification instead of a group-left notification'
+);
+
+-- 졸업이 아닌 변경으로 여러 그룹에서 빠지면 알림 하나로 묶는다. seed-student-b(28기 재학생)는
+-- 재학생 대상 그룹 두 곳에 있다. 뒤의 테스트가 이 학생을 세므로 확인한 뒤 되돌린다.
+create temporary table student_b_before on commit drop as
+select * from public.profiles where pub_id = 'seed-student-b';
+
+update public.profiles
+set type = 'teacher', student_number = null, class_no = null, cohort = null, gender = null,
+  academic_track = null, dorm_room = null
+where pub_id = 'seed-student-b';
+
 select is(
   (select count(*) from public.notifications as notification
    join public.profiles as profile on profile.id = notification.recipient_profile_id
-   where profile.pub_id = 'seed-student-a' and notification.kind = 'official_group_left'),
-  1::bigint,
+   where profile.pub_id = 'seed-student-b' and notification.kind = 'official_group_left'),
+  2::bigint,
   'one change that leaves several groups still sends one notification'
 );
+
+update public.profiles as profile
+set type = before.type, student_number = before.student_number, class_no = before.class_no,
+  cohort = before.cohort, gender = before.gender, academic_track = before.academic_track,
+  dorm_room = before.dorm_room
+from student_b_before as before
+where profile.id = before.id;
 
 -- 소유자는 대상 밖이어도 남는다(kim-admin은 30기다).
 select ok(

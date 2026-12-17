@@ -45,17 +45,19 @@ function retrySleep(page: Page, key: keyof RetrySleep) {
   );
 }
 
-function mockStoriesFailingOnce(page: Page) {
+// 홈이 첫 화면을 그리기 전에 기다리는 요청이다. 스토리는 기다리지 않으므로 여기 쓸 수 없다.
+function failFeedOnce(page: Page) {
   let attempts = 0;
   return {
     attempts: () => attempts,
     install: () =>
-      page.route("**/rest/v1/rpc/list_active_stories", async (route) => {
+      page.route("**/rest/v1/rpc/list_feed_posts", async (route) => {
         attempts += 1;
+        if (attempts > 1) return route.continue();
         await route.fulfill({
-          status: attempts === 1 ? 503 : 200,
+          status: 503,
           contentType: "application/json",
-          body: attempts === 1 ? '{"message":"temporary failure"}' : "[]",
+          body: '{"message":"temporary failure"}',
         });
       }),
   };
@@ -79,8 +81,8 @@ test("초기 요청 재시도가 숨김 상태에서 멈춰도 탭 복귀 시 �
     });
   });
 
-  const stories = mockStoriesFailingOnce(page);
-  await stories.install();
+  const feed = failFeedOnce(page);
+  await feed.install();
   await page.clock.install();
   await trackRetrySleep(page);
   await page.goto("/");
@@ -89,7 +91,7 @@ test("초기 요청 재시도가 숨김 상태에서 멈춰도 탭 복귀 시 �
   await page.clock.fastForward(2_000);
   // 대기가 끝났는데도 다시 요청하지 않으면 숨김 상태에서 재시도가 멈춘 것이다.
   await expect.poll(() => retrySleep(page, "fired")).toBeGreaterThan(0);
-  expect(stories.attempts()).toBe(1);
+  expect(feed.attempts()).toBe(1);
   await expect(page.getByRole("navigation", { name: "주요 메뉴" })).toHaveCount(
     0,
   );
@@ -108,8 +110,8 @@ test("초기 요청 재시도가 오프라인에서 멈춰도 온라인 복귀 �
 }) => {
   await loginAsAcceptedStudent(page);
 
-  const stories = mockStoriesFailingOnce(page);
-  await stories.install();
+  const feed = failFeedOnce(page);
+  await feed.install();
   await page.clock.install();
   await trackRetrySleep(page);
   await page.goto("/");
@@ -119,7 +121,7 @@ test("초기 요청 재시도가 오프라인에서 멈춰도 온라인 복귀 �
   await page.evaluate(() => window.dispatchEvent(new Event("offline")));
   await page.clock.fastForward(2_000);
   await expect.poll(() => retrySleep(page, "fired")).toBeGreaterThan(0);
-  expect(stories.attempts()).toBe(1);
+  expect(feed.attempts()).toBe(1);
   await expect(page.getByRole("navigation", { name: "주요 메뉴" })).toHaveCount(
     0,
   );

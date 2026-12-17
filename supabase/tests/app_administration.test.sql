@@ -1,7 +1,7 @@
 begin;
 
 create extension if not exists pgtap with schema extensions;
-select plan(42);
+select plan(45);
 
 -- 시행 중인 약관 판. 날짜를 적어 두면 개정 때마다 테스트도 고쳐야 한다. 함수는 private라
 -- authenticated가 부를 수 없으므로 여기서 읽어 둔다.
@@ -38,8 +38,8 @@ select results_eq(
     where namespace.nspname = 'public'
       and procedure.proname like 'admin_%'
       and has_function_privilege('authenticated', procedure.oid, 'EXECUTE')$$,
-  array[16],
-  'authenticated clients can execute all sixteen admin RPCs'
+  array[19],
+  'authenticated clients can execute all nineteen admin RPCs'
 );
 select results_eq(
   $$select count(*)::integer
@@ -193,6 +193,13 @@ select ok(
   not exists (select 1 from public.admin_list_roster() where pub_id = 'pending-third'),
   'the member roster excludes blocked applications'
 );
+reset role;
+update public.profiles set is_returning_student = true where pub_id = 'pending-second';
+set local role authenticated;
+select ok(
+  (select is_returning_student from public.admin_list_roster() where pub_id = 'pending-second'),
+  'the member roster shows who is a returning student'
+);
 
 reset role;
 select set_config('request.jwt.claim.sub', '10000000-0000-0000-0000-000000000003', true);
@@ -272,6 +279,14 @@ select ok(
   (select has_gongang_manage from public.admin_list_accepted_users('saebyeok-24', 1, 0)),
   'the gongang permission is persisted'
 );
+reset role;
+update public.profiles set is_returning_student = true where pub_id = 'saebyeok-24';
+set local role authenticated;
+select ok(
+  (select is_returning_student from public.admin_list_accepted_users(null, 200, 0, true)
+   where pub_id = 'saebyeok-24'),
+  'the gongang manager list shows who is a returning student'
+);
 select lives_ok(
   $$select * from public.admin_set_gongang_manager(
       current_setting('test.gongang_target_id')::bigint, false
@@ -318,6 +333,14 @@ select set_config(
 select lives_ok(
   $$select * from public.admin_list_members(null, 50, 0)$$,
   'recent password authentication permits the admin screen'
+);
+-- 위 공강 구간과 순서가 바뀌어도 이 검사만으로 성립하게 여기서 복학생으로 둔다.
+reset role;
+update public.profiles set is_returning_student = true where pub_id = 'saebyeok-24';
+set local role authenticated;
+select ok(
+  (select is_returning_student from public.admin_list_members('saebyeok-24', 1, 0)),
+  'the app admin screen shows who is a returning student'
 );
 select lives_ok(
   $$select * from public.admin_set_app_admin(

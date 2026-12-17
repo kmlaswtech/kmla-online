@@ -62,7 +62,7 @@ create_feed_session(me):
                  페이지당 제한(개인 4개 / 그룹 10개) 미만이고
                  연속 제한(개인 2개 / 그룹 3개)에 걸리지 않는 첫 후보
       if 선택 없음: 선택 := 남은 후보 중 순위 1위        -- 제한 완화
-      feed_session_posts[position] := 선택
+      feed_sessions.post_ids[position] := 선택
       position := position + 1                          -- 전체 순서 확정
 
 ── 순위 시각 ───────────────────────────────────────────────────
@@ -129,12 +129,15 @@ list_feed_posts(token):
 
 `private.feed_profile_cohorts(profile_id)`가 반환하는 배열이다. 승인·미삭제 프로필만 값을 갖는다.
 
-| 대상                            | 관련 기수                                               |
-| ------------------------------- | ------------------------------------------------------- |
-| 재학생                          | `[cohort]`                                              |
-| 복학생 (`is_returning_student`) | `[cohort, cohort + 1]`                                  |
-| 졸업생                          | 같은 기수의 승인된 재학생이 실제로 있을 때만 `[cohort]` |
-| 교사 및 그 외                   | `[]`                                                    |
+| 대상                            | 관련 기수                                                  |
+| ------------------------------- | ---------------------------------------------------------- |
+| 재학생                          | `[cohort]`                                                 |
+| 복학생 (`is_returning_student`) | `[cohort, cohort + 1]`                                     |
+| 졸업생                          | `[cohort]` 중 승인된 재학생이 실제로 있는 기수             |
+| 졸업한 복학생                   | `[cohort, cohort + 1]` 중 승인된 재학생이 실제로 있는 기수 |
+| 교사 및 그 외                   | `[]`                                                       |
+
+복학생은 `cohort + 1`과 함께 졸업한다. 그 기수의 복학생이 재학하는 동안 함께 졸업한 동기와 같은 기수를 갖도록 졸업한 뒤에도 `cohort + 1`을 후보로 둔다.
 
 빈 배열이면 어떤 기수와도 겹치지 않으므로 생탐 후보를 받지 못한다. 본인 타임라인 글은 이 조건과 무관하게 계속 보인다.
 
@@ -308,7 +311,7 @@ boost     = min(4분 × R + 8분 × C, max(0, 40분 × (1 - age / 6시간)))
 2. 만료된 세션(`expires_at <= epoch`)을 정리한다.
 3. **5초 이내**에 만든 유효 세션이 있으면 새로 만들지 않고 재사용한다. 중복 첫 페이지 요청 방지다.
 4. 최신 7개를 남기고 나머지를 삭제한다. 새 세션을 포함해 사용자당 활성 세션은 최대 **8개**다.
-5. `feed_epoch`과 `expires_at = feed_epoch + 24시간`으로 세션을 만들고, 확정한 순서를 `feed_session_posts`에 저장한다.
+5. `feed_epoch`과 `expires_at = feed_epoch + 24시간`으로 세션을 만들고, 확정한 순서를 세션 행의 `post_ids`와 `rank_times` 배열에 저장한다. 삭제된 게시물의 id도 세션이 끝날 때까지 배열에 남지만, 페이지를 낼 때 열람 권한을 다시 확인하므로 반환되지 않는다.
 
 ### 6.2 페이지 반환 — `public.list_feed_posts(p_page_token)`
 
@@ -355,7 +358,7 @@ boost     = min(4분 × R + 8분 × C, max(0, 40분 × (1 - age / 6시간)))
 | `#업` 기록          | `private.capture_effective_feed_bump()` → `private.feed_bump_events`                 |
 | 반응 이벤트         | `private.capture_post_reaction_count_event()` → `private.post_reaction_count_events` |
 | append-only 보호    | `private.reject_feed_event_mutation()`                                               |
-| 세션 상태           | `private.feed_sessions` / `feed_session_posts` / `feed_pages`                        |
+| 세션 상태           | `private.feed_sessions`(순서 배열 포함) / `feed_pages`                               |
 | 만료 정리           | `private.cleanup_expired_feed_sessions()`                                            |
 
 ---

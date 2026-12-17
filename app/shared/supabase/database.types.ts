@@ -1775,6 +1775,14 @@ export type Database = {
         Args: { p_conversation_id: string; p_profile_ids: number[] }
         Returns: undefined
       }
+      admin_get_profile_academics: {
+        Args: { p_profile_id: number }
+        Returns: {
+          cohort: number
+          is_returning_student: boolean
+          student_number: string
+        }[]
+      }
       admin_lift_suspension: { Args: { p_profile_id: number }; Returns: number }
       admin_list_accepted_users: {
         Args: {
@@ -1787,6 +1795,7 @@ export type Database = {
           cohort: number
           department: string
           has_gongang_manage: boolean
+          is_returning_student: boolean
           name: string
           profile_id: number
           profile_type: Database["public"]["Enums"]["profile_type"]
@@ -1826,6 +1835,7 @@ export type Database = {
           cohort: number
           department: string
           is_app_admin: boolean
+          is_returning_student: boolean
           is_self: boolean
           name: string
           profile_id: number
@@ -1841,6 +1851,7 @@ export type Database = {
           cohort: number
           department: string
           is_app_admin: boolean
+          is_returning_student: boolean
           is_suspended: boolean
           name: string
           profile_id: number
@@ -1897,6 +1908,23 @@ export type Database = {
           has_gongang_manage: boolean
           profile_id: number
         }[]
+      }
+      admin_set_profile_academics: {
+        Args: {
+          p_cohort: number
+          p_is_returning_student: boolean
+          p_profile_id: number
+          p_student_number?: string
+        }
+        Returns: undefined
+      }
+      admin_set_profile_type: {
+        Args: {
+          p_profile_id: number
+          p_student_number?: string
+          p_type: Database["public"]["Enums"]["profile_type"]
+        }
+        Returns: undefined
       }
       admin_set_school_notice_account: {
         Args: { p_login_id: string; p_password: string }
@@ -4121,6 +4149,7 @@ export type Database = {
         | "comment_mentioned"
         | "poked"
         | "group_kind_changed"
+        | "profile_graduated"
       post_attachment_status: "pending" | "ready" | "deleted"
       post_identity: "identified" | "anonymous" | "staff"
       post_kind: "group" | "profile"
@@ -4334,6 +4363,7 @@ export const Constants = {
         "comment_mentioned",
         "poked",
         "group_kind_changed",
+        "profile_graduated",
       ],
       post_attachment_status: ["pending", "ready", "deleted"],
       post_identity: ["identified", "anonymous", "staff"],

@@ -20,6 +20,7 @@ import {
   hasActiveSession,
   hasErrors,
   isDuplicateStudentNumberError,
+  isGraduatedCohortError,
   isInvalidEmailAddressError,
   loadAuthState,
   OtpField,
@@ -106,6 +107,8 @@ interface SignupState {
   verified?: boolean;
   /** 인증은 끝났지만 학번이 이미 쓰인다. 다시 제출해도 같으므로 학번을 고칠 `/setup`으로 안내한다. */
   studentNumberTaken?: boolean;
+  /** 인증은 끝났지만 졸업한 기수를 재학생으로 신청했다. 유형을 고칠 `/setup`으로 안내한다. */
+  graduatedCohort?: boolean;
   errors?: FieldErrors;
 }
 
@@ -241,6 +244,7 @@ async function submitVerifyStep(intent: string, formData: FormData) {
   } catch (error) {
     if (error instanceof Response) throw error;
     const studentNumberTaken = isDuplicateStudentNumberError(error);
+    const graduatedCohort = isGraduatedCohortError(error);
     return data(
       {
         ...base,
@@ -248,6 +252,7 @@ async function submitVerifyStep(intent: string, formData: FormData) {
         askPassword: askPassword || claiming,
         verified: await hasActiveSession(),
         studentNumberTaken,
+        graduatedCohort,
         errors: {
           form: studentNumberTaken
             ? DUPLICATE_STUDENT_NUMBER_MESSAGE
@@ -675,7 +680,8 @@ export default function SignupPage({
               </p>
             ) : null}
 
-            {result.studentNumberTaken ? null : result.verified ? (
+            {result.studentNumberTaken ||
+            result.graduatedCohort ? null : result.verified ? (
               <p role="status" className="text-sm text-primary">
                 이메일 인증은 끝났어요. 제출만 다시 눌러 주세요.
               </p>
@@ -725,10 +731,12 @@ export default function SignupPage({
               </FieldGroup>
             ) : null}
 
-            {result.studentNumberTaken ? (
+            {result.studentNumberTaken || result.graduatedCohort ? (
               // 세션은 이미 있고 초안도 남아 있어, /setup이 입력값을 그대로 채워 연다.
               <Button size="lg" render={<Link to="/setup" />}>
-                학번 수정하기
+                {result.studentNumberTaken
+                  ? "학번 수정하기"
+                  : "사용자 유형 수정하기"}
               </Button>
             ) : (
               <Button

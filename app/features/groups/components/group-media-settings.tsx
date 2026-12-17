@@ -8,6 +8,7 @@ import {
   replaceGroupMedia,
 } from "~/features/groups/data/mutations";
 import { groupKeys } from "~/features/groups/data/cache";
+import { useGroupMediaUrl } from "~/features/groups/hooks/use-group-media-url";
 import type {
   GroupDetail,
   GroupMediaSlot,
@@ -29,6 +30,9 @@ import { Card, CardContent, CardHeader, CardTitle } from "~/shared/ui/card";
 import { Spinner } from "~/shared/ui/spinner";
 
 export function GroupMediaSettings({ group }: { group: GroupDetail }) {
+  const iconUrl = useGroupMediaUrl(group.icon_path);
+  const coverUrl = useGroupMediaUrl(group.cover_path);
+
   return (
     <Card className="rounded-none border-x-0 md:rounded-xl md:border">
       <CardHeader className="border-b">
@@ -37,16 +41,16 @@ export function GroupMediaSettings({ group }: { group: GroupDetail }) {
       <CardContent className="space-y-5">
         <div className="overflow-hidden rounded-xl border bg-card">
           <div className="relative aspect-[4/1] w-full overflow-hidden bg-gradient-to-br from-primary/25 via-primary/10 to-muted">
-            {group.cover_path ? (
+            {coverUrl ? (
               <img
-                src={group.cover_path}
+                src={coverUrl}
                 alt="현재 그룹 커버"
                 crossOrigin="anonymous"
                 width={1200}
                 height={300}
                 className="size-full object-cover"
               />
-            ) : (
+            ) : group.cover_path ? null : (
               <div className="grid size-full place-items-center">
                 <ImageIcon
                   aria-hidden="true"
@@ -58,7 +62,7 @@ export function GroupMediaSettings({ group }: { group: GroupDetail }) {
           <div className="flex min-h-20 items-end gap-3 px-4 pb-4">
             <GroupAvatar
               name={group.name}
-              iconPath={group.icon_path}
+              iconUrl={iconUrl}
               className="-mt-7 size-16 translate-y-2 rounded-xl text-xl"
             />
             <div className="min-w-0 flex-1 pb-2">

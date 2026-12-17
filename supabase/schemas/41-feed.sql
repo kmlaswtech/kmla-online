@@ -149,6 +149,8 @@ declare
   session_id uuid;
   epoch timestamptz := statement_timestamp();
   viewer_cohorts smallint[] := private.feed_profile_cohorts(p_profile_id);
+  -- `viewer_cohorts` 중 승인된 재학생이 남아 있는 기수. 졸업생 타임라인은 이 기수와만 겹칠 수 있다.
+  viewer_active_cohorts smallint[];
   -- 후보는 순위 순서의 배열이다. 배열 번호가 곧 순위(priority)이고, 출처는 1부터 매긴 번호로 둔다.
   candidate_post_ids uuid[];
   candidate_rank_times timestamptz[];
@@ -210,26 +212,60 @@ begin
 
   session_id := gen_random_uuid();
 
-  insert into private.feed_sessions (id, profile_id, feed_epoch, expires_at)
-  values (session_id, p_profile_id, epoch, epoch + interval '24 hours');
+  viewer_active_cohorts := array(
+    select candidate.cohort
+    from unnest(viewer_cohorts) as candidate(cohort)
+    where exists (
+      select 1
+      from public.profiles as student
+      where student.type = 'student'
+        and student.status = 'accepted'
+        and student.deleted_at is null
+        and student.cohort = candidate.cohort
+    )
+  );
 
   -- 접근 조건은 `can_access_feed_post()`를 집합 조건으로 옮긴 것이다. 후보마다 그 함수를 부르면
   -- security definer 호출 비용이 후보 수만큼 쌓인다. 두 조건이 같은 게시물을 고르는지는
   -- `integrated_feed.test.sql`이 확인한다. 아래의 "같은 종류 활동은 최신 하나" 조건은 접근이 아니라
   -- 피드 구성 규칙이라 그 함수에는 없다. 지난 활동도 직접 링크로는 열린다.
   --
-  -- 생탐 판정에 쓰는 타임라인 주인의 관련 기수도 게시물마다 구하지 않고 주인마다 한 번만 구한다.
-  -- 보는 사람에게 관련 기수가 없으면 생탐은 어차피 들어오지 않으므로 아무도 구하지 않는다.
-  with timeline_cohorts as materialized (
-    select timeline.profile_id, private.feed_profile_cohorts(timeline.profile_id) as cohorts
-    from (
-      select distinct post.timeline_profile_id as profile_id
-      from public.posts as post
-      where post.kind = 'profile'
-        and post.timeline_profile_id is not null
-        and post.published_at is not null
-        and coalesce(cardinality(viewer_cohorts), 0) > 0
-    ) as timeline
+  -- 생탐의 관련 기수 비교도 `feed_profile_cohorts()`를 타임라인 주인마다 부르지 않고, 주인의 기수가
+  -- 보는 사람의 관련 기수에 드는지로 옮겨 쓴다.
+  --
+  -- `#업`·반응·댓글은 게시물마다 찾지 않고 있는 것만 먼저 모아 붙인다. 후보 대부분은 6시간이 지나 반응과
+  -- 댓글을 세지 않는 글이라, 후보마다 하위 쿼리를 열면 빈 조회만 후보 수만큼 쌓인다.
+  with recent_posts as materialized (
+    select post.id, author.profile_id as author_id
+    from public.posts as post
+    join private.post_authors as author on author.post_id = post.id
+    where post.published_at > epoch - interval '6 hours'
+      and post.published_at <= epoch
+  ),
+  bumps as materialized (
+    select event.post_id, max(event.effective_at) as effective_at
+    from private.feed_bump_events as event
+    where event.effective_at <= epoch
+    group by event.post_id
+  ),
+  reactions as materialized (
+    select event.post_id, sum(event.delta)::integer as total
+    from recent_posts
+    join private.post_reaction_count_events as event on event.post_id = recent_posts.id
+    where event.occurred_at <= epoch
+    group by event.post_id
+  ),
+  comments as materialized (
+    select entry.post_id, count(*)::integer as total
+    from recent_posts
+    join public.post_comments as entry on entry.post_id = recent_posts.id
+    join private.comment_authors as comment_author on comment_author.comment_id = entry.id
+    where entry.depth = 0
+      and entry.deleted_at is null
+      and entry.created_at <= epoch
+      and btrim(entry.body) <> '#업'
+      and comment_author.profile_id <> recent_posts.author_id
+    group by entry.post_id
   ),
   candidates as (
     select
@@ -265,31 +301,9 @@ begin
       on viewer.id = p_profile_id
       and viewer.status = 'accepted'
       and viewer.deleted_at is null
-    left join timeline_cohorts
-      on timeline_cohorts.profile_id = post.timeline_profile_id
-    left join lateral (
-      select event.effective_at
-      from private.feed_bump_events as event
-      where event.post_id = post.id and event.effective_at <= epoch
-      order by event.effective_at desc, event.id desc
-      limit 1
-    ) as bump on true
-    left join lateral (
-      select coalesce(sum(event.delta), 0)::integer as total
-      from private.post_reaction_count_events as event
-      where event.post_id = post.id and event.occurred_at <= epoch
-    ) as reaction on post.published_at > epoch - interval '6 hours'
-    left join lateral (
-      select count(*)::integer as total
-      from public.post_comments as entry
-      join private.comment_authors as comment_author on comment_author.comment_id = entry.id
-      where entry.post_id = post.id
-        and entry.depth = 0
-        and entry.deleted_at is null
-        and entry.created_at <= epoch
-        and btrim(entry.body) <> '#업'
-        and comment_author.profile_id <> author.profile_id
-    ) as comment on post.published_at > epoch - interval '6 hours'
+    left join bumps as bump on bump.post_id = post.id
+    left join reactions as reaction on reaction.post_id = post.id
+    left join comments as comment on comment.post_id = post.id
     where post.published_at is not null
       and post.published_at <= epoch
       and (
@@ -309,7 +323,15 @@ begin
           and (
             author.profile_id = post.timeline_profile_id
             or (
-              (viewer_cohorts && timeline_cohorts.cohorts)
+              (
+                case timeline.type
+                  when 'student' then timeline.cohort = any(viewer_cohorts)
+                    or (timeline.is_returning_student and timeline.cohort + 1 = any(viewer_cohorts))
+                  when 'alumni' then timeline.cohort = any(viewer_active_cohorts)
+                    or (timeline.is_returning_student and timeline.cohort + 1 = any(viewer_active_cohorts))
+                  else false
+                end
+              )
               and (viewer.gender is null or timeline.gender is null or viewer.gender = timeline.gender)
             )
           )
@@ -388,6 +410,8 @@ begin
 
   candidate_total := coalesce(cardinality(candidate_post_ids), 0);
   if candidate_total = 0 then
+    insert into private.feed_sessions (id, profile_id, feed_epoch, expires_at)
+    values (session_id, p_profile_id, epoch, epoch + interval '24 hours');
     return session_id;
   end if;
 
@@ -470,12 +494,14 @@ begin
     end if;
   end loop;
 
-  insert into private.feed_session_posts (session_id, position, post_id, rank_time)
+  insert into private.feed_sessions (id, profile_id, feed_epoch, expires_at, post_ids, rank_times)
   select
     session_id,
-    slot.position::integer,
-    candidate_post_ids[slot.priority],
-    candidate_rank_times[slot.priority]
+    p_profile_id,
+    epoch,
+    epoch + interval '24 hours',
+    array_agg(candidate_post_ids[slot.priority] order by slot.position),
+    array_agg(candidate_rank_times[slot.priority] order by slot.position)
   from unnest(placed) with ordinality as slot(priority, position);
 
   return session_id;
@@ -494,16 +520,26 @@ CREATE OR REPLACE FUNCTION "private"."feed_profile_cohorts"("p_profile_id" bigin
         then array[profile.cohort, (profile.cohort + 1)::smallint]
         else array[profile.cohort]
       end
-    when profile.type = 'alumni'
-      and profile.cohort is not null
-      and exists (
-        select 1
-        from public.profiles as student
-        where student.type = 'student'
-          and student.status = 'accepted'
-          and student.deleted_at is null
-          and student.cohort = profile.cohort
-      ) then array[profile.cohort]
+    -- 졸업생은 승인된 재학생이 남아 있는 기수만 갖는다. 복학생은 함께 졸업한 `cohort + 1`도 후보다.
+    when profile.type = 'alumni' and profile.cohort is not null then
+      array(
+        select candidate.cohort
+        from unnest(
+          case when profile.is_returning_student
+            then array[profile.cohort, (profile.cohort + 1)::smallint]
+            else array[profile.cohort]
+          end
+        ) as candidate(cohort)
+        where exists (
+          select 1
+          from public.profiles as student
+          where student.type = 'student'
+            and student.status = 'accepted'
+            and student.deleted_at is null
+            and student.cohort = candidate.cohort
+        )
+        order by candidate.cohort
+      )
     else '{}'::smallint[]
   end
   from public.profiles as profile
@@ -588,7 +624,8 @@ declare
   selected_post_ids uuid[] := '{}'::uuid[];
   selected_rank_times timestamptz[] := '{}'::timestamptz[];
   has_more boolean := false;
-  session_entry record;
+  session_post_ids uuid[];
+  session_rank_times timestamptz[];
 begin
   if auth.uid() is null or caller_profile_id is null then
     raise exception 'accepted profile required' using errcode = '42501';
@@ -596,12 +633,15 @@ begin
 
   if p_page_token is null then
     target_session_id := private.create_feed_session(caller_profile_id);
-    select session.feed_epoch into target_epoch
+    select session.feed_epoch, session.post_ids, session.rank_times
+    into target_epoch, session_post_ids, session_rank_times
     from private.feed_sessions as session
     where session.id = target_session_id;
   else
-    select page.session_id, page.after_position, session.feed_epoch
-    into target_session_id, page_after_position, target_epoch
+    select page.session_id, page.after_position, session.feed_epoch,
+      session.post_ids, session.rank_times
+    into target_session_id, page_after_position, target_epoch,
+      session_post_ids, session_rank_times
     from private.feed_pages as page
     join private.feed_sessions as session on session.id = page.session_id
     where page.token = p_page_token
@@ -614,25 +654,20 @@ begin
   end if;
 
   -- 위치 순으로 읽다가 접근 가능한 20개와, 다음 페이지가 있는지 알려 줄 하나를 더 찾으면 멈춘다.
-  -- 같은 일을 `order by ... limit 20` 한 문장으로 쓰면 planner가 세션 전체에 접근 검사를 돌린 뒤
-  -- 정렬하는 계획을 고를 수 있다. 세션은 접근 가능한 게시물 전부를 담으므로 그 비용이 페이지마다 든다.
-  for session_entry in
-    select entry.position, entry.post_id, entry.rank_time
-    from private.feed_session_posts as entry
-    where entry.session_id = target_session_id
-      and entry.position > page_after_position
-    order by entry.position
+  -- 세션은 접근 가능한 게시물 전부를 담으므로 나머지까지 검사하면 그 비용이 페이지마다 든다. 세션을
+  -- 만든 뒤 지워진 게시물도 배열에는 남아 있고, 접근 검사가 거른다.
+  for entry_position in page_after_position + 1 .. cardinality(session_post_ids)
   loop
-    continue when not private.can_access_feed_post(session_entry.post_id, caller_profile_id);
+    continue when not private.can_access_feed_post(session_post_ids[entry_position], caller_profile_id);
 
     if cardinality(selected_positions) = 20 then
       has_more := true;
       exit;
     end if;
 
-    selected_positions := selected_positions || session_entry.position;
-    selected_post_ids := selected_post_ids || session_entry.post_id;
-    selected_rank_times := selected_rank_times || session_entry.rank_time;
+    selected_positions := selected_positions || entry_position;
+    selected_post_ids := selected_post_ids || session_post_ids[entry_position];
+    selected_rank_times := selected_rank_times || session_rank_times[entry_position];
   end loop;
 
   if has_more then
@@ -754,23 +789,18 @@ CREATE TABLE IF NOT EXISTS "private"."feed_pages" (
 
 ALTER TABLE "private"."feed_pages" OWNER TO "postgres";
 
-CREATE TABLE IF NOT EXISTS "private"."feed_session_posts" (
-    "session_id" "uuid" NOT NULL,
-    "position" integer NOT NULL,
-    "post_id" "uuid" NOT NULL,
-    "rank_time" timestamp with time zone NOT NULL,
-    CONSTRAINT "feed_session_posts_position_check" CHECK (("position" > 0))
-);
-
-ALTER TABLE "private"."feed_session_posts" OWNER TO "postgres";
-
+-- `post_ids`는 확정한 전체 순서다. 배열 번호가 곧 `position`이고 `rank_times`와 짝을 이룬다. 홈을 열 때마다
+-- 볼 수 있는 게시물 수만큼 행을 넣으면 외래 키 검사와 인덱스 쓰기가 첫 화면을 붙잡으므로 한 행에 담는다.
 CREATE TABLE IF NOT EXISTS "private"."feed_sessions" (
     "id" "uuid" DEFAULT "gen_random_uuid"() NOT NULL,
     "profile_id" bigint NOT NULL,
     "feed_epoch" timestamp with time zone NOT NULL,
     "created_at" timestamp with time zone DEFAULT "clock_timestamp"() NOT NULL,
     "expires_at" timestamp with time zone NOT NULL,
-    CONSTRAINT "feed_sessions_expiry_check" CHECK (("expires_at" > "feed_epoch"))
+    "post_ids" "uuid"[] DEFAULT '{}'::"uuid"[] NOT NULL,
+    "rank_times" timestamp with time zone[] DEFAULT '{}'::timestamp with time zone[] NOT NULL,
+    CONSTRAINT "feed_sessions_expiry_check" CHECK (("expires_at" > "feed_epoch")),
+    CONSTRAINT "feed_sessions_order_check" CHECK (("cardinality"("post_ids") = "cardinality"("rank_times")))
 );
 
 ALTER TABLE "private"."feed_sessions" OWNER TO "postgres";
@@ -806,12 +836,6 @@ ALTER TABLE ONLY "private"."feed_pages"
 ALTER TABLE ONLY "private"."feed_pages"
     ADD CONSTRAINT "feed_pages_session_id_after_position_key" UNIQUE ("session_id", "after_position");
 
-ALTER TABLE ONLY "private"."feed_session_posts"
-    ADD CONSTRAINT "feed_session_posts_pkey" PRIMARY KEY ("session_id", "position");
-
-ALTER TABLE ONLY "private"."feed_session_posts"
-    ADD CONSTRAINT "feed_session_posts_session_id_post_id_key" UNIQUE ("session_id", "post_id");
-
 ALTER TABLE ONLY "private"."feed_sessions"
     ADD CONSTRAINT "feed_sessions_pkey" PRIMARY KEY ("id");
 
@@ -819,8 +843,6 @@ ALTER TABLE ONLY "private"."post_reaction_count_events"
     ADD CONSTRAINT "post_reaction_count_events_pkey" PRIMARY KEY ("id");
 
 CREATE INDEX "feed_bump_events_rank_idx" ON "private"."feed_bump_events" USING "btree" ("post_id", "effective_at" DESC, "id" DESC);
-
-CREATE INDEX "feed_session_posts_post_idx" ON "private"."feed_session_posts" USING "btree" ("post_id");
 
 CREATE INDEX "feed_sessions_profile_expiry_idx" ON "private"."feed_sessions" USING "btree" ("profile_id", "expires_at");
 
@@ -847,12 +869,6 @@ ALTER TABLE ONLY "private"."feed_bump_events"
 ALTER TABLE ONLY "private"."feed_pages"
     ADD CONSTRAINT "feed_pages_session_id_fkey" FOREIGN KEY ("session_id") REFERENCES "private"."feed_sessions"("id") ON DELETE CASCADE;
 
-ALTER TABLE ONLY "private"."feed_session_posts"
-    ADD CONSTRAINT "feed_session_posts_post_id_fkey" FOREIGN KEY ("post_id") REFERENCES "public"."posts"("id") ON DELETE CASCADE;
-
-ALTER TABLE ONLY "private"."feed_session_posts"
-    ADD CONSTRAINT "feed_session_posts_session_id_fkey" FOREIGN KEY ("session_id") REFERENCES "private"."feed_sessions"("id") ON DELETE CASCADE;
-
 ALTER TABLE ONLY "private"."feed_sessions"
     ADD CONSTRAINT "feed_sessions_profile_id_fkey" FOREIGN KEY ("profile_id") REFERENCES "public"."profiles"("id") ON DELETE CASCADE;
 
@@ -866,10 +882,6 @@ CREATE POLICY "feed_bump_events_deny_client_access" ON "private"."feed_bump_even
 ALTER TABLE "private"."feed_pages" ENABLE ROW LEVEL SECURITY;
 
 CREATE POLICY "feed_pages_deny_client_access" ON "private"."feed_pages" USING (false) WITH CHECK (false);
-
-ALTER TABLE "private"."feed_session_posts" ENABLE ROW LEVEL SECURITY;
-
-CREATE POLICY "feed_session_posts_deny_client_access" ON "private"."feed_session_posts" USING (false) WITH CHECK (false);
 
 ALTER TABLE "private"."feed_sessions" ENABLE ROW LEVEL SECURITY;
 

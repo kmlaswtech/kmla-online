@@ -46,7 +46,8 @@ create type public.notification_kind as enum (
   'post_mentioned',
   'comment_mentioned',
   'poked',
-  'group_kind_changed'
+  'group_kind_changed',
+  'profile_graduated'
 );
 alter type public.notification_kind owner to postgres;
 
@@ -266,8 +267,11 @@ as $$
       or p_subscription_expiration_time > now()
     )
     and p_notification.kind not in ('post_reacted', 'comment_reacted', 'application_submitted')
+    -- 운영 조치와 졸업 전환은 분류별 설정으로 끄지 못한다. 졸업 전환은 계정 분류지만 이용할 수 있는
+    -- 기능이 바뀌는 일이라 한 번은 알린다.
     and (
       p_notification.category = 'moderation'
+      or p_notification.kind = 'profile_graduated'
       or case p_notification.category
         when 'content' then coalesce(preference.content_push_enabled, true)
         when 'timeline' then coalesce(preference.timeline_push_enabled, true)
@@ -1960,7 +1964,7 @@ declare
   actor_profile_id bigint := private.current_profile_id();
   actor_profile public.profiles;
   actor_identity public.notification_actor_identity := new.author_identity::text::public.notification_actor_identity;
-  recipient record;
+  created_notification_ids uuid[];
 begin
   if new.published_at is null or (tg_op = 'UPDATE' and old.published_at is not null)
     or (new.kind = 'profile' and new.visibility = 'private') then
@@ -1971,26 +1975,66 @@ begin
   from public.profiles as profile where profile.id = actor_profile_id;
 
   if new.kind = 'group' then
-    for recipient in
-      select membership.profile_id
+    -- `emit_notification()`을 멤버 수만큼 부르면 멤버가 많은 그룹의 게시가 그만큼 느려져 한 번에 넣는다.
+    -- 규칙은 그 함수와 같다. event key가 이미 있으면 건너뛰고, 정지됐거나 탈퇴한 사람은 key만 남긴다.
+    with recipients as materialized (
+      select
+        membership.profile_id,
+        'group-post:' || new.id::text || ':recipient:' || membership.profile_id::text as event_key,
+        gen_random_uuid() as notification_id,
+        profile.deleted_at is null
+          and not private.profile_suspended(membership.profile_id) as deliverable
       from public.group_memberships as membership
       join public.groups as group_record on group_record.id = membership.group_id
+      join public.profiles as profile on profile.id = membership.profile_id
       where membership.group_id = new.group_id
+        and membership.profile_id <> actor_profile_id
         and coalesce(membership.notification_level, group_record.default_notification_level) = 'all'
-    loop
-      perform private.emit_notification(
-        'group-post:' || new.id::text || ':recipient:' || recipient.profile_id::text,
-        recipient.profile_id, 'group_posted', 'low', 'group', actor_identity,
-        actor_profile_id,
+    ),
+    claimed as (
+      insert into private.notification_event_keys (event_key, notification_id)
+      select recipients.event_key, case when recipients.deliverable then recipients.notification_id end
+      from recipients
+      on conflict do nothing
+      returning event_key
+    ),
+    created as (
+      insert into public.notifications (
+        id, recipient_profile_id, kind, importance, category, actor_identity,
+        actor_profile_id, actor_display_name, actor_avatar_path, group_id, post_id, title
+      )
+      select
+        recipients.notification_id, recipients.profile_id, 'group_posted', 'low', 'group', actor_identity,
+        case when actor_identity = 'identified' then actor_profile_id end,
         case actor_identity
           when 'identified' then coalesce(actor_profile.name, '탈퇴한 사용자')
           when 'anonymous' then '익명'
           else '운영진'
         end,
         case when actor_identity = 'identified' then actor_profile.avatar_path end,
-        new.title, new.group_id, new.id
-      );
-    end loop;
+        new.group_id, new.id, btrim(new.title)
+      from recipients
+      join claimed on claimed.event_key = recipients.event_key
+      where recipients.deliverable
+      returning id
+    )
+    select array_agg(created.id) into created_notification_ids from created;
+
+    insert into private.notification_delivery_outbox (
+      notification_id, recipient_profile_id, subscription_id, channel, notification_event_key
+    )
+    select
+      notification.id, notification.recipient_profile_id, subscription.id, 'web_push',
+      'group-post:' || new.id::text || ':recipient:' || notification.recipient_profile_id::text
+    from public.notifications as notification
+    join private.web_push_subscriptions as subscription
+      on subscription.profile_id = notification.recipient_profile_id
+      and subscription.gone_at is null
+    where notification.id = any(created_notification_ids)
+      and private.notification_push_allowed(
+        notification, subscription.created_at, subscription.expiration_time
+      )
+    on conflict do nothing;
     -- 초안에 멘션을 넣고 나중에 게시하면 멘션 행은 이미 있고 새 INSERT가 없어 트리거가
     -- 돌지 않을 수 있다. 게시되는 이 순간이 그 알림의 유일한 자리다.
     perform private.emit_post_mention_notifications(new.id);
@@ -2048,7 +2092,9 @@ begin
   select group_data.* into group_record
   from public.groups as group_data where group_data.id = new.group_id;
   -- 앱 관리자는 모든 공식 그룹에 들어가므로(ADR-0004) 그룹마다 알리지 않는다. 임명 알림이 따로 간다.
+  -- 재학생↔졸업생 전환으로 들어온 그룹도 알리지 않는다(`private.sync_profile_official_memberships`).
   if group_record.kind = 'official'
+    and coalesce(pg_catalog.current_setting('app.silent_official_join', true), '') <> 'on'
     and private.current_profile_id() is not null
     and private.current_profile_id() is distinct from new.profile_id
     and not exists (
@@ -2194,6 +2240,27 @@ end;
 $$;
 alter function private.notify_profile_changed() owner to postgres;
 
+-- 재학생이 졸업생으로 바뀌었음을 알린다. 3월 1일 일괄 전환에는 행위자가 없고 앱 관리자의 유형 수정에는
+-- 있지만, 받는 사람에게는 같은 사건이므로 같은 알림 하나를 보낸다. 공식 그룹에서 빠진 알림은 이 알림이
+-- 대신한다(`private.sync_profile_official_memberships`). 승인 전인 사람에게는 보내지 않는다.
+create or replace function private.notify_profile_graduated()
+returns trigger
+language plpgsql security definer
+set search_path = ''
+as $$
+begin
+  if new.status = 'accepted' and new.deleted_at is null then
+    perform private.emit_notification(
+      'profile-graduated:' || new.id::text || ':' || txid_current()::text,
+      new.id, 'profile_graduated', 'normal', 'account', 'system', null, null, null,
+      '졸업생으로 전환되었습니다.', null, null, null, new.id
+    );
+  end if;
+  return new;
+end;
+$$;
+alter function private.notify_profile_graduated() owner to postgres;
+
 create or replace function private.notify_profile_permission_changed()
 returns trigger
 language plpgsql security definer
@@ -2274,6 +2341,11 @@ for each row execute function private.notify_group_changed();
 create trigger profiles_notify_changed
 after update of status, role on public.profiles
 for each row execute function private.notify_profile_changed();
+create trigger profiles_notify_graduated
+after update of type on public.profiles
+for each row
+when (old.type = 'student' and new.type = 'alumni')
+execute function private.notify_profile_graduated();
 create trigger profile_permissions_notify_changed
 after insert or delete on public.profile_permissions
 for each row execute function private.notify_profile_permission_changed();
@@ -2334,6 +2406,7 @@ revoke all on function private.notify_official_group_joined() from public;
 revoke all on function private.notify_official_groups_left(bigint, text[]) from public;
 revoke all on function private.notify_group_changed() from public;
 revoke all on function private.notify_profile_changed() from public;
+revoke all on function private.notify_profile_graduated() from public;
 revoke all on function private.notify_profile_permission_changed() from public;
 revoke all on function private.notify_group_anonymous_activity_restricted() from public;
 

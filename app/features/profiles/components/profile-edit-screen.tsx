@@ -334,7 +334,7 @@ export function ProfileEditScreen({
                 ) : null}
               </div>
 
-              {isStudent ? (
+              {academicProfile ? (
                 <SwitchRow
                   id="profile-returning"
                   name="isReturningStudent"

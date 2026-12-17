@@ -91,8 +91,8 @@ export function resolveBackStack(destination: string): string[] {
 }
 
 /**
- * 표가 목적지의 직속 부모를 선언했는가. 선언하지 않은 화면에는 홈만 깔리므로 그 위 entry에
- * `ABOVE_SEEDED_PARENT_STATE`를 붙이면 안 된다.
+ * 표가 목적지의 직속 부모를 선언했는가. 콜드 스타트(`seedColdStartBackStack`)는 선언된 화면에만
+ * 부모를 깔고 그 위 entry에 `ABOVE_SEEDED_PARENT_STATE`를 붙인다.
  */
 export function declaresParent(destination: string): boolean {
   const matched = matchRoute(destination);

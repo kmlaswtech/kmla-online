@@ -240,10 +240,10 @@ describe("notification open route", () => {
   });
 
   /**
-   * 앱이 종료된 상태에서 push로 열린 창에는 돌아갈 화면이 없다. 목적지가 앱 안에서 놓여 있던
-   * 자리를 밑에 깔고 그 위에 목적지를 얹어야 뒤로가기가 "게시물이 닫히고 그룹 화면"이 된다.
+   * 앱이 종료된 상태에서 push로 열린 창에는 돌아갈 화면이 없다. 알림으로 연 화면은 알림함에서 연
+   * 것과 같은 자리로 돌아가도록 알림함과 그 밑의 홈을 깔고, 그 위에 목적지를 얹는다.
    */
-  it("seeds the destination's own place when there is nothing to go back to", async () => {
+  it("seeds the inbox under the destination when there is nothing to go back to", async () => {
     setBackEntry(false);
     const Stub = createRoutesStub([
       {
@@ -262,6 +262,25 @@ describe("notification open route", () => {
     expect(await screen.findByText("게시물")).toBeVisible();
     // 깔아 둔 마지막 entry 위로 얹어야 하므로 이 갈래만 push다.
     expect(seeded.replaced).toEqual(["/"]);
-    expect(seeded.pushed).toEqual(["/groups", "/groups/study"]);
+    expect(seeded.pushed).toEqual(["/noti"]);
+  });
+
+  // 대상이 사라졌으면 목적지가 알림함이다. 알림함 밑에 알림함을 또 깔면 뒤로가기가 제자리에 머문다.
+  it("seeds only home under the inbox itself", async () => {
+    setBackEntry(false);
+    const Stub = createRoutesStub([
+      {
+        path: "/noti/open/:notificationId",
+        Component: NotificationOpenRoute,
+        loader: () => ({ target: "/noti" }),
+      },
+      { path: "/noti", Component: () => <p>알림함</p> },
+    ]);
+
+    render(<Stub initialEntries={["/noti/open/notification-id"]} />);
+
+    expect(await screen.findByText("알림함")).toBeVisible();
+    expect(seeded.replaced).toEqual(["/"]);
+    expect(seeded.pushed).toEqual([]);
   });
 });

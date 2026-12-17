@@ -154,6 +154,27 @@ describe("signup verification", () => {
     expect(failed.data).toMatchObject({ studentNumberTaken: true });
   });
 
+  // 졸업한 기수를 재학생으로 신청했다. 인증 단계에는 유형 칸이 없고 다시 제출해도 같은 값이 가므로,
+  // 유형을 고칠 `/setup`으로 안내한다.
+  it("sends a graduated cohort to fix the user type in setup", async () => {
+    submitProfile.mockRejectedValueOnce({
+      code: "22023",
+      message: "graduated cohort cannot apply as student",
+    });
+
+    const failed = (await verify({
+      otp: "123456",
+      password: "new-password",
+    })) as {
+      data: { errors: Record<string, string>; graduatedCohort?: boolean };
+    };
+
+    expect(failed.data.errors.form).toBe(
+      "이미 졸업한 기수입니다. 사용자 유형을 졸업생으로 바꿔 신청해 주세요.",
+    );
+    expect(failed.data).toMatchObject({ graduatedCohort: true });
+  });
+
   // 초안을 저장한 뒤 앱이 새 약관 판으로 업데이트됐다. 옛 판을 그대로 보내면 서버가 매번 거절하므로,
   // 코드를 쓰기 전에 약관 단계로 돌려 이번 판에 다시 동의받는다.
   it("asks for agreement again when the draft agreed to older terms", async () => {

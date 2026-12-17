@@ -21,15 +21,52 @@ import {
 } from "~/features/posts/data/cache";
 import { hydrateGroupPostMedia } from "~/features/posts/data/queries";
 import { usePostViewMode } from "~/features/posts/hooks/use-post-view-mode";
+import { hasUnsignedMedia } from "~/features/posts/model/attachment-json";
 import type {
   GroupCategory,
   GroupPost,
   GroupPostPage,
 } from "~/features/posts/model/types";
+import { useFirstPaint } from "~/shared/hooks/use-first-paint";
 import { useInfiniteScroll } from "~/shared/hooks/use-infinite-scroll";
 import { Button } from "~/shared/ui/button";
 import { PostListSkeleton } from "~/features/posts/components/post-card-skeleton";
 import { Spinner } from "~/shared/ui/spinner";
+
+/** 그룹에 처음 들어왔을 때 먼저 그리는 카드 수. 나머지는 바로 이어 그린다(`useFirstPaint`). */
+const FIRST_PAINT_POSTS = 4;
+
+/**
+ * 고정 게시물의 아바타·표지를 뒤에서 서명해 캐시에 되돌린다. 다시 들어온 화면은 채워진 목록으로 시작한다.
+ * 서명이 끝날 때까지 `true`를 돌려주고, 실패한 미디어는 로딩으로 남기지 않는다.
+ */
+function usePinnedMediaPending(
+  groupId: string,
+  posts: GroupPost[] | undefined,
+  enabled: boolean,
+): boolean {
+  const queryClient = useQueryClient();
+  const [settled, setSettled] = useState<GroupPost[]>();
+  const pending =
+    enabled && posts !== settled && (posts?.some(hasUnsignedMedia) ?? false);
+  useEffect(() => {
+    if (!pending || !posts) return;
+    let active = true;
+    const { queryKey } = groupPinnedPostsQuery(groupId);
+    void hydrateGroupPostMedia(posts)
+      .catch(() => posts)
+      .then((signed) => {
+        // 서명 중에 목록이 바뀌었으면 버린다. 새 목록은 이 효과가 다시 맡는다.
+        if (queryClient.getQueryData(queryKey) !== posts) return;
+        updateGroupPostsData(queryClient, queryKey, () => signed);
+        if (active) setSettled(queryClient.getQueryData(queryKey));
+      });
+    return () => {
+      active = false;
+    };
+  }, [groupId, pending, posts, queryClient]);
+  return pending;
+}
 
 /**
  * 그룹 게시물 목록. 카테고리마다 무한 쿼리 하나(`groupPostsQuery`)를 그리고, loader는 전체 목록의 첫
@@ -72,7 +109,7 @@ export function GroupPostsPanel({
   });
   const pages = list.data?.pages;
 
-  // 목록 보기로 받은 페이지는 카드 보기로 바꿀 때 서명한다. 서명 중에 페이지가 바뀌었으면(다시 받기·
+  // 목록은 서명을 기다리지 않고 온다. 카드 보기에서만 여기서 마저 서명한다. 서명 중에 페이지가 바뀌었으면(다시 받기·
   // 고정·삭제) 그 결과는 버린다. 새 페이지는 이 효과가 다시 맡는다.
   const hydrating = useRef(new WeakSet<GroupPostPage>());
   useEffect(() => {
@@ -104,15 +141,18 @@ export function GroupPostsPanel({
   ]);
 
   // 페이지 경계에서 같은 글이 겹치면(그사이 새 글이 올라와 밀린 경우) 한 번만 그린다.
-  const posts = useMemo(() => {
+  const [posts, pendingMediaIds] = useMemo(() => {
     const seen = new Set<string>();
-    return (pages ?? []).flatMap((page) =>
+    const pendingIds = new Set<string>();
+    const unique = (pages ?? []).flatMap((page) =>
       page.posts.filter((post) => {
         if (seen.has(post.post_id)) return false;
         seen.add(post.post_id);
+        if (page.mediaHydrated === false) pendingIds.add(post.post_id);
         return true;
       }),
     );
+    return [unique, pendingIds] as const;
   }, [pages]);
 
   const selectCategory = (next: string | null) => {
@@ -139,8 +179,10 @@ export function GroupPostsPanel({
   const nextFailed = list.isFetchNextPageError;
   // 기본값은 진행 중인 다음 페이지 요청을 취소하고 다시 보낸다. 관찰자가 연달아 불러도 하나로 합친다.
   const fetchNext = () => void list.fetchNextPage({ cancelRefetch: false });
+  const showAll = useFirstPaint(`group:${groupId}`, hydrateMedia);
   const sentinelRef = useInfiniteScroll(fetchNext, {
-    enabled: list.hasNextPage && !nextFailed && !list.isPlaceholderData,
+    enabled:
+      showAll && list.hasNextPage && !nextFailed && !list.isPlaceholderData,
     pending: loadingNext,
   });
 
@@ -166,6 +208,11 @@ export function GroupPostsPanel({
   // 목록 보기에는 가로 고정 섹션이 없다. 고정 글은 카테고리와 무관하게 목록 맨 위 행으로 올리고, 시간순
   // 자리에서는 빼 같은 글이 두 번 나오지 않게 한다.
   const listView = viewMode === "list";
+  const pinnedMediaPending = usePinnedMediaPending(
+    groupId,
+    pinned.data,
+    !listView,
+  );
   const feedPosts = useMemo(() => {
     if (!listView || !pinned.data?.length) return posts;
     const pinnedIds = new Set(pinned.data.map((post) => post.post_id));
@@ -181,6 +228,7 @@ export function GroupPostsPanel({
         slug={slug}
         // 목록 보기에서는 실패 알림만 이 자리에 남는다.
         posts={listView ? [] : (pinned.data ?? [])}
+        mediaPending={pinnedMediaPending}
         failed={pinned.isError}
         onRetry={() => void pinned.refetch()}
         collapsed={pinnedCollapsed}
@@ -214,9 +262,10 @@ export function GroupPostsPanel({
         <PostListSkeleton />
       ) : feedPosts.length > 0 ? (
         <GroupPostFeed
-          posts={feedPosts}
+          posts={showAll ? feedPosts : feedPosts.slice(0, FIRST_PAINT_POSTS)}
           slug={slug}
           viewMode={viewMode}
+          pendingMediaIds={pendingMediaIds}
           onPin={pin}
           onDelete={remove}
         />

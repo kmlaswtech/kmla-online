@@ -33,7 +33,18 @@ import { useOffline } from "~/shared/hooks/use-offline";
 import { ImageViewerProvider } from "~/shared/hooks/use-image-viewer-param";
 import { Toaster } from "~/shared/ui/toast";
 import { TooltipProvider } from "~/shared/ui/tooltip";
+import { sessionStorageKey } from "~/shared/supabase/client";
+import { EarlyRpcScript } from "~/shared/supabase/early-rpc";
 import "./app.css";
+
+/** 홈을 열 때 게이트와 홈 로더가 인자 없이 부르는 RPC. 로더가 바뀌면 함께 고친다. */
+const HOME_RPCS = [
+  "get_my_profile",
+  "get_my_suspension",
+  "get_my_recent_unread_notification_count",
+  "list_feed_posts",
+  "list_active_stories",
+] as const;
 
 const SITE_NAME = "KMLA Online";
 const SITE_DESCRIPTION = "민족사관고등학교 학생 커뮤니티";
@@ -104,6 +115,11 @@ export function Layout({ children }: { children: React.ReactNode }) {
         <meta charSet="utf-8" />
         <ViewportMeta />
         <SplashTypingScript />
+        <EarlyRpcScript
+          path="/"
+          rpcs={HOME_RPCS}
+          storageKey={sessionStorageKey}
+        />
         <meta name="mobile-web-app-capable" content="yes" />
         <meta name="apple-mobile-web-app-capable" content="yes" />
         <ThemeColorMeta />

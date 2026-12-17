@@ -16,6 +16,10 @@ SELECT cron.schedule('drain-storage-cleanup-hourly', '47 * * * *', 'select priva
 
 SELECT cron.schedule('enqueue-storage-cleanup-daily', '17 3 * * *', 'select private.enqueue_storage_cleanup()');
 
+-- 3월 1일 09:00 KST(UTC 00:00). 학년도 경계는 날짜로 3월 1일이지만, 졸업 전환 알림 Push가 자정에
+-- 가지 않게 아침에 돌린다.
+SELECT cron.schedule('graduate-students-yearly', '0 0 1 3 *', 'select private.graduate_students()');
+
 SELECT cron.schedule('reconcile-storage-cleanup-runs', '*/5 * * * *', 'select private.reconcile_storage_cleanup_runs()');
 
 SELECT cron.schedule('sweep-unreferenced-storage-weekly', '41 4 * * 0', 'select private.sweep_unreferenced_storage_objects(p_dry_run => false)');

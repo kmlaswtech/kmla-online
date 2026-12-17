@@ -151,17 +151,17 @@ export function fetchGroupPosts(
  * 받아 둔 목록을 고친다. 받은 시각과 무효화 표시는 그대로 둔다 — 고친 것은 서버에서 다시 읽은 것이
  * 아니므로 낡은 목록을 신선하게 만들면 다음 loader가 새 글을 놓친다.
  */
-export function updateGroupPostsData(
+export function updateGroupPostsData<T = GroupPostsData>(
   queryClient: QueryClient,
   queryKey: QueryKey,
-  update: (data: GroupPostsData) => GroupPostsData,
+  update: (data: T) => T,
 ) {
   const query = queryClient.getQueryCache().find({ queryKey, exact: true });
   if (!query?.state.data) return;
   const { dataUpdatedAt, isInvalidated } = query.state;
-  queryClient.setQueryData<GroupPostsData>(
+  queryClient.setQueryData<T>(
     queryKey,
-    (data) => data && update(data),
+    (data: T | undefined) => data && update(data),
     { updatedAt: dataUpdatedAt },
   );
   if (isInvalidated) query.invalidate();

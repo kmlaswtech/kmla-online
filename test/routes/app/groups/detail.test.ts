@@ -450,25 +450,17 @@ describe("group detail loader", () => {
     visits.markGroupPostsVisited.mockResolvedValue(undefined);
   });
 
-  // 목록은 그룹 ID만 있으면 된다. 아이콘·커버 서명 왕복이 끝나기를 기다리면 그만큼 늦게 출발한다.
-  it("starts the post list before the group media is signed", async () => {
+  // 목록은 그룹 ID만 있으면 된다. 그룹 홈에서 들어오면 ID를 알므로 그룹 정보를 기다리지 않는다.
+  it("starts the post list before the group detail when coming from the group home", async () => {
     let finishDetail: (value: typeof group) => void = () => undefined;
-    mutations.loadGroupDetail.mockImplementation(
-      (
-        _slug: string,
-        options: {
-          onFound?: (row: {
-            group_id: string;
-            membership_state: string;
-          }) => void;
-        },
-      ) => {
-        options.onFound?.({ group_id: "group-id", membership_state: "member" });
-        return new Promise((resolve) => {
-          finishDetail = resolve;
-        });
-      },
+    mutations.loadGroupDetail.mockReturnValue(
+      new Promise((resolve) => {
+        finishDetail = resolve;
+      }),
     );
+    getQueryClient().setQueryData(groupKeys.home(), [
+      { group_id: "group-id", slug: "test" },
+    ]);
     mutations.listGroupPosts.mockResolvedValue({ posts: [], nextCursor: null });
 
     const loading = load("/groups/test");
