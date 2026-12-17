@@ -594,18 +594,20 @@ test("첫 화면은 스타일시트를 네트워크로 받지 않는다", async 
   expect(stylesheets).toEqual([]);
 });
 
-test("service worker imports a revalidated Push companion", async ({
+test("service worker carries the Push handlers in one revalidated file", async ({
   request,
 }) => {
-  const [serviceWorker, pushWorker] = await Promise.all([
-    request.get("/sw.js"),
-    request.get("/push-sw.js"),
-  ]);
+  const serviceWorker = await request.get("/sw.js");
+  const source = await serviceWorker.text();
 
   expect(serviceWorker.ok()).toBeTruthy();
-  expect(await serviceWorker.text()).toContain("/push-sw.js");
-  expect(pushWorker.ok()).toBeTruthy();
-  expect(pushWorker.headers()["cache-control"]).toMatch(/no-cache|max-age=0/);
+  expect(source).toContain("KMLA_RELEASE_STORAGE_FILLS");
+  expect(source).toContain('addEventListener("push"');
+  // 나뉜 파일은 업데이트를 확인할 때마다 요청이 하나씩 더 나간다.
+  expect(source).not.toMatch(/importScripts\("/);
+  expect(serviceWorker.headers()["cache-control"]).toMatch(
+    /no-cache|max-age=0/,
+  );
 });
 
 test("첫 서비스 워커 설치는 현재 페이지를 새로고침하지 않는다", async ({

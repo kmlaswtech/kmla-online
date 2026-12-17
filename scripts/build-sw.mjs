@@ -5,7 +5,7 @@
 // plugin `closeBundle` hooks, so a build-time plugin sees no files to precache.
 // Operating on the final directory keeps the precache manifest honest.
 
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { generateSW } from "workbox-build";
 
@@ -67,7 +67,9 @@ const { count, size, warnings } = await generateSW({
     "assets/transcode-motion-*.js",
     "assets/mediabunny-*.js",
   ],
-  importScripts: ["/push-sw.js", "/storage-cache-sw.js"],
+  // 업데이트를 확인할 때마다 브라우저는 sw.js와 그것이 불러오는 파일을 모두 다시 요청하고, 그 요청이 모두
+  // 호스팅 사용량으로 잡힌다. 그래서 Workbox와 아래의 두 파일을 sw.js 하나에 담는다.
+  inlineWorkboxRuntime: true,
   runtimeCaching: [
     {
       // Vite content-hashes font filenames, so a cached entry can never go
@@ -192,7 +194,7 @@ const { count, size, warnings } = await generateSW({
               // Node 환경으로 린트된다.
               // eslint-disable-next-line no-undef
               const cache = await caches.open(cacheName);
-              // `storage-cache-sw.js`가 sw.js 맨 앞의 importScripts로 먼저 올라와 있다.
+              // `storage-cache-sw.js`가 sw.js 맨 앞에 먼저 올라와 있다.
               await globalThis.kmlaTrimStorageCache(
                 cache,
                 Number(newResponse.headers.get("x-kmla-storage-size")),
@@ -339,12 +341,13 @@ const { count, size, warnings } = await generateSW({
   maximumFileSizeToCacheInBytes: 5 * 1024 * 1024,
 });
 
-if (
-  !readFileSync(resolve(clientDir, "sw.js"), "utf8").includes("/push-sw.js")
-) {
-  console.error("[sw] generated sw.js did not import the Push companion.");
-  process.exit(1);
-}
+// 두 파일의 최상위 이름이 서로, 또는 Workbox와 부딪치지 않게 각각 함수로 감싼다. Workbox의 route가 쓰는
+// 전역을 만들므로 앞에 둔다.
+const swFile = resolve(clientDir, "sw.js");
+const companions = [pushWorker, storageWorker].map(
+  (file) => `(() => {\n${readFileSync(file, "utf8")}\n})();\n`,
+);
+writeFileSync(swFile, companions.join("") + readFileSync(swFile, "utf8"));
 
 // 캐시 이름이 두 파일에 각각 적혀 있다. 앱 쪽이 지우는 이름과 여기서 담는 이름이
 // 갈라지면 계정을 바꿔도 이전 사용자의 보호된 이미지가 남는데, 그건 조용히 일어난다.

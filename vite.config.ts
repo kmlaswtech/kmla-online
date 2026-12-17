@@ -53,19 +53,16 @@ function readBuildCommit(): string | null {
 const LOGIN_ENTRIES =
   /\/app\/(root|entry\.client|routes\/auth\/login)\.tsx(\?|$)/;
 
-/**
- * 여러 화면이 함께 쓰는 모듈을 큰 파일 몇 개로 합친다. 그대로 두면 홈 하나가 190개 넘는 파일을 부르고
- * 대부분 4 kB 미만이라, 설치된 앱을 켤 때 캐시에서 하나씩 꺼내는 시간이 첫 화면을 늦춘다.
- */
-function sharedChunkName() {
+/** 로그인 화면이 쓰는 모듈이면 `base`, 아니면 이 묶음에서 뺀다. */
+function loginChunkName() {
   const loginModules = new Map<string, boolean>();
 
   return (
     id: string,
     context: { getModuleInfo: (id: string) => Rolldown.ModuleInfo | null },
-  ): string => {
+  ): string | null => {
     const known = loginModules.get(id);
-    if (known !== undefined) return known ? "base" : "shared";
+    if (known !== undefined) return known ? "base" : null;
 
     const seen = new Set([id]);
     let usedByLogin = false;
@@ -81,9 +78,27 @@ function sharedChunkName() {
     if (usedByLogin) loginModules.set(id, true);
     // 끝까지 올라가도 없었으면 지나온 모듈도 모두 로그인 화면과 무관하다.
     else for (const current of seen) loginModules.set(current, false);
-    return usedByLogin ? "base" : "shared";
+    return usedByLogin ? "base" : null;
   };
 }
+
+/**
+ * 여러 화면이 함께 쓰는 모듈을 큰 파일 몇 개로 합친다. 서비스 워커는 설치하거나 업데이트할 때 바뀐 파일을
+ * 모두 받고, 호스팅은 파일마다 요청 하나로 센다. 작은 파일이 많으면 설치된 앱이 캐시에서 하나씩 꺼내는
+ * 시간도 첫 화면을 늦춘다.
+ */
+const sharedChunkGroups = () => [
+  { name: loginChunkName(), minShareCount: 2, priority: 2 },
+  { name: "shared", minShareCount: 5, priority: 1 },
+  // 몇 화면만 함께 쓰는 모듈은 쓰는 화면이 비슷한 것끼리 20 kB 안팎으로 묶는다. 하나로 다 합치면 홈이
+  // 쓰지 않는 코드까지 읽는다.
+  {
+    name: "part",
+    minShareCount: 2,
+    entriesAware: true,
+    entriesAwareMergeThreshold: 20_000,
+  },
+];
 
 export default defineConfig(({ mode }) => {
   fillSiteUrlFromVercel(mode);
@@ -102,7 +117,7 @@ export default defineConfig(({ mode }) => {
           rolldownOptions: {
             output: {
               codeSplitting: {
-                groups: [{ name: sharedChunkName(), minShareCount: 5 }],
+                groups: sharedChunkGroups(),
               },
             },
           },
