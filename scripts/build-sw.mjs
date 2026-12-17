@@ -5,7 +5,7 @@
 // plugin `closeBundle` hooks, so a build-time plugin sees no files to precache.
 // Operating on the final directory keeps the precache manifest honest.
 
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { generateSW } from "workbox-build";
 
@@ -17,6 +17,7 @@ const clientDir = resolve(process.cwd(), "build/client");
 const indexHtml = resolve(clientDir, "index.html");
 const pushWorker = resolve(clientDir, "push-sw.js");
 const storageWorker = resolve(clientDir, "storage-cache-sw.js");
+const swFile = resolve(clientDir, "sw.js");
 
 if (!existsSync(indexHtml)) {
   console.error(
@@ -25,21 +26,9 @@ if (!existsSync(indexHtml)) {
   process.exit(1);
 }
 
-if (!existsSync(pushWorker)) {
-  console.error(
-    `[sw] ${pushWorker} not found. The Push companion must be included in the client build.`,
-  );
-  process.exit(1);
-}
-
-if (!existsSync(storageWorker)) {
-  console.error(`[sw] ${storageWorker} not found.`);
-  process.exit(1);
-}
-
 const { count, size, warnings } = await generateSW({
   globDirectory: clientDir,
-  swDest: resolve(clientDir, "sw.js"),
+  swDest: swFile,
   // Fonts are deliberately absent: Pretendard is split into ~90 unicode-range
   // subsets and a page needs only the few that cover its glyphs, so precaching
   // all of them would download far more than any visit uses. They are
@@ -54,9 +43,9 @@ const { count, size, warnings } = await generateSW({
   // draws it on every notification, including while the app is offline.
   globIgnores: [
     "sw.js",
+    // 내용은 sw.js에 들어간다. 이미 설치된 옛 워커가 이 주소를 불러오므로 파일은 배포에 남긴다.
     "push-sw.js",
     "storage-cache-sw.js",
-    "workbox-*.js",
     ".vite/**",
     "screenshots/**",
     "og-image.png",
@@ -67,7 +56,9 @@ const { count, size, warnings } = await generateSW({
     "assets/transcode-motion-*.js",
     "assets/mediabunny-*.js",
   ],
-  importScripts: ["/push-sw.js", "/storage-cache-sw.js"],
+  // 업데이트를 확인할 때마다 브라우저는 sw.js와 그것이 불러오는 파일을 모두 다시 요청하고, 그 요청이 모두
+  // 호스팅 사용량으로 잡힌다. 그래서 Workbox와 아래의 두 파일을 sw.js 하나에 담는다.
+  inlineWorkboxRuntime: true,
   runtimeCaching: [
     {
       // Vite content-hashes font filenames, so a cached entry can never go
@@ -192,7 +183,7 @@ const { count, size, warnings } = await generateSW({
               // Node 환경으로 린트된다.
               // eslint-disable-next-line no-undef
               const cache = await caches.open(cacheName);
-              // `storage-cache-sw.js`가 sw.js 맨 앞의 importScripts로 먼저 올라와 있다.
+              // `storage-cache-sw.js`가 sw.js 맨 앞에 먼저 올라와 있다.
               await globalThis.kmlaTrimStorageCache(
                 cache,
                 Number(newResponse.headers.get("x-kmla-storage-size")),
@@ -339,12 +330,12 @@ const { count, size, warnings } = await generateSW({
   maximumFileSizeToCacheInBytes: 5 * 1024 * 1024,
 });
 
-if (
-  !readFileSync(resolve(clientDir, "sw.js"), "utf8").includes("/push-sw.js")
-) {
-  console.error("[sw] generated sw.js did not import the Push companion.");
-  process.exit(1);
-}
+// 두 파일의 최상위 이름이 서로, 또는 Workbox와 부딪치지 않게 각각 함수로 감싼다. Workbox의 route가 쓰는
+// 전역을 만들므로 앞에 둔다.
+const companions = [pushWorker, storageWorker].map(
+  (file) => `(() => {\n${readFileSync(file, "utf8")}\n})();\n`,
+);
+writeFileSync(swFile, companions.join("") + readFileSync(swFile, "utf8"));
 
 // 캐시 이름이 두 파일에 각각 적혀 있다. 앱 쪽이 지우는 이름과 여기서 담는 이름이
 // 갈라지면 계정을 바꿔도 이전 사용자의 보호된 이미지가 남는데, 그건 조용히 일어난다.

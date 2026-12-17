@@ -12,6 +12,8 @@ export interface ToastData {
 export interface ToastOptions {
   /** 같은 id로 다시 띄우면 새로 쌓지 않고 그 자리의 내용을 바꾼다. */
   id?: string;
+  /** 제목 아래 한두 문장. 이유나 다음에 할 일을 적는다. 읽을 시간이 더 필요해 조금 더 오래 띄운다. */
+  description?: ReactNode;
   action?: {
     label: string;
     onClick: () => void;
@@ -31,6 +33,9 @@ export interface ToastOptions {
   /** 어떤 이유로든 닫힐 때 부른다. */
   onClose?: () => void;
 }
+
+/** 설명이 있는 토스트가 떠 있는 시간. 한 줄짜리는 `<Toaster />`의 기본 시간을 따른다. */
+const DESCRIBED_TOAST_MS = 5000;
 
 type ToastType = "success" | "error" | "info";
 
@@ -76,8 +81,13 @@ function show(
       id,
       type,
       title,
+      description: options.description,
       // 0이면 저절로 사라지지 않는다. 지정하지 않으면 `<Toaster />`의 기본 시간을 따른다.
-      timeout: options.persistent ? 0 : undefined,
+      timeout: options.persistent
+        ? 0
+        : options.description
+          ? DESCRIBED_TOAST_MS
+          : undefined,
       priority: type === "error" ? "high" : "low",
       actionProps: action
         ? {

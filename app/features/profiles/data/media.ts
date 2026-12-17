@@ -1,6 +1,9 @@
 import type { ProfileMediaSlot } from "~/features/profiles/model/types";
 import { getSupabase } from "~/shared/supabase/client";
-import { createSignedUrls } from "~/shared/supabase/signed-urls";
+import {
+  createSignedUrls,
+  type SignedUrlOptions,
+} from "~/shared/supabase/signed-urls";
 import { STORAGE_UPLOAD_CACHE_CONTROL } from "~/shared/supabase/storage";
 
 const BUCKET = "profile-media";
@@ -8,8 +11,9 @@ const BUCKET = "profile-media";
 /** `avatar_path`·`cover_path`는 항상 이 버킷의 object 경로이거나 `null`이다(쓰는 RPC가 둘뿐이라 외부 URL이 들어올 길이 없다). */
 export function createProfileMediaUrls(
   paths: readonly (string | null | undefined)[],
+  options?: SignedUrlOptions,
 ): Promise<Map<string, string>> {
-  return createSignedUrls(BUCKET, paths);
+  return createSignedUrls(BUCKET, paths, options);
 }
 
 /** 교체 뒤 이전 이미지는 클라이언트가 지우지 않는다 — 변경 활동 게시물이 계속 참조하므로 판단과 삭제는 정리 큐가 맡는다. */

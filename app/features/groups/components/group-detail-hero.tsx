@@ -2,6 +2,7 @@ import { BadgeCheckIcon, Globe2Icon, LockIcon } from "lucide-react";
 
 import { GroupAvatar } from "~/features/groups/components/group-avatar";
 import { GroupDetailActions } from "~/features/groups/components/group-detail-actions";
+import { useGroupMediaUrl } from "~/features/groups/hooks/use-group-media-url";
 import type { GroupDetail } from "~/features/groups/model/types";
 import { Tooltip, TooltipContent, TooltipTrigger } from "~/shared/ui/tooltip";
 
@@ -22,6 +23,8 @@ export function GroupDetailHero({
   onSelectSettings: () => void;
   onSelectReports: () => void;
 }) {
+  const iconUrl = useGroupMediaUrl(group.icon_path);
+  const coverUrl = useGroupMediaUrl(group.cover_path);
   const isMember = group.membership_state === "member";
   const isPrivate = group.visibility === "private";
   const VisibilityIcon = isPrivate ? LockIcon : Globe2Icon;
@@ -31,9 +34,9 @@ export function GroupDetailHero({
     // 카드가 배경보다 밝아서, 카드색이면 헤더·히어로·카테고리 줄이 띠처럼 번갈아 보인다.
     <section className="overflow-hidden border-0 bg-background sm:rounded-xl sm:border sm:bg-card">
       <div className="relative aspect-[4/1] w-full overflow-hidden bg-gradient-to-br from-primary/30 to-primary/5">
-        {group.cover_path ? (
+        {coverUrl ? (
           <img
-            src={group.cover_path}
+            src={coverUrl}
             alt=""
             crossOrigin="anonymous"
             width={1200}
@@ -47,7 +50,7 @@ export function GroupDetailHero({
       <div className="flex items-start gap-5 p-4 py-2 md:py-4">
         <GroupAvatar
           name={group.name}
-          iconPath={group.icon_path}
+          iconUrl={iconUrl}
           className="hidden size-16 shrink-0 rounded-xl text-xl sm:flex sm:size-20"
         />
         <div className="min-w-0 flex-1 pt-1">

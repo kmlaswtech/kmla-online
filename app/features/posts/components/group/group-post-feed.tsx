@@ -1,5 +1,6 @@
 import { GroupPostCard } from "~/features/posts/components/group/group-post-card";
 import { GroupPostRow } from "~/features/posts/components/group/group-post-row";
+import { MediaPendingContext } from "~/features/posts/hooks/use-media-pending";
 import { useVisitedPosts } from "~/features/posts/hooks/use-visited-posts";
 import type { GroupPost, PostViewMode } from "~/features/posts/model/types";
 
@@ -7,12 +8,15 @@ export function GroupPostFeed({
   posts,
   slug,
   viewMode,
+  pendingMediaIds,
   onPin,
   onDelete,
 }: {
   posts: GroupPost[];
   slug: string;
   viewMode: PostViewMode;
+  /** 서명 중인 게시물. URL이 없는 미디어를 실패가 아니라 로딩으로 그린다. */
+  pendingMediaIds: ReadonlySet<string>;
   onPin: (post: GroupPost) => void;
   onDelete: (post: GroupPost) => void;
 }) {
@@ -40,13 +44,17 @@ export function GroupPostFeed({
   return (
     <div className="flex flex-col md:gap-3">
       {posts.map((post) => (
-        <GroupPostCard
+        <MediaPendingContext
           key={post.post_id}
-          post={post}
-          slug={slug}
-          onPin={() => onPin(post)}
-          onDelete={() => onDelete(post)}
-        />
+          value={pendingMediaIds.has(post.post_id)}
+        >
+          <GroupPostCard
+            post={post}
+            slug={slug}
+            onPin={() => onPin(post)}
+            onDelete={() => onDelete(post)}
+          />
+        </MediaPendingContext>
       ))}
     </div>
   );

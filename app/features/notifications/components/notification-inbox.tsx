@@ -6,6 +6,7 @@ import { Link, useFetcher, useNavigate } from "react-router";
 import { PageHeader } from "~/features/app-shell";
 import { NotificationAvatar } from "~/features/notifications/components/notification-avatar";
 import { NotificationPermissionCard } from "~/features/notifications/components/notification-permission-card";
+import { showUnavailableNotification } from "~/features/notifications/components/unavailable-notification-toast";
 import { invalidateOpenedNotification } from "~/features/notifications/data/cache";
 import { resolveNotificationDestination } from "~/features/notifications/data/queries";
 import {
@@ -97,6 +98,7 @@ function NotificationRow({
       void navigate(landingPath);
       return;
     }
+    if (destination === "/noti") showUnavailableNotification(item);
     // 목적지 loader보다 먼저 stale로 둬야 그 loader가 옛 그룹 목록을 쓰지 않는다.
     await invalidateOpenedNotification(queryClient);
     // 글이 지워졌거나 볼 수 없게 되면 목적지가 알림함 자신이다. 화면이 그대로 남으므로 눌림 표시를

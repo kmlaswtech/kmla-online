@@ -4,16 +4,16 @@ import { Avatar, AvatarFallback, AvatarImage } from "~/shared/ui/avatar";
 
 export function GroupAvatar({
   name,
-  iconPath,
+  iconUrl,
   className,
 }: {
   name: string;
-  iconPath: string | null;
+  iconUrl: string | null;
   className?: string;
 }) {
   return (
     <Avatar className={className}>
-      {iconPath ? <AvatarImage src={iconPath} alt="" /> : null}
+      {iconUrl ? <AvatarImage src={iconUrl} alt="" /> : null}
       <AvatarFallback>
         {name.trim().slice(0, 1) || <UsersIcon aria-hidden />}
       </AvatarFallback>

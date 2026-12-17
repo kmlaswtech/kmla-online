@@ -16,6 +16,7 @@ import {
   GROUP_STALE_TIME,
   GroupDetailMobileHeader,
   GroupDetailScreen,
+  type GroupHomeItem,
   type GroupInviteProfileType,
   issueGroupInvite,
   isGroupAccessQuery,
@@ -82,9 +83,9 @@ const postListRevalidation = createPostListRevalidation(["search", "q"], {
 });
 
 /**
- * 게시물 고정·삭제는 action이 목록 캐시를 고치고 고정 섹션은 쿼리가 스스로 다시 읽는다. 다시 돌면 2분이
- * 지난 목록을 첫 페이지부터 다시 받아, 고정·삭제 한 번에 더 불러온 글이 사라진다. 그룹 고정(`pin`)은
- * 그룹 자체의 상태라 다시 읽는다 — 게시물 상세(`posts/:postId`)로 보낸 `pin`·`delete`만 게시물 일이다.
+ * 게시물 고정·삭제는 action이 목록 캐시를 고치고 고정 섹션은 쿼리가 스스로 다시 읽는다. 다시 읽을 것이
+ * 없어 loader를 돌리지 않는다. 그룹 고정(`pin`)은 그룹 자체의 상태라 다시 읽는다 — 게시물
+ * 상세(`posts/:postId`)로 보낸 `pin`·`delete`만 게시물 일이다.
  * 신고 탭의 삭제는 loader가 준 신고 목록을 그리므로 다시 읽는다.
  */
 export const shouldRevalidate: ShouldRevalidateFunction = (args) => {
@@ -126,23 +127,24 @@ export async function clientLoader({
     checkedPosts = true;
     refreshStaleGroupPosts(queryClient, groupId);
   };
+  // 목록과 카테고리는 그룹 ID만 있으면 된다. 그룹 홈에서 들어오면 ID를 이미 알므로 그룹 정보를 기다리지
+  // 않고 함께 띄운다. 아래의 `fetchQuery`가 같은 키로 진행 중인 요청을 이어받고 실패도 그쪽에서 드러난다.
+  // 그사이 그룹에서 빠졌으면 RPC가 거절한다.
+  const knownGroupId = queryClient
+    .getQueryData<GroupHomeItem[]>(groupKeys.home())
+    ?.find((item) => item.slug === params.slug)?.group_id;
+  if (knownGroupId) {
+    if (postsTab) {
+      refreshPostsOnce(knownGroupId);
+      void fetchPosts(knownGroupId).catch(() => undefined);
+      void queryClient.prefetchQuery(groupPinnedPostsQuery(knownGroupId));
+    }
+    if (postsTab || settingsTab)
+      void queryClient.prefetchQuery(categoriesQuery(knownGroupId));
+  }
   const group = await queryClient.fetchQuery({
     queryKey: groupKeys.detail(params.slug),
-    // 목록과 카테고리는 그룹 ID만 있으면 된다. 아이콘·커버 서명을 기다리지 않고 함께 띄운다.
-    // 아래의 `fetchQuery`가 같은 키로 진행 중인 요청을 이어받는다. 실패는 그쪽에서 다시 드러난다.
-    queryFn: () =>
-      loadGroupDetail(params.slug, {
-        onFound: ({ group_id, membership_state }) => {
-          if (membership_state !== "member") return;
-          if (postsTab) {
-            refreshPostsOnce(group_id);
-            void fetchPosts(group_id).catch(() => undefined);
-            void queryClient.prefetchQuery(groupPinnedPostsQuery(group_id));
-          }
-          if (postsTab || settingsTab)
-            void queryClient.prefetchQuery(categoriesQuery(group_id));
-        },
-      }),
+    queryFn: () => loadGroupDetail(params.slug),
     staleTime: GROUP_STALE_TIME,
   });
   if (!group) throw new Response("그룹을 찾을 수 없습니다.", { status: 404 });
@@ -172,8 +174,7 @@ export async function clientLoader({
     ? fetchPosts(group.group_id)
     : Promise.resolve(undefined);
   // 고정 섹션은 펼친 채 목록 위에 서므로 목록과 함께 기다린다. 늦게 뜨면 읽던 목록이 아래로 밀린다.
-  // 패널이 같은 쿼리를 구독해 실패를 섹션 자리에서 다시 시도로 알리므로 여기서는 삼킨다. 그룹이
-  // 캐시에 있으면 위의 `onFound`가 돌지 않으므로 여기서도 부른다 — 진행 중이거나 신선하면 그대로 끝난다.
+  // 패널이 같은 쿼리를 구독해 실패를 섹션 자리에서 다시 시도로 알리므로 여기서는 삼킨다.
   const pinnedRequest = postsTab
     ? queryClient
         .fetchQuery(groupPinnedPostsQuery(group.group_id))

@@ -40,6 +40,7 @@ import {
   usePostViewMode,
   useVisitedPosts,
 } from "~/features/posts";
+import { useFirstPaint } from "~/shared/hooks/use-first-paint";
 import { useInfiniteScroll } from "~/shared/hooks/use-infinite-scroll";
 import { useModalClose } from "~/shared/hooks/use-modal-close";
 import { Button } from "~/shared/ui/button";
@@ -55,6 +56,9 @@ function combineFeedMedia(results: UseQueryResult<FeedMediaUrls>[]) {
   }
   return { urls, fetching: results.map((result) => result.isFetching) };
 }
+
+/** 앱을 켠 뒤 처음 그리는 카드 수. 나머지는 바로 이어 그린다(`useFirstPaint`). */
+const FIRST_PAINT_POSTS = 5;
 
 export function FeedScreen() {
   const detailFetcher = useFetcher<FeedPostDetailResult>();
@@ -218,8 +222,9 @@ export function FeedScreen() {
     void fetchNextPage();
   }
 
+  const showAll = useFirstPaint("feed", viewMode === "card");
   const sentinelRef = useInfiniteScroll(loadMore, {
-    enabled: hasNextPage && !error,
+    enabled: showAll && hasNextPage && !error,
     pending,
   });
 
@@ -232,6 +237,9 @@ export function FeedScreen() {
   );
 
   const visiblePosts = visibleFeedPosts(posts, hiddenIds);
+  const paintedPosts = showAll
+    ? visiblePosts
+    : visiblePosts.slice(0, FIRST_PAINT_POSTS);
 
   // 가린 카드는 누른 ⋯ 메뉴와 함께 사라진다. 키보드 위치를 잃지 않게 이웃 카드로 포커스를 옮기고,
   // 메뉴를 잘못 눌렀을 때를 위해 실행 취소를 토스트로 남긴다.
@@ -261,7 +269,7 @@ export function FeedScreen() {
     <section ref={listRef} className="flex min-w-0 flex-col">
       {viewMode === "card" ? (
         <div className="flex flex-col md:gap-3">
-          {visiblePosts.map((post) => (
+          {paintedPosts.map((post) => (
             <FeedPostCard
               key={post.post_id}
               post={post}
@@ -274,7 +282,7 @@ export function FeedScreen() {
         </div>
       ) : (
         <ul className="flex flex-col divide-y divide-border/70 bg-card md:rounded-xl md:border">
-          {visiblePosts.map((post) => (
+          {paintedPosts.map((post) => (
             <li key={post.post_id} data-feed-post-id={post.post_id}>
               <FeedPostRow
                 post={post}

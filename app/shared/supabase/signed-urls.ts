@@ -131,6 +131,14 @@ function signedUrlQuery(bucket: SignedUrlBucket, userId: string, path: string) {
   });
 }
 
+export interface SignedUrlOptions {
+  /**
+   * `false`면 이미 서명해 둔 URL만 바로 돌려주고 나머지는 요청만 띄운다. 화면이 같은 경로를 다시 부르면
+   * 그 요청을 이어받는다.
+   */
+  wait?: boolean;
+}
+
 /**
  * 서명에 실패한 경로는 Map에서 빠진다. 호출부는 이미 `urls.get(path) ?? null`로 읽고
  * 있어서, 이미지 하나를 못 얻었다고 화면 전체가 죽지 않는다.
@@ -138,6 +146,7 @@ function signedUrlQuery(bucket: SignedUrlBucket, userId: string, path: string) {
 export async function createSignedUrls(
   bucket: SignedUrlBucket,
   paths: readonly (string | null | undefined)[],
+  { wait = true }: SignedUrlOptions = {},
 ): Promise<Map<string, string>> {
   const uniquePaths = [
     ...new Set(paths.filter((path): path is string => Boolean(path))),
@@ -149,6 +158,21 @@ export async function createSignedUrls(
   const { data } = await getSupabase().auth.getSession();
   const userId = data.session?.user.id;
   const queryClient = getQueryClient();
+
+  if (!wait) {
+    if (!userId) return urls;
+    for (const path of uniquePaths) {
+      const query = signedUrlQuery(bucket, userId, path);
+      const cached = queryClient.getQueryState(query.queryKey);
+      if (
+        cached?.data &&
+        Date.now() - cached.dataUpdatedAt < SIGNED_URL_STALE_TIME
+      )
+        urls.set(path, cached.data);
+      else void queryClient.query(query).catch(() => undefined);
+    }
+    return urls;
+  }
 
   const results = await Promise.allSettled(
     uniquePaths.map((path) =>
