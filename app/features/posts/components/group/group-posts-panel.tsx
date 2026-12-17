@@ -4,7 +4,7 @@ import {
   useQuery,
   useQueryClient,
 } from "@tanstack/react-query";
-import { startTransition, useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useFetcher } from "react-router";
 
 import { GroupCategoryChips } from "~/features/posts/components/group/group-category-chips";
@@ -27,16 +27,14 @@ import type {
   GroupPost,
   GroupPostPage,
 } from "~/features/posts/model/types";
+import { useFirstPaint } from "~/shared/hooks/use-first-paint";
 import { useInfiniteScroll } from "~/shared/hooks/use-infinite-scroll";
 import { Button } from "~/shared/ui/button";
 import { PostListSkeleton } from "~/features/posts/components/post-card-skeleton";
 import { Spinner } from "~/shared/ui/spinner";
 
-/** 그룹에 처음 들어왔을 때 먼저 그리는 카드 수. 홈 피드(`FIRST_PAINT_POSTS`)와 같은 이유다. */
+/** 그룹에 처음 들어왔을 때 먼저 그리는 카드 수. 나머지는 바로 이어 그린다(`useFirstPaint`). */
 const FIRST_PAINT_POSTS = 4;
-
-/** 목록을 한 번 다 그린 그룹. 돌아온 화면은 스크롤 위치를 복원해야 하므로 처음부터 전부 그린다. */
-const paintedGroups = new Set<string>();
 
 /**
  * 고정 게시물의 아바타·표지를 뒤에서 서명해 캐시에 되돌린다. 다시 들어온 화면은 채워진 목록으로 시작한다.
@@ -181,16 +179,8 @@ export function GroupPostsPanel({
   const nextFailed = list.isFetchNextPageError;
   // 기본값은 진행 중인 다음 페이지 요청을 취소하고 다시 보낸다. 관찰자가 연달아 불러도 하나로 합친다.
   const fetchNext = () => void list.fetchNextPage({ cancelRefetch: false });
-  const [showAll, setShowAll] = useState(
-    // 목록 보기의 행은 낮아서 몇 개로는 화면이 차지 않는다.
-    () => paintedGroups.has(groupId) || !hydrateMedia,
-  );
-  useEffect(() => {
-    paintedGroups.add(groupId);
-    startTransition(() => setShowAll(true));
-  }, [groupId]);
+  const showAll = useFirstPaint(`group:${groupId}`, hydrateMedia);
   const sentinelRef = useInfiniteScroll(fetchNext, {
-    // 일부만 그린 동안에는 목록 끝이 화면에 들어와 다음 페이지를 미리 부른다.
     enabled:
       showAll && list.hasNextPage && !nextFailed && !list.isPlaceholderData,
     pending: loadingNext,
