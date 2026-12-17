@@ -82,6 +82,11 @@ create unique index conversation_members_active_key
 create index conversation_members_profile_idx
   on public.conversation_members (profile_id, conversation_id, joined_at desc);
 
+-- 대화의 멤버를 나간 사람까지 찾는다(`list_conversations`의 참여자). `conversation_members_active_key`는 남아 있는
+-- 멤버만 담은 부분 인덱스라 쓰이지 않고, 대화마다 테이블 전체를 훑게 된다.
+create index conversation_members_conversation_idx
+  on public.conversation_members (conversation_id, profile_id);
+
 -- `id`는 클라이언트가 만든 UUID다. 같은 값으로 다시 보내면 한 번만 저장한다.
 create table private.messages (
   id uuid primary key,

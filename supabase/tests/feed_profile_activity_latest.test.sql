@@ -46,9 +46,9 @@ select private.create_feed_session(
 
 create temporary table session_activity as
 select activity_posts.name
-from private.feed_session_posts as entry
-join activity_posts on activity_posts.id = entry.post_id
-where entry.session_id = (select id from session);
+from private.feed_sessions as entry
+join activity_posts on activity_posts.id = any(entry.post_ids)
+where entry.id = (select id from session);
 
 select ok(
   exists (select 1 from session_activity where name = 'new-avatar'),

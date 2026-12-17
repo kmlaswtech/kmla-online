@@ -49,11 +49,10 @@ export function shellProfileQuery() {
   });
 }
 
-/** 게이트가 이미 채워 둔 셸 프로필 ID. 게이트와 병렬로 도는 로더가 기다리지 않고 읽는다. */
-export function readShellProfileId(): number | null {
+/** 게이트가 이미 채워 둔 셸 프로필. 게이트와 병렬로 도는 로더가 기다리지 않고 읽는다. */
+export function readShellProfile(): ShellData["profile"] | null {
   return (
-    getQueryClient().getQueryData(shellProfileQuery().queryKey)?.profile?.id ??
-    null
+    getQueryClient().getQueryData(shellProfileQuery().queryKey)?.profile ?? null
   );
 }
 

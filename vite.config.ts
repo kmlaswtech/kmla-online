@@ -2,7 +2,7 @@ import { execSync } from "node:child_process";
 
 import { reactRouter } from "@react-router/dev/vite";
 import tailwindcss from "@tailwindcss/vite";
-import { defineConfig, loadEnv } from "vite";
+import { defineConfig, loadEnv, type Rolldown } from "vite";
 
 /**
  * `VITE_SITE_URL`이 비어 있으면 Vercel이 빌드 환경에 넣어 주는 배포 도메인으로 채운다.
@@ -49,6 +49,42 @@ function readBuildCommit(): string | null {
   }
 }
 
+/** 로그인 화면이 정적으로 부르는 모듈. 로그인 전에 앱 전체의 공용 코드를 받지 않게 따로 묶는다. */
+const LOGIN_ENTRIES =
+  /\/app\/(root|entry\.client|routes\/auth\/login)\.tsx(\?|$)/;
+
+/**
+ * 여러 화면이 함께 쓰는 모듈을 큰 파일 몇 개로 합친다. 그대로 두면 홈 하나가 190개 넘는 파일을 부르고
+ * 대부분 4 kB 미만이라, 설치된 앱을 켤 때 캐시에서 하나씩 꺼내는 시간이 첫 화면을 늦춘다.
+ */
+function sharedChunkName() {
+  const loginModules = new Map<string, boolean>();
+
+  return (
+    id: string,
+    context: { getModuleInfo: (id: string) => Rolldown.ModuleInfo | null },
+  ): string => {
+    const known = loginModules.get(id);
+    if (known !== undefined) return known ? "base" : "shared";
+
+    const seen = new Set([id]);
+    let usedByLogin = false;
+    for (const current of seen) {
+      if (LOGIN_ENTRIES.test(current) || loginModules.get(current)) {
+        usedByLogin = true;
+        break;
+      }
+      for (const importer of context.getModuleInfo(current)?.importers ?? []) {
+        seen.add(importer);
+      }
+    }
+    if (usedByLogin) loginModules.set(id, true);
+    // 끝까지 올라가도 없었으면 지나온 모듈도 모두 로그인 화면과 무관하다.
+    else for (const current of seen) loginModules.set(current, false);
+    return usedByLogin ? "base" : "shared";
+  };
+}
+
 export default defineConfig(({ mode }) => {
   fillSiteUrlFromVercel(mode);
 
@@ -60,6 +96,19 @@ export default defineConfig(({ mode }) => {
       }),
     },
     plugins: [tailwindcss(), reactRouter()],
+    environments: {
+      client: {
+        build: {
+          rolldownOptions: {
+            output: {
+              codeSplitting: {
+                groups: [{ name: sharedChunkName(), minShareCount: 5 }],
+              },
+            },
+          },
+        },
+      },
+    },
     resolve: {
       tsconfigPaths: true,
     },
