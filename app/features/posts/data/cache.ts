@@ -97,7 +97,13 @@ export function groupPostsQuery(
   });
 }
 
-/** 낡았으면 첫 페이지부터 다시 받고, 아니면 캐시를 그대로 준다. loader와 카테고리 전환이 부른다. */
+/**
+ * 낡았으면 첫 페이지부터 다시 받고, 아니면 캐시를 그대로 준다. loader와 카테고리 전환이 부른다.
+ *
+ * 화면에 떠 있는 목록은 시간이 지났다는 이유만으로 줄이지 않는다. 그룹 loader는 목록과 무관한 재검증
+ * (다른 action, 접근 확인, 탭 왕복)에도 다시 도는데, 그때마다 줄이면 읽던 자리의 글이 사라지고 스크롤이
+ * 맨 위로 튄다. 떠 있는 목록은 글 저장·당겨서 새로고침처럼 누군가 무효화했을 때만 다시 받는다.
+ */
 export function fetchGroupPosts(
   queryClient: QueryClient,
   groupId: string,
@@ -112,13 +118,16 @@ export function fetchGroupPosts(
       exact: true,
     });
   const loaded = query?.state.data;
-  if (
-    !query ||
-    !loaded ||
-    loaded.pages.length <= 1 ||
-    !query.isStaleByTime(GROUP_CONTENT_STALE_TIME)
-  )
+  if (!query || !loaded || loaded.pages.length <= 1)
     return queryClient.fetchInfiniteQuery(options);
+  // 낡은 무한 쿼리를 `fetchInfiniteQuery`에 넘기면 쌓인 페이지를 전부 다시 받으므로 캐시를 직접 준다.
+  const onScreen = query.getObserversCount() > 0;
+  if (
+    onScreen
+      ? !query.state.isInvalidated
+      : !query.isStaleByTime(GROUP_CONTENT_STALE_TIME)
+  )
+    return Promise.resolve(loaded);
 
   const { dataUpdatedAt } = query.state;
   updateGroupPostsData(queryClient, options.queryKey, (data) => ({

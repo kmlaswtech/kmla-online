@@ -1,4 +1,4 @@
-import { useLocation } from "react-router";
+import { Link, useLocation } from "react-router";
 import { describe, expect, it } from "vitest";
 
 import { GroupDetailScreen } from "~/features/groups/components/group-detail-screen";
@@ -268,6 +268,49 @@ describe("GroupDetailScreen", () => {
     expect(screen.getByRole("button", { name: "그룹 삭제" })).toBeVisible();
     expect(screen.getByText("앱 관리자")).toBeVisible();
     expect(screen.queryByText("게시물 카테고리")).not.toBeInTheDocument();
+  });
+
+  /**
+   * 회귀: 반응 목록을 닫는 이동이 늦게 반영되면 탭 skeleton이 목록을 대신해, 더 불러온 글이 언마운트되고
+   * 스크롤이 맨 위로 튀었다. 화면 위에 뜨는 것을 여닫는 이동은 탭을 바꾸지 않는다.
+   */
+  it.each(["?reactions=post%3A1", "?image=1", "?search=1"])(
+    "keeps the post list mounted while %s is pending",
+    async (search) => {
+      const { user } = renderRoute(
+        () => (
+          <>
+            <Link to={search}>이동</Link>
+            <DetailHarness />
+          </>
+        ),
+        {
+          path: "/groups/:slug",
+          initialEntries: ["/groups/test-group"],
+          loader: ({ request }) =>
+            new URL(request.url).search ? new Promise(() => undefined) : null,
+        },
+      );
+      const list = await screen.findByText("아직 게시물이 없습니다");
+
+      await user.click(screen.getByRole("link", { name: "이동" }));
+      await new Promise((resolve) => setTimeout(resolve, 400));
+
+      expect(list).toBeInTheDocument();
+    },
+  );
+
+  it("shows the next tab's skeleton while a tab change is pending", async () => {
+    const { user } = renderRoute(DetailHarness, {
+      path: "/groups/:slug",
+      initialEntries: ["/groups/test-group"],
+      loader: ({ request }) =>
+        new URL(request.url).search ? new Promise(() => undefined) : null,
+    });
+
+    await user.click(await screen.findByRole("button", { name: "멤버" }));
+
+    expect(await screen.findByText(/멤버 탭을/)).toBeInTheDocument();
   });
 
   it("stores the selected member tab in the URL", async () => {
