@@ -109,7 +109,10 @@ function ToastDescription({
   return (
     <ToastPrimitive.Description
       data-slot="toast-description"
-      className={cn("text-sm text-muted-foreground", className)}
+      className={cn(
+        "text-sm text-balance break-keep text-muted-foreground",
+        className,
+      )}
       {...props}
     />
   );
@@ -158,13 +161,22 @@ const TOAST_ICONS: Record<string, React.ReactNode> = {
   error: <OctagonXIcon className="text-destructive" aria-hidden="true" />,
 };
 
-function ToastIcon({ type }: { type: string | undefined }) {
+function ToastIcon({
+  type,
+  className,
+}: {
+  type: string | undefined;
+  className?: string;
+}) {
   const icon = type ? TOAST_ICONS[type] : undefined;
   if (!icon) return null;
   return (
     <span
       data-slot="toast-icon"
-      className="shrink-0 [&_svg]:pointer-events-none [&_svg:not([class*='size-'])]:size-4"
+      className={cn(
+        "shrink-0 [&_svg]:pointer-events-none [&_svg:not([class*='size-'])]:size-4",
+        className,
+      )}
     >
       {icon}
     </span>
@@ -185,6 +197,8 @@ function ToastList() {
 
   return toasts.map((toastItem) => {
     const dismissible = toastItem.data?.dismissible !== false;
+    // 설명이 있으면 아이콘과 닫기 버튼을 줄 사이가 아니라 제목 줄에 맞춘다.
+    const described = Boolean(toastItem.description);
     return (
       <Toast
         key={toastItem.id}
@@ -192,7 +206,10 @@ function ToastList() {
         swipeDirection={dismissible ? swipeDirection : []}
       >
         <ToastContent>
-          <ToastIcon type={toastItem.type} />
+          <ToastIcon
+            type={toastItem.type}
+            className={cn(described && "mt-0.5 self-start")}
+          />
           <div className="flex min-w-0 flex-1 flex-col gap-1">
             <ToastTitle />
             <ToastDescription />
@@ -207,7 +224,9 @@ function ToastList() {
               />
             }
           />
-          {dismissible ? <ToastClose /> : null}
+          {dismissible ? (
+            <ToastClose className={cn(described && "-my-1.5 self-start")} />
+          ) : null}
         </ToastContent>
       </Toast>
     );

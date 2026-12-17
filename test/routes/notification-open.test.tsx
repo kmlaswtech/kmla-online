@@ -8,6 +8,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
   resolveNotificationDestination: vi.fn(),
+  listNotifications: vi.fn(),
   prefetchShellData: vi.fn(),
   discardPrefetchedShellData: vi.fn(),
 }));
@@ -22,6 +23,12 @@ vi.mock("~/features/notifications", async (importOriginal) => ({
   resolveNotificationDestination: mocks.resolveNotificationDestination,
 }));
 
+vi.mock("~/features/notifications/data/queries", async (importOriginal) => ({
+  ...(await importOriginal<object>()),
+  listNotifications: mocks.listNotifications,
+}));
+
+import { Toaster } from "~/shared/ui/toast";
 import { getQueryClient } from "~/shared/lib/query-client";
 import NotificationOpenRoute, {
   clientLoader,
@@ -86,6 +93,7 @@ describe("notification open route", () => {
       },
     );
     setBackEntry(true);
+    mocks.listNotifications.mockResolvedValue([]);
   });
 
   afterEach(() => {
@@ -282,5 +290,58 @@ describe("notification open route", () => {
     expect(await screen.findByText("알림함")).toBeVisible();
     expect(seeded.replaced).toEqual(["/"]);
     expect(seeded.pushed).toEqual([]);
+  });
+
+  /** 회귀: Push로 연 글을 볼 수 없으면 이유 없이 알림함만 열렸다. */
+  describe("when the notification has nothing left to open", () => {
+    function openPush() {
+      const Stub = createRoutesStub([
+        {
+          path: "/noti/open/:notificationId",
+          Component: NotificationOpenRoute,
+          loader: () => ({ target: "/noti" }),
+        },
+        { path: "/noti", Component: () => <p>알림함</p> },
+      ]);
+      render(
+        <>
+          <Stub initialEntries={["/noti/open/notification-id"]} />
+          <Toaster />
+        </>,
+      );
+    }
+
+    it("says why the post cannot be opened", async () => {
+      mocks.listNotifications.mockResolvedValue([
+        {
+          id: "notification-id",
+          kind: "group_posted",
+          post_id: "post-id",
+          group_id: "group-id",
+          group_name: "사진부",
+        },
+      ]);
+      openPush();
+
+      expect(await screen.findByText("알림함")).toBeVisible();
+      expect(
+        await screen.findByText("게시물을 열 수 없습니다"),
+      ).toBeInTheDocument();
+      expect(
+        screen.getByText("삭제되었거나 ‘사진부’ 멤버만 볼 수 있습니다."),
+      ).toBeInTheDocument();
+    });
+
+    // 글을 지우면 그 알림도 함께 지워져 알림함에서 찾을 수 없다.
+    it("says the notification is gone when the inbox no longer has it", async () => {
+      openPush();
+
+      expect(
+        await screen.findByText("알림을 열 수 없습니다"),
+      ).toBeInTheDocument();
+      expect(
+        screen.getByText("게시물이나 댓글이 삭제되었을 수 있습니다."),
+      ).toBeInTheDocument();
+    });
   });
 });
