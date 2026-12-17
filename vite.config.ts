@@ -4,8 +4,6 @@ import { reactRouter } from "@react-router/dev/vite";
 import tailwindcss from "@tailwindcss/vite";
 import { defineConfig, loadEnv, type Rolldown } from "vite";
 
-type ModuleInfo = Rolldown.ModuleInfo;
-
 /**
  * `VITE_SITE_URL`이 비어 있으면 Vercel이 빌드 환경에 넣어 주는 배포 도메인으로 채운다.
  *
@@ -64,7 +62,7 @@ function sharedChunkName() {
 
   return (
     id: string,
-    context: { getModuleInfo: (id: string) => ModuleInfo | null },
+    context: { getModuleInfo: (id: string) => Rolldown.ModuleInfo | null },
   ): string => {
     const known = loginModules.get(id);
     if (known !== undefined) return known ? "base" : "shared";
@@ -80,7 +78,9 @@ function sharedChunkName() {
         seen.add(importer);
       }
     }
-    loginModules.set(id, usedByLogin);
+    if (usedByLogin) loginModules.set(id, true);
+    // 끝까지 올라가도 없었으면 지나온 모듈도 모두 로그인 화면과 무관하다.
+    else for (const current of seen) loginModules.set(current, false);
     return usedByLogin ? "base" : "shared";
   };
 }
