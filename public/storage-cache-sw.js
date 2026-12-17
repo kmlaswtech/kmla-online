@@ -1,5 +1,5 @@
 // Storage 미디어 캐시의 합계 상한. 이미지와 동영상 route가 함께 쓴다. workbox-build가 route 함수를
-// 문자열로 굳히므로 공용 함수를 import할 수 없어 sw.js가 importScripts로 불러온다.
+// 문자열로 굳히므로 공용 함수를 import할 수 없어 `scripts/build-sw.mjs`가 sw.js 앞에 붙인다.
 const CAP = 300 * 1024 * 1024;
 // 상한 바로 아래까지만 지우면 다음 항목에 또 넘어 항목마다 전체를 다시 센다. 여유를 두고 지운다.
 const LOW_WATER = 270 * 1024 * 1024;

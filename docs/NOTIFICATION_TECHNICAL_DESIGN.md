@@ -236,7 +236,7 @@ Production 앱 이벤트 이메일은 Resend를 사용한다. 로컬은 Supabase
 
 ## 7. 서비스 워커와 클릭
 
-기존 Workbox `generateSW`의 app shell·업데이트 정책을 유지하고 `importScripts`로 Push handler를 추가한다.
+기존 Workbox `generateSW`의 app shell·업데이트 정책을 유지하고 `scripts/build-sw.mjs`가 Push handler(`public/push-sw.js`)를 `sw.js` 앞에 붙인다.
 handler는 `push`와 `notificationclick`을 처리한다. 높음 중요도는 notification ID tag를, 낮음·보통은
 카테고리 tag를 사용한다. 동일 delivery ID는 기존 카드의 집계 수를 다시 늘리지 않는다. payload 검증의
 제목·본문 한도는 서버의 `private.notification_push_content`(160자·240자)와 같고, 서버처럼 code point로 센다. 검증에 실패한 Push는 버리지 않고 내용
