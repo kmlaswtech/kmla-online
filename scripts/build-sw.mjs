@@ -17,6 +17,7 @@ const clientDir = resolve(process.cwd(), "build/client");
 const indexHtml = resolve(clientDir, "index.html");
 const pushWorker = resolve(clientDir, "push-sw.js");
 const storageWorker = resolve(clientDir, "storage-cache-sw.js");
+const swFile = resolve(clientDir, "sw.js");
 
 if (!existsSync(indexHtml)) {
   console.error(
@@ -25,21 +26,9 @@ if (!existsSync(indexHtml)) {
   process.exit(1);
 }
 
-if (!existsSync(pushWorker)) {
-  console.error(
-    `[sw] ${pushWorker} not found. The Push companion must be included in the client build.`,
-  );
-  process.exit(1);
-}
-
-if (!existsSync(storageWorker)) {
-  console.error(`[sw] ${storageWorker} not found.`);
-  process.exit(1);
-}
-
 const { count, size, warnings } = await generateSW({
   globDirectory: clientDir,
-  swDest: resolve(clientDir, "sw.js"),
+  swDest: swFile,
   // Fonts are deliberately absent: Pretendard is split into ~90 unicode-range
   // subsets and a page needs only the few that cover its glyphs, so precaching
   // all of them would download far more than any visit uses. They are
@@ -54,9 +43,9 @@ const { count, size, warnings } = await generateSW({
   // draws it on every notification, including while the app is offline.
   globIgnores: [
     "sw.js",
+    // 내용은 sw.js에 들어간다. 이미 설치된 옛 워커가 이 주소를 불러오므로 파일은 배포에 남긴다.
     "push-sw.js",
     "storage-cache-sw.js",
-    "workbox-*.js",
     ".vite/**",
     "screenshots/**",
     "og-image.png",
@@ -343,7 +332,6 @@ const { count, size, warnings } = await generateSW({
 
 // 두 파일의 최상위 이름이 서로, 또는 Workbox와 부딪치지 않게 각각 함수로 감싼다. Workbox의 route가 쓰는
 // 전역을 만들므로 앞에 둔다.
-const swFile = resolve(clientDir, "sw.js");
 const companions = [pushWorker, storageWorker].map(
   (file) => `(() => {\n${readFileSync(file, "utf8")}\n})();\n`,
 );
