@@ -150,7 +150,7 @@ describe("ImageViewer", () => {
     fireEvent.keyDown(document.body, { key: "ArrowRight" });
     expect(counter("3 / 3")).toBeInTheDocument();
     expect(transformOf(screen.getByTestId("image-viewer-track"))).toBe(
-      "translate3d(-832px, 0, 0)",
+      "translate3d(-832px, 0px, 0px)",
     );
   });
 
@@ -647,7 +647,7 @@ describe("ImageViewer", () => {
       drag({ x: 100, y: 300 }, { x: 350, y: 300 });
       expect(counter("1 / 3")).toBeInTheDocument();
       expect(transformOf(screen.getByTestId("image-viewer-track"))).toBe(
-        "translate3d(0px, 0, 0)",
+        "translate3d(0px, 0px, 0px)",
       );
     });
 
@@ -672,7 +672,7 @@ describe("ImageViewer", () => {
       tap(100, 200);
       tap(100, 200);
       expect(transformOf(frame())).toBe(
-        "translate3d(100px, 100px, 0) scale(2)",
+        "translate3d(100px, 100px, 0px) scale(2)",
       );
       // 확대하면 조작부가 비켜 준다.
       expect(chrome()).toHaveAttribute("data-hidden");
@@ -682,7 +682,7 @@ describe("ImageViewer", () => {
       });
       tap(100, 200);
       tap(100, 200);
-      expect(transformOf(frame())).toBe("translate3d(0px, 0px, 0) scale(1)");
+      expect(transformOf(frame())).toBe("translate3d(0px, 0px, 0px) scale(1)");
     });
 
     it("pans a zoomed image instead of paging", () => {
@@ -695,7 +695,7 @@ describe("ImageViewer", () => {
       expect(counter("1 / 3")).toBeInTheDocument();
       expect(transformOf(frame())).toBe(
         // 판정 문턱을 넘기는 데 쓴 15px은 따라가지 않는다.
-        "translate3d(-35px, -35px, 0) scale(2)",
+        "translate3d(-35px, -35px, 0px) scale(2)",
       );
     });
 
@@ -729,11 +729,11 @@ describe("ImageViewer", () => {
     it("zooms on a click on the image and restores on the next", () => {
       renderViewer();
       tap(200, 300, "mouse");
-      expect(transformOf(frame())).toBe("translate3d(0px, 0px, 0) scale(2)");
+      expect(transformOf(frame())).toBe("translate3d(0px, 0px, 0px) scale(2)");
       expect(screen.getByRole("button", { name: "축소" })).toBeEnabled();
 
       tap(20, 20, "mouse");
-      expect(transformOf(frame())).toBe("translate3d(0px, 0px, 0) scale(1)");
+      expect(transformOf(frame())).toBe("translate3d(0px, 0px, 0px) scale(1)");
     });
 
     it("ignores a click on the backdrop at 1x", () => {
@@ -747,7 +747,9 @@ describe("ImageViewer", () => {
       renderViewer();
       tap(200, 300, "mouse");
       drag({ x: 200, y: 300 }, { x: 250, y: 350 }, "mouse");
-      expect(transformOf(frame())).toBe("translate3d(50px, 50px, 0) scale(2)");
+      expect(transformOf(frame())).toBe(
+        "translate3d(50px, 50px, 0px) scale(2)",
+      );
     });
 
     it("never swipes between images", () => {
@@ -768,7 +770,7 @@ describe("ImageViewer", () => {
       expect(transformOf(frame())).toMatch(/scale\(1\.5\)$/);
 
       fireEvent.keyDown(document.body, { key: "0" });
-      expect(transformOf(frame())).toBe("translate3d(0px, 0px, 0) scale(1)");
+      expect(transformOf(frame())).toBe("translate3d(0px, 0px, 0px) scale(1)");
       expect(screen.getByRole("button", { name: "축소" })).toBeDisabled();
     });
   });
