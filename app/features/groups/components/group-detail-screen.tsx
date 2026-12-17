@@ -10,7 +10,6 @@ import {
 } from "lucide-react";
 import { useLocation, useNavigation, useSearchParams } from "react-router";
 
-import { isSamePathUiOverlayNavigation } from "~/features/app-shell/model/navigation";
 import { GroupDetailHero } from "~/features/groups/components/group-detail-hero";
 import { GroupMembersPanel } from "~/features/groups/components/group-members-panel";
 import { GroupSettings } from "~/features/groups/components/group-settings";
@@ -57,6 +56,20 @@ const GROUP_TABS: {
   { id: "settings", label: "그룹 설정" },
   { id: "reports", label: "신고" },
 ];
+
+/** 탭의 내용을 정하는 검색 파라미터. 나머지(사진·댓글·반응·검색창)는 탭 위에 뜨는 것의 상태다. */
+const TAB_CONTENT_PARAMS = ["tab", "memberQuery", "reportSort"];
+
+/**
+ * 이 이동이 탭의 내용을 바꾸는가. 그때만 탭 skeleton을 띄운다. 글을 많이 불러온 느린 기기에서는 반응 목록을
+ * 닫는 이동도 화면에 반영되기까지 오래 걸리는데, 그때 목록을 skeleton으로 바꾸면 목록이 다시 마운트되고
+ * 스크롤이 맨 위로 튄다.
+ */
+function changesTabContent(currentSearch: string, nextSearch: string) {
+  const current = new URLSearchParams(currentSearch);
+  const next = new URLSearchParams(nextSearch);
+  return TAB_CONTENT_PARAMS.some((key) => current.get(key) !== next.get(key));
+}
 
 export function GroupDetailScreen({
   group,
@@ -112,18 +125,10 @@ export function GroupDetailScreen({
   const canCreatePost =
     isMember && (group.posting_policy === "members" || canCurate);
   const canViewMembers = isMember;
-  // 사진 뷰어 같은 오버레이를 여닫는 이동에 skeleton을 띄우면 더 불러온 목록이 언마운트돼 스크롤이
-  // 맨 위로 튄다.
   const tabNavigationPending =
     navigation.state === "loading" &&
-    navigation.location?.pathname === location.pathname &&
-    navigation.location.search !== location.search &&
-    !isSamePathUiOverlayNavigation(
-      location.pathname,
-      location.search,
-      navigation.location.pathname,
-      navigation.location.search,
-    );
+    navigation.location.pathname === location.pathname &&
+    changesTabContent(location.search, navigation.location.search);
   const showTabSkeleton = useDelayedPending(tabNavigationPending);
   const visibleSearchParams =
     showTabSkeleton && navigation.location
