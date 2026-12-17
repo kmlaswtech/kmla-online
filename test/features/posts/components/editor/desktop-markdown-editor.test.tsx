@@ -100,8 +100,77 @@ describe("DesktopMarkdownEditor", () => {
     },
   );
 
+  function pasteData(editor: HTMLElement, type: string, data: string) {
+    fireEvent.paste(editor, {
+      clipboardData: {
+        types: [type],
+        getData: (asked: string) => (asked === type ? data : ""),
+      },
+    });
+  }
+
+  it("reads the pasted body right away, before the delayed change notice", async () => {
+    const handle = createRef<PostBodyInputHandle>();
+    const onValueChange = vi.fn();
+    render(
+      <DesktopMarkdownEditor
+        initialValue="original"
+        handleRef={handle}
+        onValueChange={onValueChange}
+      />,
+    );
+    const editor = await screen.findByLabelText("본문");
+    await waitFor(() => expect(editor).toHaveTextContent("original"));
+
+    pasteData(editor, "text/plain", "added");
+
+    expect(onValueChange).not.toHaveBeenCalled();
+    expect(handle.current?.getValue()).toMatch(
+      /^(addedoriginal|originaladded)$/,
+    );
+  });
+
+  it.each([
+    // hard break를 남기면 `\`+줄바꿈으로 저장되어 다시 열 때 역슬래시가 글자로 보였다.
+    ["text/html", "first<br>second", "first\nsecond"],
+    ["text/html", "<p><b>굵게<br>둘째</b></p>", "**굵게**\n**둘째**"],
+    // 표의 칸이 한 줄로 붙었다. 평문으로 붙인 표처럼 행은 줄, 칸은 탭으로 남긴다.
+    [
+      "text/html",
+      "<table><tr><td>A</td><td>B</td></tr><tr><td>C</td><td>D</td></tr></table>",
+      "A\tB\nC\tD",
+    ],
+    // 줄 사이의 빈 줄이 사라졌다.
+    ["text/plain", "first\n\nsecond", "first\n\nsecond"],
+    ["text/plain", "first\r\nsecond\n", "first\nsecond"],
+  ])("keeps the lines of pasted %s %j", async (type, data, markdown) => {
+    const handle = createRef<PostBodyInputHandle>();
+    render(<DesktopMarkdownEditor initialValue="" handleRef={handle} />);
+    const editor = await screen.findByLabelText("본문");
+
+    pasteData(editor, type, data);
+
+    expect(handle.current?.getValue()).toBe(markdown);
+  });
+
+  it("loads a mention as one uneditable piece and saves it back as a token", async () => {
+    const handle = createRef<PostBodyInputHandle>();
+    render(
+      <DesktopMarkdownEditor
+        initialValue="앞 **[@한별](m:2)** [별](m:1) 끝"
+        handleRef={handle}
+      />,
+    );
+
+    const mention = await screen.findByText("@한별");
+    expect(mention).toHaveAttribute("contenteditable", "false");
+    expect(mention).toHaveAttribute("data-mention", "2");
+    // `[@`로 시작하지 않는 `m:` 링크는 서버가 멘션으로 세지 않는다. 글자로 푼다.
+    expect(handle.current?.getValue()).toBe("앞 **[@한별](m:2)** 별 끝");
+  });
+
   /* eslint-disable testing-library/no-node-access --
-     캐럿은 글자 노드 안에 놓아야 하고 멘션 링크는 그 노드를 감싼 `a`다. Testing Library에는 둘 다 없다. */
+     캐럿은 글자 노드 안에 놓아야 한다. Testing Library에는 글자 노드를 찾는 방법이 없다. */
   describe("deleting a mention", () => {
     /** 캐럿을 글자 노드의 한 자리에 두고 ProseMirror가 읽게 한다. */
     async function placeCaret(node: Node, offset: number) {
@@ -137,25 +206,27 @@ describe("DesktopMarkdownEditor", () => {
     }
 
     it.each([
-      // 이름 가운데에서 지워도 반쪽이 남지 않는다. 남으면 저장 때 이름이 되살아나 그 사람을 부른다.
-      ["deleteContentBackward", 2],
-      ["deleteContentForward", 1],
-      // 멘션 바로 뒤에서 Backspace를 눌러도 마지막 글자만 지우지 않는다.
-      ["deleteContentBackward", 3],
-    ])("removes the whole mention on %s at offset %i", async (type, offset) => {
-      const { editor, onValueChange } =
-        await renderEditor("앞 [@한별](m:1) 끝");
-      const mention = editor.querySelector("a")!;
-      await placeCaret(mention.firstChild!, offset);
+      // 멘션 바로 뒤에서 Backspace, 바로 앞에서 Delete. 지우는 일을 브라우저에 맡기지 않는다.
+      ["deleteContentBackward", "next"],
+      ["deleteContentForward", "previous"],
+    ] as const)(
+      "removes the whole mention on %s from the %s text",
+      async (type, side) => {
+        const { editor, onValueChange } =
+          await renderEditor("앞 [@한별](m:1) 끝");
+        const mention = screen.getByText("@한별");
+        if (side === "next") await placeCaret(mention.nextSibling!, 0);
+        else await placeCaret(mention.previousSibling!, 2);
 
-      const event = deleteInput(editor, type);
+        const event = deleteInput(editor, type);
 
-      expect(event.defaultPrevented).toBe(true);
-      await waitFor(() =>
-        expect(onValueChange).toHaveBeenLastCalledWith("앞  끝"),
-      );
-      expect(editor.querySelector("a")).toBeNull();
-    });
+        expect(event.defaultPrevented).toBe(true);
+        await waitFor(() =>
+          expect(onValueChange).toHaveBeenLastCalledWith("앞  끝"),
+        );
+        expect(screen.queryByText("@한별")).not.toBeInTheDocument();
+      },
+    );
 
     it("leaves plain text and ordinary links to the browser", async () => {
       const { editor } = await renderEditor(
@@ -169,6 +240,42 @@ describe("DesktopMarkdownEditor", () => {
     });
   });
   /* eslint-enable testing-library/no-node-access */
+
+  it("keeps a mention copied from this editor and unwraps one from elsewhere", async () => {
+    const handle = createRef<PostBodyInputHandle>();
+    render(
+      <DesktopMarkdownEditor
+        initialValue="[@한별](m:1) 끝"
+        handleRef={handle}
+      />,
+    );
+    const editor = await screen.findByLabelText("본문");
+    await waitFor(() => expect(editor).toHaveTextContent("끝"));
+    editor.focus();
+    document.getSelection()?.selectAllChildren(editor);
+    await act(async () => {
+      document.dispatchEvent(new Event("selectionchange"));
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    });
+    const setData = vi.fn();
+    fireEvent.copy(editor, { clipboardData: { clearData: vi.fn(), setData } });
+    const html = setData.mock.calls.find(([type]) => type === "text/html")?.[1];
+
+    // DOM 선택이 편집기 안에 있으면 붙여넣은 자리로 스크롤하는데, jsdom에는 그 좌표 API가 없다.
+    editor.blur();
+    document.getSelection()?.removeAllRanges();
+
+    // 다른 글의 편집기에서 온 1번은 이 글의 1번과 다른 사람일 수 있다.
+    pasteData(
+      editor,
+      "text/html",
+      '<span data-mention="1" data-mention-source="other">@다른</span>',
+    );
+    expect(handle.current?.getValue()).toBe("@다른");
+
+    pasteData(editor, "text/html", html as string);
+    expect(handle.current?.getValue()).toBe("@다른[@한별](m:1) 끝");
+  });
 
   it("copies one stored line per line instead of a blank line between each", async () => {
     render(

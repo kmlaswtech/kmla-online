@@ -205,13 +205,18 @@ export function toPostEditorMarkdown(markdown: string): string {
 
 /** Milkdown(ProseMirror)에 넣을 Markdown. 편집기에는 soft break 노드가 없어 들어갈 때만 줄바꿈 하나도 문단으로 가른다. */
 export function toMilkdownMarkdown(markdown: string): string {
-  return normalizePostMarkdownSource(markdown).replace(
-    /\n+/g,
-    (breaks) =>
-      `\n\n${Array.from(
-        { length: breaks.length - 1 },
-        () => `${EMPTY_LINE_MARKER}\n\n`,
-      ).join("")}`,
+  return (
+    normalizePostMarkdownSource(markdown)
+      // 줄 끝 hard break(`\`+줄바꿈)는 문단으로 가르면 역슬래시만 글자로 남는다. 짝수 개는 글자 `\`의 escape라 둔다.
+      .replace(/(?<!\\)((?:\\\\)*)\\\n/g, "$1\n")
+      .replace(
+        /\n+/g,
+        (breaks) =>
+          `\n\n${Array.from(
+            { length: breaks.length - 1 },
+            () => `${EMPTY_LINE_MARKER}\n\n`,
+          ).join("")}`,
+      )
   );
 }
 

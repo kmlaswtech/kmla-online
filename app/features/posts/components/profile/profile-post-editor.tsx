@@ -3,7 +3,10 @@ import { useLocation, useNavigate, useRevalidator } from "react-router";
 
 import { PostLeaveGuard } from "~/features/posts/components/editor/post-leave-guard";
 import { PostAttachmentEditor } from "~/features/posts/components/editor/post-attachment-editor";
-import { PostBodyInput } from "~/features/posts/components/editor/post-body-input";
+import {
+  PostBodyInput,
+  type PostBodyInputHandle,
+} from "~/features/posts/components/editor/post-body-input";
 import {
   PostEditorLayout,
   PostFormField,
@@ -64,6 +67,7 @@ export function ProfilePostEditor({
     visibility: post?.visibility ?? "public",
   };
   const [formErrors, setFormErrors] = useState<ProfilePostFormErrors>({});
+  const bodyHandle = useRef<PostBodyInputHandle>(null);
   const bodyRef = useRef(initial.body);
   const [draftBody, setDraftBody] = useState(initial.body);
   const [draftVisibility, setDraftVisibility] = useState(initial.visibility);
@@ -177,7 +181,10 @@ export function ProfilePostEditor({
     // 본문만 폼 밖에서 온다 — Markdown 편집기는 네이티브 폼 필드가 아니라 ref에 싣는다.
     const nextValues: ProfilePostFormValues = {
       ...readProfilePostForm(new FormData(event.currentTarget)),
-      body: normalizePostMarkdownSource(bodyRef.current),
+      // `bodyRef`는 편집기가 늦게 알려 준 값이라 붙여넣은 직후에는 그 내용이 빠져 있다.
+      body: normalizePostMarkdownSource(
+        bodyHandle.current?.getValue() ?? bodyRef.current,
+      ),
     };
     const nextErrors = validateProfilePostForm(
       nextValues,
@@ -234,6 +241,7 @@ export function ProfilePostEditor({
           <PostFormField error={formErrors?.body}>
             <PostBodyInput
               value={draftBody}
+              handleRef={bodyHandle}
               onValueChange={(value) => {
                 bodyRef.current = value;
                 setDraftBody(value);

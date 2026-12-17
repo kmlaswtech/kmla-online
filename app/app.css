@@ -88,8 +88,10 @@
   .post-typography .milkdown {
     @apply flex shrink-0 grow flex-col;
   }
+  /* `pre-wrap`은 ProseMirror가 요구하는 값이고 읽기 화면의 문단과도 같다. 없으면 줄 끝 공백이 접혀
+   * 보이지 않고, 멘션 뒤에 넣어 둔 공백을 Chrome이 다음 글자를 칠 때 지운다. */
   .post-typography .milkdown .ProseMirror {
-    @apply shrink-0 grow px-3 py-2 outline-none;
+    @apply shrink-0 grow px-3 py-2 whitespace-pre-wrap outline-none;
   }
   .post-typography
     .milkdown

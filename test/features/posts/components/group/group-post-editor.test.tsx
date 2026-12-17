@@ -1,17 +1,20 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const {
+  bodyNotice,
   createGroupPostWithAttachments,
   preuploadGroupPostFiles,
   updateGroupPostWithAttachments,
 } = vi.hoisted(() => ({
+  // 실제 편집기는 바뀐 본문을 200ms 늦게 알린다. 꺼 두면 알림이 아직 오지 않은 순간이 된다.
+  bodyNotice: { enabled: true },
   createGroupPostWithAttachments: vi.fn(),
   preuploadGroupPostFiles: vi.fn(),
   updateGroupPostWithAttachments: vi.fn(),
 }));
 
 vi.mock("~/features/posts/components/editor/post-body-input", async () => {
-  const { useImperativeHandle } = await import("react");
+  const { useImperativeHandle, useState } = await import("react");
   return {
     PostBodyInput: ({
       value,
@@ -21,13 +24,21 @@ vi.mock("~/features/posts/components/editor/post-body-input", async () => {
       value: string;
       onValueChange?: (value: string) => void;
       handleRef?: React.RefObject<{
+        getValue(): string;
         insertMentions(mentions: { label: string; ordinal: number }[]): void;
       } | null>;
     }) => {
+      // 실제 편집기처럼 문서는 편집기가 들고, 바깥에는 알림으로만 전한다.
+      const [text, setText] = useState(value);
+      const change = (next: string) => {
+        setText(next);
+        if (bodyNotice.enabled) onValueChange?.(next);
+      };
       useImperativeHandle(handleRef, () => ({
+        getValue: () => text,
         insertMentions(mentions: { label: string; ordinal: number }[]) {
-          onValueChange?.(
-            value +
+          change(
+            text +
               mentions
                 .map(({ label, ordinal }) => `[@${label}](m:${ordinal}) `)
                 .join(""),
@@ -37,8 +48,8 @@ vi.mock("~/features/posts/components/editor/post-body-input", async () => {
       return (
         <textarea
           aria-label="Markdown 본문"
-          value={value}
-          onChange={(event) => onValueChange?.(event.target.value)}
+          value={text}
+          onChange={(event) => change(event.target.value)}
         />
       );
     },
@@ -98,6 +109,7 @@ function renderEditor(overrides: Partial<EditorProps> = {}) {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  bodyNotice.enabled = true;
   createGroupPostWithAttachments.mockResolvedValue("post-id");
   preuploadGroupPostFiles.mockResolvedValue(undefined);
 });
@@ -145,6 +157,27 @@ describe("GroupPostEditor 저장 경로", () => {
       ),
     );
     await vi.waitFor(() => expect(onSaved).toHaveBeenCalledOnce());
+  });
+
+  it("편집기의 알림이 오기 전에 게시해도 지금 본문을 보낸다", async () => {
+    // 붙여넣은 직후 게시하면 화면에는 보이는 글이 저장에서 빠졌다.
+    const { user } = renderEditor();
+    await user.type(screen.getByLabelText("제목"), "제목");
+    await user.type(screen.getByLabelText("Markdown 본문"), "original");
+    bodyNotice.enabled = false;
+    await user.type(screen.getByLabelText("Markdown 본문"), "added");
+
+    await user.click(screen.getByRole("button", { name: "게시" }));
+
+    await vi.waitFor(() =>
+      expect(createGroupPostWithAttachments).toHaveBeenCalledWith(
+        "group-id",
+        expect.objectContaining({ body: "originaladded" }),
+        [],
+        expect.anything(),
+        expect.anything(),
+      ),
+    );
   });
 
   it("고를 수 없는 신원이 폼에 실려 와도 실명으로 떨어뜨린다", async () => {

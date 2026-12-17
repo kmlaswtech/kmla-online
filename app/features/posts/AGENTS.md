@@ -127,20 +127,27 @@
   짝 없는 표시는 제출 전에 지워 보이지 않는 글자가 저장되지 않게 한다.
 - 멘션은 한 덩어리로 지운다. 댓글 입력창과 본문 편집기가 같은 규칙을 쓴다: `beforeinput`의 삭제가
   멘션 자리에 닿으면 `expandDeletionOverMentions()`가 그 자리 전체로 넓힌다. 다른 것은 자리를 찾는
-  방법뿐이다 — 댓글은 `mentionDisplayRanges()`, 본문은 `m:` link mark. 반쪽이 남으면 댓글은 멘션이
-  아닌 글자가 되고, 본문은 반쪽 링크도 멘션이라 `normalizeMentions()`가 이름을 되살려 지운 줄 아는
-  사람을 부른다. keydown으로 되돌리지 마라 — 모바일 키보드는 Backspace를 keyCode 229로 보낸다.
+  방법뿐이다 — 댓글은 `mentionDisplayRanges()`, 본문은 멘션 노드. 반쪽이 남으면 댓글은 멘션이
+  아닌 글자가 된다. keydown으로 되돌리지 마라 — 모바일 키보드는 Backspace를 keyCode 229로 보낸다.
   `textarea`는 지울 범위를 미리 알려 주지 않아, 캐럿만 둔 단어·줄 삭제는 브라우저가 지운 뒤
   `removedRange()`로 지운 자리를 찾아 넓힌다.
-- 다른 편집기에서 붙여 넣은 `m:` 링크는 평문 `@이름`으로 푼다. ordinal은 그 글의 번호표 안에서만 뜻이
-  있어, 그대로 받으면 이 글의 같은 번호 대상을 부른다. 같은 편집기에서 온 것인지는 복사할 때 link
-  `title`에 실은 편집기 표식으로 가린다(`pastedMentions`).
+- 본문 편집기 안에서 멘션은 link mark가 아니라 쪼갤 수 없는 노드다(`mentionSchema`). 저장 문법만
+  링크 토큰이다. link mark로 되돌리지 마라 — 이름 가운데에 글자를 넣거나 반쪽만 남길 수 있고, 그
+  조각도 주소가 `m:`이라 `normalizeMentions()`가 초안의 이름으로 토큰을 다시 써 고쳐 쓴 줄 아는
+  사람을 부른다. 라벨을 초안 이름과 비교해 거르는 것도 답이 아니다 — 토큰 라벨은 저장 시점의
+  이름이라 개명한 사람의 멘션이 수정할 때마다 풀린다.
+- 다른 편집기에서 붙여 넣은 멘션과 바깥 HTML의 `m:` 링크는 평문 `@이름`으로 푼다. ordinal은 그 글의
+  번호표 안에서만 뜻이 있어, 그대로 받으면 이 글의 같은 번호 대상을 부른다. 같은 편집기에서 온
+  것인지는 복사할 때 노드의 `source`에 실은 편집기 표식으로 가린다(`pastedMentions`).
+- 제출과 멘션 번호 배정은 `PostBodyInputHandle.getValue()`로 편집기 문서를 그 자리에서 읽는다.
+  `onValueChange`는 Milkdown이 200ms 늦게 알리는 값이라 붙여넣은 직후에는 그 내용이 없다. 화면에
+  보이는 글이 저장에서 빠진다. 대기 시간을 두는 식으로 맞추지 마라.
 - 편집마다 `sanitizeMentionDisplay()`로 짝 잃은 표시를 걷되, 한글 조합 중에는 미루고
   `compositionend`에서 한 번 정리한다. 조합 중에 값과 캐럿을 건드리면 쓰던 글자가 끊긴다. 남겨 두면 깨진 이름을 원래대로
   다시 쳤을 때 멘션이 조용히 되살아난다 — 평범한 글자를 쓴 줄 아는 사람이 알림을 보낸다.
   값과 캐럿을 함께 바꿔야 한다. React가 값을 다시 심으면 캐럿이 끝으로 튄다.
-- 토큰이 CommonMark 링크 모양인 것은 편집기 때문이다. Milkdown이 커스텀 노드 없이 링크로 그려
-  주고 remark 왕복도 그대로 통과한다. 대신 `sanitizePostMarkdown()`의 링크 허용과
+- 토큰이 CommonMark 링크 모양이라 정화·읽기 화면의 remark 왕복을 문법 확장 없이 통과한다. 대신
+  `sanitizePostMarkdown()`의 링크 허용과
   `PostMarkdown`의 `urlTransform`이 `m:` 하나를 함께 열어 줘야 한다 — 둘 중 하나만 빠뜨리면
   정화가 링크를 풀어 멘션이 평문이 된다.
 - 밑줄(`:u[…]`) 직렬화에 `remark-directive`를 그대로 붙이지 마라. 그 직렬화 규칙은 글자 앞
@@ -308,6 +315,10 @@
 
 - 댓글 본문은 평문이다. 게시물의 Markdown 파이프라인(`model/markdown.ts`)을 타지 않는다.
 - 게시물 Markdown을 읽는 곳은 정화(`model/markdown.ts`), 읽기 화면(`PostMarkdown`), 편집기 셋이고 remark 플러그인이 같아야 한다. 앞의 둘은 `postMarkdownPlugins`를 함께 쓰지만 Milkdown은 `$remark`로 따로 단다. 특히 CJK 강조 플러그인을 한 곳에서만 빼면 그곳만 `**끝.**다음`을 글자로 읽는다. 편집기는 Milkdown이 덮어쓴 `text`·`strong`·`emphasis` 직렬화 처리기도 걷어 낸다 — 남겨 두면 문단 머리 `- `가 escape되지 않아 정화가 목록으로 읽고 `-`를 지운다.
+- 편집기는 줄 하나를 문단 하나로 든다. hard break가 문서에 들어가면 `\`+줄바꿈으로 저장되고 다시 열 때
+  역슬래시가 글자로 보이므로, 붙여넣기(`pastedLines`)와 Shift+Enter 모두 문단으로 가른다. 표는 행마다
+  한 줄·칸 사이 탭으로, 평문의 빈 줄은 빈 문단으로 받는다 — 편집기에 들어오기 전에 사라진 구분은
+  저장 형식으로 되살릴 수 없다.
 - 줄바꿈 하나를 문단으로 가르는 `toMilkdownMarkdown()`은 편집기에 넣을 때만 쓴다. 이 변환을 공용 `toPostEditorMarkdown()`에 옮기지 마라 — `sanitizePostMarkdown()`과 `toPostRenderMarkdown()`이 같은 함수를 써서 정화 결과와 읽기 화면까지 함께 바뀐다.
 - `model/reactions.ts`의 `REACTION_TYPES` 순서를 `public.post_reaction` enum과 맞춰 두어라. 서버가 같은 수의 상위 반응을 enum 순서로 가르므로, 어긋나면 화면과 서버의 "많이 쓰인 순"이 달라진다.
 - 반응 그래픽은 `public/twemoji/15.1.0/<codepoint>.svg`에 담아 둔 Twemoji다. 서비스 워커가 `public/`을 프리캐시하므로 오프라인에서도 보인다. 실행 시점에 CDN에서 받지 마라.
