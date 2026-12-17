@@ -8,6 +8,7 @@ import {
 import { Link, useFetcher } from "react-router";
 
 import { GroupAvatar } from "~/features/groups/components/group-avatar";
+import { useGroupMediaUrl } from "~/features/groups/hooks/use-group-media-url";
 import type { GroupHomeItem } from "~/features/groups/model/types";
 import { Button } from "~/shared/ui/button";
 import {
@@ -30,6 +31,7 @@ export function GroupSummaryRow({
   profileId: number;
 }) {
   const fetcher = useFetcher<{ error?: string; ok?: boolean }>();
+  const iconUrl = useGroupMediaUrl(group.icon_path);
   const pending = fetcher.state !== "idle";
   const isMember = group.membership_state === "member";
   const actionError = fetcher.data?.error ?? null;
@@ -95,7 +97,7 @@ export function GroupSummaryRow({
       >
         <GroupAvatar
           name={group.name}
-          iconPath={group.icon_path}
+          iconUrl={iconUrl}
           className="size-11 shrink-0 text-base"
         />
         <div className="min-w-0 flex-1">

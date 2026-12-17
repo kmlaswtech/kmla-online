@@ -25,12 +25,14 @@ import { createPostAttachmentUrls } from "~/features/posts/data/files";
 import {
   applyAttachmentUrls,
   attachmentPaths,
+  hasUnsignedMedia,
   readAttachmentsJson,
   readCommentImagesJson,
 } from "~/features/posts/model/attachment-json";
 import { createProfileMediaUrls } from "~/features/profiles/data/media";
 import { getSupabase } from "~/shared/supabase/client";
 import type { Json } from "~/shared/supabase/database.types";
+import type { SignedUrlOptions } from "~/shared/supabase/signed-urls";
 
 const GROUP_POST_PAGE_SIZE = 12;
 const PROFILE_POST_PAGE_SIZE = 12;
@@ -180,7 +182,7 @@ export async function listGroupPosts(
   });
   if (error) throw error;
   const rows = (data ?? []).map(withMentions);
-  // 첨부는 목록 RPC가 같이 내려준다. 서명은 아래에서 아바타와 함께 한 번에 한다.
+  // 첨부는 목록 RPC가 같이 내려준다. 서명은 아래에서 아바타와 함께 띄운다.
   const postsWithFiles = rows.slice(0, GROUP_POST_PAGE_SIZE).map((row) => ({
     ...row,
     attachments: readAttachmentsJson(row.attachments, row.post_id),
@@ -190,11 +192,13 @@ export async function listGroupPosts(
       ? // 목록 보기는 아바타도 첨부도 그리지 않는다. 서명은 카드 보기로 바꿀 때
         // `hydrateGroupPostMedia()`가 마저 채운다.
         postsWithFiles.map((post) => ({ ...post, author_avatar_url: null }))
-      : await hydrateGroupPostMedia(postsWithFiles);
+      : // 본문은 Storage 서명 왕복을 기다리지 않는다. 패널이 이어받아 뒤에서 채운다.
+        await hydrateGroupPostMedia(postsWithFiles, { wait: false });
   const last = posts.at(-1);
   return {
     posts,
-    mediaHydrated: options.hydrateMedia !== false,
+    mediaHydrated:
+      options.hydrateMedia !== false && !posts.some(hasUnsignedMedia),
     nextCursor:
       rows.length > GROUP_POST_PAGE_SIZE && last
         ? { publishedAt: last.published_at, postId: last.post_id }
@@ -204,7 +208,8 @@ export async function listGroupPosts(
 
 /**
  * 고정 게시물. 캐러셀 한 줄이라 커서가 없고, 카테고리 필터와 무관하다. 카드로만 그리므로 보기 방식과
- * 관계없이 서명하되, RPC가 첨부를 표지 한 장으로 줄여 보내 서명도 글마다 한 장이다.
+ * 관계없이 서명하되, RPC가 첨부를 표지 한 장으로 줄여 보내 서명도 글마다 한 장이다. 목록처럼 서명을
+ * 기다리지 않고 패널이 채운다.
  */
 export async function listGroupPinnedPosts(
   groupId: string,
@@ -218,18 +223,24 @@ export async function listGroupPinnedPosts(
       ...row,
       attachments: readAttachmentsJson(row.attachments, row.post_id),
     })),
+    { wait: false },
   );
 }
 
 /** 그룹 게시물 묶음에 첨부와 아바타의 signed URL을 채운다. 멱등하다 — 경로를 덮어쓰면 로더가 채운 첫 페이지를 다시 통과시킬 때 서명이 실패해 아바타가 사라진다. */
 export async function hydrateGroupPostMedia(
   posts: Omit<GroupPost, "author_avatar_url">[],
+  options?: SignedUrlOptions,
 ): Promise<GroupPostPage["posts"]> {
   const [attachmentUrls, profileUrls] = await Promise.all([
     createPostAttachmentUrls(
       attachmentPaths(posts.flatMap((post) => post.attachments)),
+      options,
     ),
-    createProfileMediaUrls(posts.map((post) => post.author_avatar_path)),
+    createProfileMediaUrls(
+      posts.map((post) => post.author_avatar_path),
+      options,
+    ),
   ]);
 
   return posts.map((post) => ({

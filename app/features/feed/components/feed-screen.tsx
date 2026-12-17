@@ -5,7 +5,7 @@ import {
   useQueryClient,
   type UseQueryResult,
 } from "@tanstack/react-query";
-import { startTransition, useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useFetcher, useSearchParams } from "react-router";
 import { toast } from "~/shared/lib/toast";
 
@@ -40,6 +40,7 @@ import {
   usePostViewMode,
   useVisitedPosts,
 } from "~/features/posts";
+import { useFirstPaint } from "~/shared/hooks/use-first-paint";
 import { useInfiniteScroll } from "~/shared/hooks/use-infinite-scroll";
 import { useModalClose } from "~/shared/hooks/use-modal-close";
 import { Button } from "~/shared/ui/button";
@@ -56,14 +57,8 @@ function combineFeedMedia(results: UseQueryResult<FeedMediaUrls>[]) {
   return { urls, fetching: results.map((result) => result.isFetching) };
 }
 
-/**
- * 앱을 켠 뒤 처음 그리는 카드 수. 한 페이지 20장을 한꺼번에 그리면 느린 기기에서 첫 화면이 1초 넘게
- * 막힌다. 화면을 채울 만큼만 먼저 그리고 나머지는 바로 이어 그린다.
- */
+/** 앱을 켠 뒤 처음 그리는 카드 수. 나머지는 바로 이어 그린다(`useFirstPaint`). */
 const FIRST_PAINT_POSTS = 5;
-
-/** 한 번이라도 목록을 다 그렸는가. 돌아온 화면은 스크롤 위치를 복원해야 하므로 처음부터 전부 그린다. */
-let feedPainted = false;
 
 export function FeedScreen() {
   const detailFetcher = useFetcher<FeedPostDetailResult>();
@@ -227,17 +222,8 @@ export function FeedScreen() {
     void fetchNextPage();
   }
 
-  const [showAll, setShowAll] = useState(
-    // 목록 보기의 행은 낮아서 몇 개로는 화면이 차지 않는다.
-    () => feedPainted || viewMode !== "card",
-  );
-  useEffect(() => {
-    feedPainted = true;
-    startTransition(() => setShowAll(true));
-  }, []);
-
+  const showAll = useFirstPaint("feed", viewMode === "card");
   const sentinelRef = useInfiniteScroll(loadMore, {
-    // 일부만 그린 동안에는 목록 끝이 화면에 들어와 다음 페이지를 미리 부른다.
     enabled: showAll && hasNextPage && !error,
     pending,
   });
