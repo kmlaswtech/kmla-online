@@ -11,6 +11,7 @@ vi.mock("~/features/notifications/data/queries", async (importOriginal) => ({
 
 import { NotificationInbox } from "~/features/notifications/components/notification-inbox";
 import type { NotificationItem } from "~/features/notifications/model/types";
+import { Toaster } from "~/shared/ui/toast";
 import { renderRoute, screen, waitFor } from "../../../router";
 
 function restrictedNotification(): NotificationItem {
@@ -236,6 +237,102 @@ describe("NotificationInbox", () => {
     await waitFor(() =>
       expect(resolveNotificationDestination).toHaveBeenCalledTimes(before + 2),
     );
+  });
+
+  /** 회귀: 나간 그룹의 글처럼 열 수 없는 알림을 누르면 아무 일도 일어나지 않은 것처럼 보였다. */
+  it.each([
+    {
+      name: "a group post",
+      item: { kind: "group_posted", post_id: "post-id" },
+      title: "게시물을 열 수 없습니다",
+      reason: "삭제되었거나 ‘테스트 그룹’ 멤버만 볼 수 있습니다.",
+    },
+    {
+      name: "a profile post",
+      item: {
+        kind: "post_mentioned",
+        post_id: "post-id",
+        group_id: "",
+        group_name: "",
+      },
+      title: "게시물을 열 수 없습니다",
+      reason: "삭제되었거나 비공개로 바뀌었습니다.",
+    },
+    {
+      name: "a comment",
+      item: {
+        kind: "comment_replied",
+        post_id: "post-id",
+        comment_id: "comment-id",
+      },
+      title: "댓글을 열 수 없습니다",
+      reason: "삭제되었거나 ‘테스트 그룹’ 멤버만 볼 수 있습니다.",
+    },
+    {
+      name: "a group",
+      item: { kind: "group_role_changed" },
+      title: "그룹을 열 수 없습니다",
+      reason: "삭제되었거나 가입하지 않은 그룹입니다.",
+    },
+  ] satisfies {
+    name: string;
+    item: Partial<NotificationItem>;
+    title: string;
+    reason: string;
+  }[])("says why $name cannot be opened", async ({ item, title, reason }) => {
+    resolveNotificationDestination.mockResolvedValue("/noti");
+    const { user } = renderRoute(
+      () => (
+        <>
+          <NotificationInbox
+            initialPage={{
+              items: [{ ...restrictedNotification(), ...item }],
+              nextCursor: null,
+            }}
+            profileId={1}
+          />
+          <Toaster />
+        </>
+      ),
+      { path: "/noti" },
+    );
+
+    await user.click(screen.getByRole("link", { name: /익명 활동이 제한/ }));
+
+    expect(await screen.findByText(title)).toBeInTheDocument();
+    expect(screen.getByText(reason)).toBeInTheDocument();
+  });
+
+  it("stays quiet for a notification that never had anything to open", async () => {
+    resolveNotificationDestination.mockResolvedValue("/noti");
+    const { user } = renderRoute(
+      () => (
+        <>
+          <NotificationInbox
+            initialPage={{
+              items: [
+                {
+                  ...restrictedNotification(),
+                  kind: "official_group_left",
+                  group_id: "",
+                  group_name: "",
+                },
+              ],
+              nextCursor: null,
+            }}
+            profileId={1}
+          />
+          <Toaster />
+        </>
+      ),
+      { path: "/noti" },
+    );
+    const row = screen.getByRole("link", { name: /익명 활동이 제한/ });
+
+    await user.click(row);
+    await waitFor(() => expect(row).not.toHaveAttribute("aria-busy"));
+
+    expect(screen.queryByText(/열 수 없습니다/)).not.toBeInTheDocument();
   });
 
   it("falls back to the landing route when the destination cannot be resolved", async () => {

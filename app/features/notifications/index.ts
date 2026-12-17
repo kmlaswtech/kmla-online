@@ -25,6 +25,7 @@ export {
   getPushSupport,
   unsubscribeWebPushLocally,
 } from "~/features/notifications/data/push";
+export { showUnavailableNotificationById } from "~/features/notifications/components/unavailable-notification-toast";
 export { subscribeToNotifications } from "~/features/notifications/data/subscriptions";
 export { useRecordPostOpened } from "~/features/notifications/hooks/use-record-post-opened";
 export {

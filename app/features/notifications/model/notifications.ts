@@ -85,6 +85,35 @@ export function getNotificationMessage(
   }
 }
 
+/**
+ * 목적지가 알림함 자신으로 풀린 알림을 왜 열 수 없는지(기능 명세 §14.1). 처음부터 열 화면이 없던 알림(가입 반려,
+ * 그룹 삭제 등)은 본문이 소식의 전부라 `null`이다.
+ *
+ * 이유를 하나로 단정하지 않는다. 목적지 RPC는 글이 지워진 것과 볼 권한이 없는 것을 구분해 주지 않는다.
+ */
+export function describeUnavailableTarget(
+  item: Pick<
+    NotificationItem,
+    "post_id" | "comment_id" | "group_id" | "group_name"
+  >,
+): { title: string; description: string } | null {
+  if (item.post_id) {
+    return {
+      title: `${item.comment_id ? "댓글" : "게시물"}을 열 수 없습니다`,
+      description: item.group_id
+        ? `삭제되었거나 ${item.group_name ? `‘${item.group_name}’` : "그룹"} 멤버만 볼 수 있습니다.`
+        : "삭제되었거나 비공개로 바뀌었습니다.",
+    };
+  }
+  if (item.group_id) {
+    return {
+      title: "그룹을 열 수 없습니다",
+      description: "삭제되었거나 가입하지 않은 그룹입니다.",
+    };
+  }
+  return null;
+}
+
 export function getNotificationCursor(
   items: NotificationItem[],
   pageSize = NOTIFICATION_PAGE_SIZE,

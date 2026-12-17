@@ -10,6 +10,7 @@ import {
   invalidateOpenedNotification,
   resolveNotificationDestination,
   sanitizeNotificationDestination,
+  showUnavailableNotificationById,
 } from "~/features/notifications";
 import { getQueryClient } from "~/shared/lib/query-client";
 import type { Route } from "./+types/notification-open";
@@ -68,6 +69,7 @@ function resolveSeedStack(target: string): string[] {
 
 export default function NotificationOpenRoute({
   loaderData,
+  params,
 }: Route.ComponentProps) {
   const navigate = useNavigate();
   const startedNavigation = useRef(false);
@@ -75,6 +77,10 @@ export default function NotificationOpenRoute({
   useEffect(() => {
     if (startedNavigation.current) return;
     startedNavigation.current = true;
+    // 기다리지 않는다. 알림함을 먼저 열고 이유는 뒤따라 띄운다.
+    if (loaderData.target === "/noti") {
+      void showUnavailableNotificationById(params.notificationId);
+    }
 
     const stack = resolveSeedStack(loaderData.target);
     if (stack.length === 0) {
@@ -83,7 +89,7 @@ export default function NotificationOpenRoute({
     }
     seedBackStack(stack);
     void navigate(loaderData.target);
-  }, [loaderData.target, navigate]);
+  }, [loaderData.target, navigate, params.notificationId]);
 
   return null;
 }
