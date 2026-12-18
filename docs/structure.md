@@ -131,6 +131,18 @@ feature 폴더가 도메인 경계이므로 작은 feature의 data를 미리 세
 
 definer 함수는 `set search_path = ''`을 사용하고 호출자를 다시 검증한다. 화면 전체 결과를 반환할 때도 필요한 열만 선택하고 private 식별자를 반환 타입에 포함하지 않는다. per-row definer 호출보다 한 번의 set-based RPC를 우선한다. `PUBLIC`, `anon`과 불필요한 role의 `EXECUTE`를 회수하고 필요한 role에만 명시적으로 grant한다.
 
+## 브라우저 보안 정책
+
+- 다른 사이트가 앱을 iframe에 넣지 못한다(`vercel.json`의 `frame-ancestors 'none'`과 `X-Frame-Options: DENY`).
+  앱을 끼워 보여 주는 서비스가 없고, 연계 서비스 로그인 동의 같은 버튼을 겹쳐 누르게 하는 공격을 막는다.
+- `index.html`은 이 빌드가 만든 스크립트만 실행한다. 정책은 `scripts/add-csp.mjs`가 빌드 때 넣으며,
+  개발 서버에는 없다. 외부 스크립트, `eval`, 인라인 이벤트 핸들러(`onclick="…"`), `javascript:` 링크는
+  배포에서 막히므로 쓰지 않는다.
+- 이미지·연결·스타일 출처는 제한하지 않는다. 스크립트가 막히면 얻는 것이 적고, Supabase 주소가 환경마다 다르다.
+- `object-src`도 두지 않는다. 첨부 PDF를 여는 blob 탭이 이 정책을 물려받아, 뷰어를 플러그인으로 다루는
+  브라우저에서 문서가 막힐 수 있다.
+- `Cross-Origin-Opener-Policy`는 쓰지 않는다. 격리가 필요한 API를 쓰지 않고, 밖으로 여는 링크는 이미 `opener`를 끊는다.
+
 ## 집계
 
 집계는 우선 정규화된 데이터에서 계산한다. 측정된 읽기 비용이 문제가 될 때만 비정규화한다.
