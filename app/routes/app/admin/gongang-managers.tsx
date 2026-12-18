@@ -1,16 +1,11 @@
-import {
-  data,
-  redirect,
-  type ClientActionFunctionArgs,
-  type ClientLoaderFunctionArgs,
-} from "react-router";
+import { data, redirect, type ClientActionFunctionArgs } from "react-router";
 
 import {
   getAdminErrorMessage,
   GongangManagersScreen,
   isAdminAccessError,
   listAcceptedUsers,
-  normalizeAdminSearch,
+  listRoster,
   setGongangManager,
 } from "~/features/admin";
 import { defineAppChrome, PageHeader, useAppShell } from "~/features/app-shell";
@@ -21,19 +16,16 @@ export const handle = defineAppChrome({
   contentWidth: "5xl",
 });
 
-export async function clientLoader({ request }: ClientLoaderFunctionArgs) {
-  const query = normalizeAdminSearch(
-    new URL(request.url).searchParams.get("q"),
-  );
+export async function clientLoader() {
   try {
+    // 후보는 전체 인원(§16.8)과 같은 목록에서 고른다.
     const [all, candidates] = await Promise.all([
       listAcceptedUsers(undefined, true),
-      query ? listAcceptedUsers(query) : Promise.resolve([]),
+      listRoster(),
     ]);
     return {
       managers: all.filter((user) => user.has_gongang_manage),
       candidates,
-      query,
     };
   } catch (error) {
     if (isAdminAccessError(error)) throw redirect("/");

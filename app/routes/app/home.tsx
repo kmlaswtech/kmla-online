@@ -11,7 +11,7 @@ import {
 import {
   defineAppChrome,
   PageHeader,
-  readShellProfileId,
+  readShellProfile,
   useAppShell,
 } from "~/features/app-shell";
 import {
@@ -128,26 +128,32 @@ export async function clientLoader() {
   const cachedStories = queryClient.getQueryData<StoryItem[]>(
     storyKeys.active(),
   );
-  const [stories] = await Promise.all([
+  const loadingStories =
     cachedStories ??
-      queryClient
-        .query({
-          queryKey: storyKeys.active(),
-          queryFn: listActiveStories,
-          staleTime: STORY_STALE_TIME,
-        })
-        .catch(() => []),
-    // 캐시에 이미 세션이 있으면 그대로 쓴다. 뒤로 가기로 돌아왔을 때 쌓아 둔 페이지를
-    // 유지하려는 것이고, 갱신은 당겨서 새로고침처럼 명시적인 경로가 맡는다.
-    queryClient.ensureInfiniteQueryData(feedQuery()).catch(() => null),
-  ]);
+    queryClient
+      .query({
+        queryKey: storyKeys.active(),
+        queryFn: listActiveStories,
+        staleTime: STORY_STALE_TIME,
+      })
+      .catch((): StoryItem[] => []);
+  // 캐시에 이미 세션이 있으면 그대로 쓴다. 뒤로 가기로 돌아왔을 때 쌓아 둔 페이지를
+  // 유지하려는 것이고, 갱신은 당겨서 새로고침처럼 명시적인 경로가 맡는다.
+  await queryClient.ensureInfiniteQueryData(feedQuery()).catch(() => null);
 
   // 목록을 받았으니 화면 마운트를 기다리지 않고 카드 미디어 서명을 띄운다. 키에 들어갈 프로필 ID는
   // 병렬로 도는 게이트가 넣는다. 아직 없으면 건너뛰고 화면이 같은 키로 시작한다.
-  const viewerId = readShellProfileId();
-  if (viewerId !== null && readPostViewMode() === "card") {
-    prefetchFeedMedia(queryClient, viewerId);
+  const viewer = readShellProfile();
+  if (viewer && readPostViewMode() === "card") {
+    prefetchFeedMedia(queryClient, viewer.id);
   }
+
+  // 스토리는 썸네일 서명 왕복이 하나 더 있어 피드보다 늦다. 작성 카드가 레일 자리를 잡아 주는 사람은
+  // 기다리지 않고 레일이 이어받는다. 졸업생은 레일이 나중에 생기면 피드가 밀리므로 기다린다.
+  const stories =
+    viewer && viewer.type !== "alumni"
+      ? (cachedStories ?? [])
+      : await loadingStories;
 
   return { mealDay, birthdays, stories };
 }

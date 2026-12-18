@@ -93,6 +93,12 @@ describe("Markdown v1", () => {
     );
   });
 
+  it("drops the hard break backslash when splitting lines for the editor", () => {
+    expect(toMilkdownMarkdown("first\\\nsecond")).toBe("first\n\nsecond");
+    // 짝수 개는 글자 `\`를 escape한 것이다.
+    expect(toMilkdownMarkdown("first\\\\\nsecond")).toBe("first\\\\\n\nsecond");
+  });
+
   it("splits every stored line break into its own paragraph for the editor", () => {
     // ProseMirror 문서에는 soft break가 없다. 갈라 주지 않으면 저장된 줄바꿈이 편집기에
     // 들어가는 순간 사라져서, 여러 줄로 쓴 글이 한 줄로 보인다.

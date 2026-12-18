@@ -1,3 +1,4 @@
+import type { ProfileAcademics } from "~/features/admin/model/types";
 import type { AdminContact } from "~/features/support";
 import type { Json } from "~/shared/supabase/database.types";
 import { getSupabase } from "~/shared/supabase/client";
@@ -80,6 +81,20 @@ export async function setProfileType(
     p_profile_id: profileId,
     p_type: type,
     p_student_number: studentNumber ?? undefined,
+  });
+  if (error) throw error;
+}
+
+/** 기수·복학생 여부·학번을 한 번에 교체한다. 유형은 바꾸지 않는다. */
+export async function setProfileAcademics(
+  profileId: number,
+  academics: ProfileAcademics,
+): Promise<void> {
+  const { error } = await getSupabase().rpc("admin_set_profile_academics", {
+    p_profile_id: profileId,
+    p_cohort: academics.cohort,
+    p_is_returning_student: academics.isReturningStudent,
+    p_student_number: academics.studentNumber ?? undefined,
   });
   if (error) throw error;
 }

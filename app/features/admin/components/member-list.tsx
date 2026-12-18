@@ -1,41 +1,16 @@
-import { Form, Link } from "react-router";
+import { Link } from "react-router";
 
 import { formatProfileType } from "~/features/admin/model/format";
+// 배럴(`~/features/profiles`)은 프로필 화면 컴포넌트까지 끌고 온다. 기수 표기만 필요하다.
+import { formatCohort } from "~/features/profiles/model/format";
 import type {
   AcceptedUser,
   AdminMember,
   RosterMember,
 } from "~/features/admin/model/types";
 import { Badge } from "~/shared/ui/badge";
-import { Button } from "~/shared/ui/button";
-import { Input } from "~/shared/ui/input";
 
 type Person = AcceptedUser | AdminMember | RosterMember;
-
-export function AdminSearch({
-  query,
-  label,
-}: {
-  query: string;
-  label: string;
-}) {
-  return (
-    <Form key={query} method="get" className="flex gap-2" role="search">
-      <Input
-        name="q"
-        defaultValue={query}
-        minLength={2}
-        placeholder="이름, 공개 ID 또는 기수"
-        aria-label={label}
-        className="[&::-webkit-search-cancel-button]:appearance-none"
-        type="search"
-      />
-      <Button type="submit" variant="outline">
-        검색
-      </Button>
-    </Form>
-  );
-}
 
 export function AdminPersonRow({
   person,
@@ -61,8 +36,11 @@ export function AdminPersonRow({
         </div>
         <p className="mt-1 text-xs text-muted-foreground">
           @{person.pub_id} · {formatProfileType(person.profile_type)} ·{" "}
-          {person.cohort ? `${person.cohort}기` : "기수 없음"} ·{" "}
-          {person.department ?? "부서 없음"}
+          {formatCohort(
+            person.cohort,
+            "is_returning_student" in person && person.is_returning_student,
+          ) ?? "기수 없음"}{" "}
+          · {person.department ?? "부서 없음"}
         </p>
       </div>
       {action}

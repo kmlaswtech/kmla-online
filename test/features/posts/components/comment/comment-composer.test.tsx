@@ -311,9 +311,7 @@ describe("CommentComposer", () => {
     const anonymous = await screen.findByRole("radio", { name: /익명/ });
     expect(anonymous).toBeDisabled();
     expect(anonymous).toHaveAccessibleName(
-      expect.stringContaining(
-        "멘션을 모두 지운 뒤 익명으로 전환할 수 있습니다.",
-      ),
+      /멘션을 모두 지운 뒤 익명으로 전환할 수 있습니다\./,
     );
 
     await user.click(screen.getByRole("button", { name: "바꾸기" }));

@@ -27,11 +27,18 @@ export const HIDDEN_PROFILE_ACTIVITIES_STORAGE_KEY =
 /** 최근 검색. 검색한 사람과 그룹의 이름이 그대로 들어 있다. */
 export const RECENT_SEARCH_STORAGE_KEY = "kmla-online:search-recent:v1";
 
+/**
+ * 이 기기에서 Web Push를 켜는 중이다. 권한을 허용한 뒤 구독을 마치기 전에 앱이 닫히면 다음 실행이
+ * 이어서 켠다. 다른 계정이 이어받으면 켜지 않은 사람의 계정으로 구독되므로 계정에 딸린다.
+ */
+export const WEB_PUSH_ENABLING_STORAGE_KEY = "kmla-online:web-push-enabling:v1";
+
 const USER_SCOPED_KEYS = [
   TIMETABLE_STORAGE_KEY,
   VISITED_POSTS_STORAGE_KEY,
   HIDDEN_PROFILE_ACTIVITIES_STORAGE_KEY,
   RECENT_SEARCH_STORAGE_KEY,
+  WEB_PUSH_ENABLING_STORAGE_KEY,
 ];
 
 /**

@@ -57,7 +57,7 @@ export async function loadGroupHome(): Promise<GroupHomeItem[]> {
       row.last_posted_at,
     ]),
   );
-  const urls = await createGroupMediaUrls(
+  startGroupMediaUrls(
     memberships.map((membership) => membership.groups.icon_path),
   );
   return memberships.map(({ groups: group, role, pinned_at }) => ({
@@ -67,8 +67,6 @@ export async function loadGroupHome(): Promise<GroupHomeItem[]> {
     member_role: role,
     pinned_at,
     last_posted_at: lastPostedAt.get(group.id) ?? null,
-    icon_path: group.icon_path ? (urls.get(group.icon_path) ?? null) : null,
-    cover_path: null,
   }));
 }
 
@@ -115,32 +113,19 @@ export async function discoverGroups({
         }
       : null;
 
-  const urls = await createGroupMediaUrls(
+  startGroupMediaUrls(
     groups.flatMap((group) => [group.icon_path, group.cover_path]),
   );
-  return {
-    groups: groups.map((group) => ({
-      ...group,
-      icon_path: group.icon_path ? (urls.get(group.icon_path) ?? null) : null,
-      cover_path: group.cover_path
-        ? (urls.get(group.cover_path) ?? null)
-        : null,
-    })),
-    nextCursor,
-  };
+  return { groups, nextCursor };
 }
 
-/**
- * `onFound`는 그룹 행을 찾은 직후, 아이콘·커버 서명을 기다리기 전에 불린다. 그룹 ID만 있으면 되는
- * 다음 요청(게시물 목록 등)을 서명 왕복과 겹쳐 띄우는 데 쓴다. 미리보기(RLS에 가려진 그룹)에는 부르지 않는다.
- */
+/** 아이콘·커버 서명을 띄우기만 한다. 그룹 데이터에는 경로만 담고 화면이 `useGroupMediaUrl`로 이어받는다. */
+function startGroupMediaUrls(paths: readonly (string | null)[]) {
+  void createGroupMediaUrls(paths, { wait: false }).catch(() => undefined);
+}
+
 export async function loadGroupDetail(
   slug: string,
-  options: {
-    onFound?: (
-      group: Pick<GroupDetail, "group_id" | "membership_state">,
-    ) => void;
-  } = {},
 ): Promise<GroupDetail | null> {
   const supabase = getSupabase();
   // 미리보기는 그룹 행이 RLS에 가려질 때만 쓰지만, 행 조회를 기다렸다가 부르면 순차 요청이 된다.
@@ -184,22 +169,12 @@ export async function loadGroupDetail(
     : request
       ? "requested"
       : "none";
-  options.onFound?.({
-    group_id: groupResult.data.id,
-    membership_state: membershipState,
-  });
-  const urls = await createGroupMediaUrls([
+  startGroupMediaUrls([
     groupResult.data.icon_path,
     groupResult.data.cover_path,
   ]);
   return {
     ...groupResult.data,
-    icon_path: groupResult.data.icon_path
-      ? (urls.get(groupResult.data.icon_path) ?? null)
-      : null,
-    cover_path: groupResult.data.cover_path
-      ? (urls.get(groupResult.data.cover_path) ?? null)
-      : null,
     group_id: groupResult.data.id,
     membership_state: membershipState,
     member_role: membership?.role ?? null,

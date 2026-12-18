@@ -30,6 +30,7 @@ const EDGE_BUTTON_CLASS =
 export function GroupPinnedPosts({
   slug,
   posts,
+  mediaPending = false,
   failed = false,
   onRetry,
   collapsed,
@@ -39,6 +40,8 @@ export function GroupPinnedPosts({
 }: {
   slug: string;
   posts: GroupPost[];
+  /** 표지 서명 중. 자리를 비워 두지 않으면 표지가 올 때 아래 목록이 밀린다. */
+  mediaPending?: boolean;
   /** 읽기에 실패해 보여 줄 글이 없을 때. 섹션이 조용히 사라지면 운영진은 고정이 풀린 줄 안다. */
   failed?: boolean;
   onRetry?: () => void;
@@ -151,6 +154,7 @@ export function GroupPinnedPosts({
             <GroupPinnedPostCard
               post={post}
               slug={slug}
+              mediaPending={mediaPending}
               onPin={() => onPin(post)}
               onDelete={() => onDelete(post)}
             />
@@ -168,11 +172,13 @@ export function GroupPinnedPosts({
 function GroupPinnedPostCard({
   post,
   slug,
+  mediaPending,
   onPin,
   onDelete,
 }: {
   post: GroupPost;
   slug: string;
+  mediaPending: boolean;
   onPin: () => void;
   onDelete: () => void;
 }) {
@@ -229,6 +235,10 @@ function GroupPinnedPostCard({
               className="aspect-video w-full object-cover"
               loading="lazy"
             />
+          </div>
+        ) : cover && mediaPending ? (
+          <div className="mt-auto pt-2">
+            <div className="aspect-video w-full bg-muted" />
           </div>
         ) : null}
       </div>

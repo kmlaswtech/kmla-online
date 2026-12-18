@@ -201,13 +201,6 @@ values (
   (select id from feed_cap_sessions where ordinal = 1),
   0
 );
-insert into private.feed_session_posts (session_id, position, post_id, rank_time)
-values (
-  (select id from feed_cap_sessions where ordinal = 1),
-  1,
-  '90000000-0000-0000-0000-000000000001',
-  statement_timestamp()
-);
 insert into feed_session_test_ids
 values (
   'cap_new',
@@ -238,12 +231,8 @@ select ok(
   not exists (
     select 1 from private.feed_pages
     where session_id = (select id from feed_cap_sessions where ordinal = 1)
-  )
-    and not exists (
-      select 1 from private.feed_session_posts
-      where session_id = (select id from feed_cap_sessions where ordinal = 1)
-    ),
-  'evicting an old session cascades to its pages and ranked posts'
+  ),
+  'evicting an old session cascades to its pages'
 );
 
 insert into public.group_memberships (group_id, profile_id)
@@ -756,9 +745,9 @@ where group_id = '20000000-0000-0000-0000-000000000003'
 select ok(
   not exists (
     select 1
-    from private.feed_session_posts as session_post
-    join public.posts as post on post.id = session_post.post_id
-    where session_post.session_id = (
+    from private.feed_sessions as session
+    join public.posts as post on post.id = any(session.post_ids)
+    where session.id = (
       select page.session_id from private.feed_pages as page
       where page.token = (select next_page_token from first_feed_page limit 1)
     )
@@ -870,9 +859,9 @@ where profile.status = 'accepted' and profile.deleted_at is null;
 select is_empty(
   $$
     (
-      select session.profile_id, entry.post_id
+      select session.profile_id, unnest(entry.post_ids)
       from feed_access_sessions as session
-      join private.feed_session_posts as entry on entry.session_id = session.session_id
+      join private.feed_sessions as entry on entry.id = session.session_id
       except
       select session.profile_id, post.id
       from feed_access_sessions as session
@@ -886,9 +875,9 @@ select is_empty(
       cross join public.posts as post
       where private.can_access_feed_post(post.id, session.profile_id)
       except
-      select session.profile_id, entry.post_id
+      select session.profile_id, unnest(entry.post_ids)
       from feed_access_sessions as session
-      join private.feed_session_posts as entry on entry.session_id = session.session_id
+      join private.feed_sessions as entry on entry.id = session.session_id
     )
   $$,
   'feed sessions hold exactly the posts can_access_feed_post allows for every profile'

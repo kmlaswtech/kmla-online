@@ -89,7 +89,7 @@ export function StoryRail({
   const { param, openComposer, openStory, showStory, close } = useStoryParam();
   // 레일은 쿼리 캐시를 구독한다. 로더가 채운 값을 그대로 읽고, 작성·삭제 뒤의 무효화와 당겨서
   // 새로고침이 다시 받은 값도 같은 경로로 들어온다.
-  const { data } = useQuery({
+  const { data, isPending } = useQuery({
     queryKey: storyKeys.active(),
     queryFn: listActiveStories,
     staleTime: STORY_STALE_TIME,
@@ -119,6 +119,7 @@ export function StoryRail({
   const groups = groupStoriesByAuthor(items, viewer.pubId);
   const missingStory =
     param.kind === "story" &&
+    !isPending &&
     !deletedIds.has(param.id) &&
     !items.some((item) => item.id === param.id);
 
@@ -210,7 +211,7 @@ export function StoryRail({
         </section>
       ) : null}
 
-      {param.kind === "story" && !missingStory ? (
+      {param.kind === "story" && !missingStory && !isPending ? (
         <StoryViewer
           groups={groups}
           storyId={param.id}

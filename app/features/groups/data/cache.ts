@@ -44,6 +44,7 @@ export const groupKeys = {
   ) => [...groupKeys.discoveries(), { query, includeJoined, cursor }] as const,
   details: () => [...groupKeys.all, "detail"] as const,
   detail: (slug: string) => [...groupKeys.details(), slug] as const,
+  mediaUrl: (path: string) => [...groupKeys.all, "media-url", path] as const,
   categories: (groupId: string) =>
     [...groupKeys.all, "categories", groupId] as const,
   /** 모든 그룹의 게시물 목록. 어느 그룹이 바뀌었는지 모를 때 한꺼번에 stale로 둔다. */
@@ -193,10 +194,12 @@ export function refreshStaleGroupPosts(
     counts.dataUpdatedAt < posts.state.dataUpdatedAt ||
     counts.data[groupId]
   ) {
+    // 화면에 떠 있는 목록은 추측만으로 낡았다고 하지 않는다. 더 불러오면 목록이 새 글 수보다 늦어져
+    // 언제나 위 조건에 걸리고, 그대로 두면 이 그룹에 머무는 동안의 재검증마다 읽던 목록이 첫 페이지로 준다.
     for (const list of cache.findAll({
       queryKey: groupKeys.postLists(groupId),
     }))
-      list.invalidate();
+      if (list.getObserversCount() === 0) list.invalidate();
   }
 }
 

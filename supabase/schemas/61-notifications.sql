@@ -1964,7 +1964,7 @@ declare
   actor_profile_id bigint := private.current_profile_id();
   actor_profile public.profiles;
   actor_identity public.notification_actor_identity := new.author_identity::text::public.notification_actor_identity;
-  recipient record;
+  created_notification_ids uuid[];
 begin
   if new.published_at is null or (tg_op = 'UPDATE' and old.published_at is not null)
     or (new.kind = 'profile' and new.visibility = 'private') then
@@ -1975,26 +1975,66 @@ begin
   from public.profiles as profile where profile.id = actor_profile_id;
 
   if new.kind = 'group' then
-    for recipient in
-      select membership.profile_id
+    -- `emit_notification()`을 멤버 수만큼 부르면 멤버가 많은 그룹의 게시가 그만큼 느려져 한 번에 넣는다.
+    -- 규칙은 그 함수와 같다. event key가 이미 있으면 건너뛰고, 정지됐거나 탈퇴한 사람은 key만 남긴다.
+    with recipients as materialized (
+      select
+        membership.profile_id,
+        'group-post:' || new.id::text || ':recipient:' || membership.profile_id::text as event_key,
+        gen_random_uuid() as notification_id,
+        profile.deleted_at is null
+          and not private.profile_suspended(membership.profile_id) as deliverable
       from public.group_memberships as membership
       join public.groups as group_record on group_record.id = membership.group_id
+      join public.profiles as profile on profile.id = membership.profile_id
       where membership.group_id = new.group_id
+        and membership.profile_id <> actor_profile_id
         and coalesce(membership.notification_level, group_record.default_notification_level) = 'all'
-    loop
-      perform private.emit_notification(
-        'group-post:' || new.id::text || ':recipient:' || recipient.profile_id::text,
-        recipient.profile_id, 'group_posted', 'low', 'group', actor_identity,
-        actor_profile_id,
+    ),
+    claimed as (
+      insert into private.notification_event_keys (event_key, notification_id)
+      select recipients.event_key, case when recipients.deliverable then recipients.notification_id end
+      from recipients
+      on conflict do nothing
+      returning event_key
+    ),
+    created as (
+      insert into public.notifications (
+        id, recipient_profile_id, kind, importance, category, actor_identity,
+        actor_profile_id, actor_display_name, actor_avatar_path, group_id, post_id, title
+      )
+      select
+        recipients.notification_id, recipients.profile_id, 'group_posted', 'low', 'group', actor_identity,
+        case when actor_identity = 'identified' then actor_profile_id end,
         case actor_identity
           when 'identified' then coalesce(actor_profile.name, '탈퇴한 사용자')
           when 'anonymous' then '익명'
           else '운영진'
         end,
         case when actor_identity = 'identified' then actor_profile.avatar_path end,
-        new.title, new.group_id, new.id
-      );
-    end loop;
+        new.group_id, new.id, btrim(new.title)
+      from recipients
+      join claimed on claimed.event_key = recipients.event_key
+      where recipients.deliverable
+      returning id
+    )
+    select array_agg(created.id) into created_notification_ids from created;
+
+    insert into private.notification_delivery_outbox (
+      notification_id, recipient_profile_id, subscription_id, channel, notification_event_key
+    )
+    select
+      notification.id, notification.recipient_profile_id, subscription.id, 'web_push',
+      'group-post:' || new.id::text || ':recipient:' || notification.recipient_profile_id::text
+    from public.notifications as notification
+    join private.web_push_subscriptions as subscription
+      on subscription.profile_id = notification.recipient_profile_id
+      and subscription.gone_at is null
+    where notification.id = any(created_notification_ids)
+      and private.notification_push_allowed(
+        notification, subscription.created_at, subscription.expiration_time
+      )
+    on conflict do nothing;
     -- 초안에 멘션을 넣고 나중에 게시하면 멘션 행은 이미 있고 새 INSERT가 없어 트리거가
     -- 돌지 않을 수 있다. 게시되는 이 순간이 그 알림의 유일한 자리다.
     perform private.emit_post_mention_notifications(new.id);

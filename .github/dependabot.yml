@@ -13,6 +13,13 @@ updates:
 
     target-branch: "dev"
 
+    ignore:
+      # Type definitions must match the Node.js major in .nvmrc.
+      # Raise both together by hand when moving to a new Node.js major
+      - dependency-name: "@types/node"
+        update-types:
+          - "version-update:semver-major"
+
     groups:
       # Production dependencies:
       # - Group minor/patch updates

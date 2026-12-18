@@ -1,4 +1,7 @@
-import { createSignedUrls } from "~/shared/supabase/signed-urls";
+import {
+  createSignedUrls,
+  type SignedUrlOptions,
+} from "~/shared/supabase/signed-urls";
 import { STORAGE_UPLOAD_CACHE_CONTROL } from "~/shared/supabase/storage";
 import { getSupabase } from "~/shared/supabase/client";
 
@@ -20,6 +23,7 @@ export async function uploadGroupMedia(
 
 export function createGroupMediaUrls(
   paths: readonly (string | null | undefined)[],
+  options?: SignedUrlOptions,
 ): Promise<Map<string, string>> {
-  return createSignedUrls(BUCKET, paths);
+  return createSignedUrls(BUCKET, paths, options);
 }
