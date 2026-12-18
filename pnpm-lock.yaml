@@ -291,8 +291,8 @@ importers:
         specifier: ^8
         version: 8.5.4(@types/react-dom@19.3.0(@types/react@19.3.3))(@types/react@19.3.3)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
       read-excel-file:
-        specifier: ^9.3.27
-        version: 9.3.27
+        specifier: ^9.3.28
+        version: 9.3.28
       remark-cjk-friendly:
         specifier: ^2.3.4
         version: 2.3.4(@types/mdast@4.0.4)(micromark-util-types@2.0.3)(micromark@4.0.2(supports-color@7.2.0))(unified@11.0.5)
@@ -4352,8 +4352,8 @@ packages:
     resolution: {integrity: sha512-QNhWdt7nrgVWWQG58QuGsAR3jv3Hbe4mb4vz7w2csnHavciZJgda1CPNaldF6eVxv90ud3jUXpKlHL69gO38yw==}
     engines: {node: '>=0.10.0'}
 
-  read-excel-file@9.3.27:
-    resolution: {integrity: sha512-AvmfAdyQTaEwPdLqurPmol+qBgLfWFiKUMISJ8wjV/lAPbCAI7TVPbhwuXDy/8++NpCnagXruM/dieM/preXwA==}
+  read-excel-file@9.3.28:
+    resolution: {integrity: sha512-SfOZxaHVrOJ/CO65PYMOjigTRH9a3KKquNP5TgPcHXXrNIRNKJiUOCjG/VUXZRh0BiOb4Xk6lz++mezhZ8mSxQ==}
     engines: {node: '>=18'}
 
   readable-stream@4.8.0:
@@ -4510,8 +4510,8 @@ packages:
     resolution: {integrity: sha512-x/+Cz4YrimQxQccJf5mKEbIa1NzeCRNI5Ecl/ekmlYaampdNLPalVyIcCZNNH3MvmqBugV5TMYZXv0ljslUlaw==}
     engines: {node: '>= 0.4'}
 
-  saxen@11.2.0:
-    resolution: {integrity: sha512-2bG564AAJcm/3vyZC0Uhs/mACrH+4AHMaKHKAB2M5xMqomUZa27FQ7MYaQGFKVcJk/MVzSEQ34A8QZWW+eiWEw==}
+  saxen@12.1.0:
+    resolution: {integrity: sha512-qyi+ljLwiapQQ7oECy2z8s1d+WIdfJI36BqwtQm2COwNShJxbKPro4vDgjkEiEQ4aNoxN5LFUoptSJJD9d/img==}
     engines: {node: '>= 20.12'}
 
   saxes@6.0.0:
@@ -9364,10 +9364,10 @@ snapshots:
 
   react@19.3.1: {}
 
-  read-excel-file@9.3.27:
+  read-excel-file@9.3.28:
     dependencies:
       fflate: 0.8.4
-      saxen: 11.2.0
+      saxen: 12.1.0
       unzipper-esm: 0.13.3
       worker-f: 0.1.20
 
@@ -9620,7 +9620,7 @@ snapshots:
       es-errors: 1.3.0
       is-regex: 1.2.1
 
-  saxen@11.2.0: {}
+  saxen@12.1.0: {}
 
   saxes@6.0.0:
     dependencies:
