@@ -28,7 +28,14 @@ import { Spinner } from "~/shared/ui/spinner";
 
 /** `clientAction`이 돌려주는 모양. 라우트 모듈의 타입을 feature가 가져오지 않도록 여기서 적는다. */
 export type PokeActionData =
-  { poked: boolean; strong: boolean; profileId: number } | { error: string };
+  | {
+      poked: boolean;
+      strong: boolean;
+      profileId: number;
+      pokeCount: number;
+      strongCount: number;
+    }
+  | { error: string };
 
 const MENU_ITEM_CLASS =
   "flex cursor-pointer items-center gap-3 rounded-lg px-3 py-2.5 text-sm outline-hidden select-none data-highlighted:bg-accent data-highlighted:text-accent-foreground [&_svg]:size-4 [&_svg]:shrink-0";
@@ -206,19 +213,7 @@ export function PokeScreen({ received }: { received: ReceivedPoke[] }) {
               person={poke}
               waiting={poked.has(poke.profileId)}
               strong={poked.get(poke.profileId) === true}
-              meta={
-                <>
-                  <RelativeTime value={poke.pokedAt} />
-                  <span aria-hidden="true">·</span>
-                  <span>{poke.pokeCount}번째</span>
-                  {poke.strongCount > 0 ? (
-                    <>
-                      <span aria-hidden="true">·</span>
-                      <span>푹 {poke.strongCount}번</span>
-                    </>
-                  ) : null}
-                </>
-              }
+              received={poke}
               badge={poke.lastStrong ? <StrongBadge /> : null}
               onResult={handleResult}
               {...rowBlockProps(poke.profileId)}
@@ -285,6 +280,7 @@ function StrongBadge() {
 function PokeRow({
   person,
   meta,
+  received,
   badge,
   waiting,
   strong,
@@ -295,6 +291,8 @@ function PokeRow({
 }: {
   person: PokePerson;
   meta?: ReactNode;
+  /** 받은 콕 찌르기 행이면 찌른 시각과 횟수를 `meta` 자리에 보인다. */
+  received?: ReceivedPoke;
   badge?: ReactNode;
   waiting: boolean;
   /** 내가 방금 푹 찔렀다. 받은 푹 배지 대신 내 푹 찌르기를 보인다. */
@@ -319,7 +317,33 @@ function PokeRow({
   }, [fetcher.data, onResult]);
 
   const shownBadge = strong ? <StrongBadge /> : badge;
-  const subtitle = blocked ? "콕 찌르기를 차단했어요" : meta;
+  // 누른 순간 횟수를 하나 올려 보이고, 되돌리면 내린다. 받은 목록은 재검증해도 방금 찌른 행을 예전 값으로 남기므로
+  // 보낸 뒤에는 서버가 돌려준 횟수를 쓴다. 횟수는 늘기만 해서, 이 행의 fetcher에 남은 예전 결과보다 목록이 새로우면
+  // 큰 쪽이 맞다.
+  const [undoPending, setUndoPending] = useState(false);
+  const sent =
+    fetcher.data && "pokeCount" in fetcher.data ? fetcher.data : null;
+  // 재검증 중(`loading`)에는 결과가 이미 들어와 있어 더 올리지 않는다.
+  const poking = undoPending || fetcher.state === "submitting";
+  const receivedMeta = received ? (
+    <>
+      <RelativeTime value={received.pokedAt} />
+      <span aria-hidden="true">·</span>
+      <span>
+        {Math.max(received.pokeCount, sent?.pokeCount ?? 0) + (poking ? 1 : 0)}
+        번째
+      </span>
+      {Math.max(received.strongCount, sent?.strongCount ?? 0) > 0 ? (
+        <>
+          <span aria-hidden="true">·</span>
+          <span>
+            푹 {Math.max(received.strongCount, sent?.strongCount ?? 0)}번
+          </span>
+        </>
+      ) : null}
+    </>
+  ) : null;
+  const subtitle = blocked ? "콕 찌르기를 차단했어요" : (receivedMeta ?? meta);
   const BlockIcon = blocked ? CircleCheckIcon : BanIcon;
 
   return (
@@ -393,6 +417,7 @@ function PokeRow({
           busy={fetcher.state !== "idle"}
           waiting={waiting}
           strong={strong}
+          onPendingChange={setUndoPending}
         />
       )}
     </li>

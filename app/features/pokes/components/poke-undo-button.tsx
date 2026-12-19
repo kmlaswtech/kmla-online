@@ -1,3 +1,5 @@
+import { useEffect } from "react";
+
 import { usePokeJab } from "~/features/pokes/hooks/use-poke-jab";
 import { usePokeUndo } from "~/features/pokes/hooks/use-poke-undo";
 import { Button } from "~/shared/ui/button";
@@ -24,6 +26,7 @@ export function PokeUndoButton({
   waiting,
   strong,
   className,
+  onPendingChange,
 }: {
   send: () => void;
   busy: boolean;
@@ -31,8 +34,13 @@ export function PokeUndoButton({
   /** 내가 방금 푹 찔렀다. 서버 상태에는 없어 부르는 쪽이 찌른 결과로 기억한다. */
   strong: boolean;
   className?: string;
+  /** `되돌리기`로 기다리는 중인지 알린다. 부르는 쪽이 찌른 결과를 미리 보여 줄 때 쓴다. state setter처럼 바뀌지 않는 함수를 넘긴다. */
+  onPendingChange?: (pending: boolean) => void;
 }) {
   const undoable = usePokeUndo(send);
+  useEffect(() => {
+    onPendingChange?.(undoable.pending);
+  }, [undoable.pending, onPendingChange]);
   const [labelRef, jab] = usePokeJab<HTMLSpanElement>();
   return (
     <Button

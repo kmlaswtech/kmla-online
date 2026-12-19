@@ -32,6 +32,9 @@ export interface PokeSuggestionPage {
 export interface PokeResult {
   poked: boolean;
   strong: boolean;
+  /** 이 찌르기까지 두 사람이 주고받은 횟수와 그중 푹 찌르기 횟수. */
+  pokeCount: number;
+  strongCount: number;
 }
 
 export interface PokeState {
