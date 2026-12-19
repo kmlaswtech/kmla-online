@@ -18,7 +18,11 @@ interface ServiceLink {
 /** 링크 모음 화면의 묶음. 묶음마다 카드 하나로 띄워 보인다. */
 export const serviceLinkGroups: ServiceLink[][] = [
   [
-    { label: "큼온 위키", icon: BookOpenIcon },
+    {
+      href: "https://wiki.kmla.online",
+      label: "큼온 위키",
+      icon: BookOpenIcon,
+    },
     { label: "Minjok Herald", icon: NewspaperIcon },
   ],
   [
