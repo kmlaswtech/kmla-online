@@ -118,7 +118,7 @@ means none does, and feature-level tests live under `test/features/<feature>/`.
 | `meal`             | NEIS meal fetch and meal screens                                                                                                            | §17.4                                               |
 | `messaging`        | Conversations, members, room thread, attachments, search, realtime sync, mentions, notification levels                                      | §13                                                 |
 | `notifications`    | Inbox, badges, delivery preferences, Web Push subscribe and unsubscribe, realtime sync, post-open read records                              | §14, §15.2, `docs/NOTIFICATION_TECHNICAL_DESIGN.md` |
-| `pokes`            | Poke button, poke screen, poke hand motion and strong poke effect, received pokes, poke suggestions                                         | §12.5, §14.14                                       |
+| `pokes`            | Poke button, poke screen, poke hand motion and strong poke effect, received pokes, poke suggestions, poke blocks                            | §12.5, §14.14                                       |
 | `posts`            | Posts, comments, reactions, mentions, attachments, markdown, categories, reports, anonymity — **read `app/features/posts/AGENTS.md` first** | §8–§11, `docs/CONTENT_FORMATTING.md`                |
 | `profiles`         | Profile view and edit, profile media, birthdays                                                                                             | §12, §17.5                                          |
 | `school-notices`   | Latest school intranet notices with bodies (synced by `sync-school-notices`), attachments link to school                                    | §17.10                                              |
@@ -168,6 +168,7 @@ Every Supabase call lives in a feature's `data/`. **Called from** is relative to
 | `get_external_identity`                       | `auth/data/queries.ts`                                                          | `12-authorization.sql`        |
 | `get_poke_state`                              | `pokes/data/queries.ts`                                                         | `62-pokes.sql`                |
 | `get_school_notice`                           | `school-notices/data/school-notices.ts`                                         | `55-school-notices.sql`       |
+| `list_my_poke_blocks`                         | `pokes/data/queries.ts`                                                         | `62-pokes.sql`                |
 | `list_my_pokes`                               | `pokes/data/queries.ts`                                                         | `62-pokes.sql`                |
 | `list_poke_suggestions`                       | `pokes/data/queries.ts`                                                         | `62-pokes.sql`                |
 | `list_school_notices`                         | `school-notices/data/school-notices.ts`                                         | `55-school-notices.sql`       |
@@ -293,6 +294,7 @@ Every Supabase call lives in a feature's `data/`. **Called from** is relative to
 | `set_message_reaction`                        | `messaging/data/mutations.ts`                                                   | `71-messaging.sql`            |
 | `set_my_group_notification_level`             | `notifications/data/mutations.ts`                                               | `61-notifications.sql`        |
 | `set_my_message_preview_hidden`               | `notifications/data/mutations.ts`                                               | `61-notifications.sql`        |
+| `set_poke_block`                              | `pokes/data/mutations.ts`                                                       | `62-pokes.sql`                |
 | `set_post_reaction`                           | `posts/data/mutations.ts`                                                       | `34-content-api.sql`          |
 | `submit_my_profile`                           | `auth/data/mutations.ts`                                                        | `11-identity.sql`             |
 | `transfer_group_ownership`                    | `groups/data/mutations.ts`                                                      | `21-groups.sql`               |

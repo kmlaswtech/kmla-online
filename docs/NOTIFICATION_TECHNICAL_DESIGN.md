@@ -501,8 +501,8 @@ Push service로 나간 payload는 브라우저 Push 암호화(RFC 8291)로 보�
 
 콕 찌르기(기능 명세 §12.5, §14.14)는 `private.poke_pairs`에 두 사람 사이 한 행만 둔다. 행은 마지막으로 찌른 사람,
 주고받은 횟수, 푹 찌르기 횟수와 찔린 사람이 아직 보지 못한 푹 찌르기 효과를 기억한다. 클라이언트 권한은 없고
-`poke_profile`, `get_poke_state`, `list_my_pokes`, `mark_my_pokes_seen`, `list_poke_suggestions`
-definer RPC만 쓴다. 되찌르기를 기다리는 기간(14일)은 `private.poke_awaits_reply()` 한 곳에서
+`poke_profile`, `get_poke_state`, `list_my_pokes`, `mark_my_pokes_seen`, `list_poke_suggestions`,
+`set_poke_block`, `list_my_poke_blocks` definer RPC만 쓴다. 되찌르기를 기다리는 기간(14일)은 `private.poke_awaits_reply()` 한 곳에서
 정하고, 차례·받은 목록·알림 인원·추천이 모두 이 함수를 따른다.
 
 - `poke_profile`은 쌍 단위 advisory lock으로 처음 찌르기의 경합도 직렬화한다. 마지막으로 찌른 사람이 기다리는 기간 안에
@@ -512,6 +512,10 @@ definer RPC만 쓴다. 되찌르기를 기다리는 기간(14일)은 `private.po
   `private.sync_poke_notification`이 `actor_count`를 되찌를 차례이고 기다리는 기간이 남은 사람 수(최소 1)로 맞춘다.
   받은 목록과 같이 탈퇴·정지한 찌른 사람은 세지 않는다. 되찌르면 내 인원을, 탈퇴하면 그 사람이 찌르고 기다리던
   사람들의 인원을 다시 센다. 기간이 지나거나 찌른 사람이 정지되어 빠지는 찌르기는 다음 계산 때 반영된다.
+- 콕 찌르기 차단은 `private.poke_blocks`(차단한 사람, 차단당한 사람)에 둔다. 쌍은 건드리지 않고 받은 목록·추천·알림
+  인원을 읽을 때 `private.poke_blocked()`로 차단한 사람을 거른다. 회원 전원을 훑는 추천만 같은 조건을 직접 적는다. 차단당한 사람이 찌르면 `poke_profile`은 쌍과 횟수를 평소처럼 고치되
+  `emit_notification`을 부르지 않고 푹 찌르기 효과도 남기지 않는다. 그래서 차단당한 사람이 받는 결과는 차단이 없을 때와
+  같다. `set_poke_block`은 차단·해제 뒤 내 알림 인원을 다시 센다.
 - 카테고리는 `poke`, 중요도는 보통이다. 유형별 opt-out은 `notification_preferences.poke_push_enabled`다.
   `update_my_notification_preferences`의 이 인자는 기본값이 `null`이라, 이전 앱의 다섯 인자 호출은 저장된 값을 남긴다.
 - 목적지 resolver는 `poked`를 `/pokes`로 보낸다. Push 카드 제목은 `콕 찌르기`, 본문은 행위자 이름과 인원에 `title`을

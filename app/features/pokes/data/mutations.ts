@@ -17,3 +17,15 @@ export async function markMyPokesSeen(): Promise<void> {
   const { error } = await getSupabase().rpc("mark_my_pokes_seen");
   if (error) throw error;
 }
+
+/** 콕 찌르기 차단과 해제. 차단당한 사람에게는 알리지 않는다. */
+export async function setPokeBlock(
+  profileId: number,
+  blocked: boolean,
+): Promise<void> {
+  const { error } = await getSupabase().rpc("set_poke_block", {
+    p_profile_id: profileId,
+    p_blocked: blocked,
+  });
+  if (error) throw error;
+}

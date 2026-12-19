@@ -2657,6 +2657,7 @@ export type Database = {
       get_poke_state: {
         Args: { p_profile_id: number }
         Returns: {
+          blocked: boolean
           poke_count: number
           waiting: boolean
         }[]
@@ -3106,6 +3107,18 @@ export type Database = {
           restriction_expires_at: string
           target_profile_id: number
           title: string
+        }[]
+      }
+      list_my_poke_blocks: {
+        Args: Record<PropertyKey, never>
+        Returns: {
+          avatar_path: string
+          blocked_at: string
+          cohort: number
+          is_returning_student: boolean
+          name: string
+          profile_id: number
+          pub_id: string
         }[]
       }
       list_my_pokes: {
@@ -3828,6 +3841,10 @@ export type Database = {
       }
       set_my_message_preview_hidden: {
         Args: { p_hidden: boolean }
+        Returns: undefined
+      }
+      set_poke_block: {
+        Args: { p_blocked: boolean; p_profile_id: number }
         Returns: undefined
       }
       set_post_reaction: {
