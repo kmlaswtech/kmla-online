@@ -152,7 +152,8 @@ export async function signOut(): Promise<void> {
   } catch {
     // Signing out must remain possible when subscription cleanup is offline.
   }
-  const { error } = await getSupabase().auth.signOut();
+  // scope는 local이다. 기본값 global은 다른 기기와 PWA의 세션까지 끊는다.
+  const { error } = await getSupabase().auth.signOut({ scope: "local" });
 
   if (error) throw error;
   clearSignupDraft();
