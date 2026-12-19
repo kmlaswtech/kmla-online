@@ -35,6 +35,7 @@ describe("links route", () => {
     ]);
   });
   it.each([
+    ["큼온 위키", "https://wiki.kmla.online"],
     ["KMLA Research Hub", "https://minjok.net/paper/"],
     ["홈페이지", "https://www.minjok.hs.kr/"],
     ["인트라넷", "https://old.minjok.hs.kr/members/login.php"],
@@ -47,7 +48,7 @@ describe("links route", () => {
     expect(link).toHaveAttribute("target", "_blank");
     expect(link).toHaveAttribute("rel", "noreferrer");
   });
-  it.each(["큼온 위키", "Minjok Herald"])(
+  it.each(["Minjok Herald"])(
     "shows %s as not yet available without a link",
     (label) => {
       renderLinks();
