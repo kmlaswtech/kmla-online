@@ -10,6 +10,10 @@ import {
 import { useEffect, useMemo, useRef } from "react";
 import { randomUUID } from "~/shared/lib/random-uuid";
 import { toast } from "~/shared/lib/toast";
+import {
+  isUserPresent,
+  onUserPresenceSignal,
+} from "~/shared/lib/user-presence";
 
 import {
   appendMessage,
@@ -158,9 +162,10 @@ export function useConversationMessages(conversation: Conversation) {
   // 화면에 나온 가장 최근 상대 메시지까지 읽은 것으로 기록한다. 마지막 메시지가 아니라 마지막 "상대"
   // 메시지를 본다. 내 메시지가 뒤에 있어도 그 앞의 상대 메시지는 읽은 것이고, 서버는 읽음 위치를
   // 앞으로만 옮기므로 이미 지난 메시지면 아무 일도 없다. 이 위치가 계정의 모든 기기에서 메시지 Push를
-  // 억제하는 근거이므로 창이 보이고 포커스도 있을 때만 기록한다. 보이기만 하면 다른 창 뒤나 보조
-  // 모니터에 열어 둔 PC가 메시지를 읽은 것으로 만들어 폰의 알림까지 막는다. 그렇지 않으면 다시 보이거나
-  // 포커스를 얻을 때 기록한다. 실패하면 사용자에게 알리지 않고 다음에 다시 시도한다.
+  // 억제하는 근거이므로 사용자가 이 창 앞에 있을 때만 기록한다(`isUserPresent`). 보이기만 하면 다른 창
+  // 뒤나 보조 모니터에 열어 둔 PC가, 포커스만 보면 대화방을 띄워 둔 채 자리를 비운 PC가 메시지를 읽은
+  // 것으로 만들어 폰의 알림까지 막는다. 그렇지 않으면 다시 보이거나 포커스를 얻거나 조작이 있을 때
+  // 기록한다. 실패하면 사용자에게 알리지 않고 다음에 다시 시도한다.
   const unreadLatestId = latestIncomingMessageId(
     messages,
     conversation.viewerId,
@@ -169,13 +174,7 @@ export function useConversationMessages(conversation: Conversation) {
     if (!unreadLatestId) return;
     let pending = true;
     const mark = () => {
-      if (
-        !pending ||
-        document.visibilityState !== "visible" ||
-        !document.hasFocus()
-      ) {
-        return;
-      }
+      if (!pending || !isUserPresent()) return;
       pending = false;
       // 가장 최근 상대 메시지까지 읽었으니 이 대화의 읽지 않은 수는 0이다. 목록을 먼저 그린다.
       const cleared = markConversationListRead(queryClient, conversationId);
@@ -195,13 +194,10 @@ export function useConversationMessages(conversation: Conversation) {
         },
       );
     };
+    // 구독을 먼저 건다. 구독이 조작 감시를 시작하면서 지금을 마지막 조작으로 친다.
+    const unsubscribe = onUserPresenceSignal(mark);
     mark();
-    document.addEventListener("visibilitychange", mark);
-    window.addEventListener("focus", mark);
-    return () => {
-      document.removeEventListener("visibilitychange", mark);
-      window.removeEventListener("focus", mark);
-    };
+    return unsubscribe;
   }, [conversationId, unreadLatestId, queryClient]);
 
   /**
