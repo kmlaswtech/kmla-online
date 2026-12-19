@@ -33,12 +33,19 @@ export const RECENT_SEARCH_STORAGE_KEY = "kmla-online:search-recent:v1";
  */
 export const WEB_PUSH_ENABLING_STORAGE_KEY = "kmla-online:web-push-enabling:v1";
 
+/**
+ * 이 기기에서 이 계정이 Web Push를 켜 두었다. 브라우저가 구독을 스스로 지웠을 때 알림 설정에서 끈 기기와
+ * 구별해 다시 구독하는 근거다. 다른 계정이 이어받으면 켜지 않은 사람에게 구독되므로 계정에 딸린다.
+ */
+export const WEB_PUSH_ENABLED_STORAGE_KEY = "kmla-online:web-push-enabled:v1";
+
 const USER_SCOPED_KEYS = [
   TIMETABLE_STORAGE_KEY,
   VISITED_POSTS_STORAGE_KEY,
   HIDDEN_PROFILE_ACTIVITIES_STORAGE_KEY,
   RECENT_SEARCH_STORAGE_KEY,
   WEB_PUSH_ENABLING_STORAGE_KEY,
+  WEB_PUSH_ENABLED_STORAGE_KEY,
 ];
 
 /**

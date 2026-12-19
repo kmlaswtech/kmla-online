@@ -569,14 +569,15 @@ describe("Web Push configuration", () => {
         );
       });
 
-      it("finishes only once", async () => {
+      // 켜기를 마친 기기는 켜 둔 기기다. 브라우저가 구독을 지우면 끈 것이 아니므로 다시 구독한다.
+      it("subscribes again when the browser later drops the subscription", async () => {
         const { activated } = await grantAndTimeOut();
         await resyncWebPushSubscription();
         activated.pushManager.getSubscription.mockResolvedValue(null);
 
         await resyncWebPushSubscription();
 
-        expect(activated.pushManager.subscribe).toHaveBeenCalledOnce();
+        expect(activated.pushManager.subscribe).toHaveBeenCalledTimes(2);
       });
 
       it("does not finish after Push was turned off in settings", async () => {

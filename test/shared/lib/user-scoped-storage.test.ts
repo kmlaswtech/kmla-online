@@ -6,6 +6,7 @@ import {
   syncUserScopedStorage,
   TIMETABLE_STORAGE_KEY,
   VISITED_POSTS_STORAGE_KEY,
+  WEB_PUSH_ENABLED_STORAGE_KEY,
   WEB_PUSH_ENABLING_STORAGE_KEY,
 } from "~/shared/lib/user-scoped-storage";
 
@@ -104,6 +105,7 @@ describe("user scoped storage", () => {
       HIDDEN_PROFILE_ACTIVITIES_STORAGE_KEY,
       RECENT_SEARCH_STORAGE_KEY,
       WEB_PUSH_ENABLING_STORAGE_KEY,
+      WEB_PUSH_ENABLED_STORAGE_KEY,
     ]);
   });
 

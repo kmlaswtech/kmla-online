@@ -207,11 +207,19 @@ async function showMessagePush(payload) {
  * 사용자가 카드를 치웠으면 다시 띄우지 않는 게 맞지만, `userVisibleOnly` 구독은 Push마다 이 앱의 카드가
  * 보여야 한다. 아무것도 없으면 브라우저가 "백그라운드에서 업데이트됨" 기본 카드를 대신 띄우거나 구독을 끊는다.
  * 그래서 이 앱의 다른 카드가 떠 있을 때만 생략하고, 하나도 없으면 소리 없이 띄운다.
+ * WebKit은 떠 있는 카드를 보지 않고 Push마다 `showNotification`을 불렀는지만 세어, 부르지 않은 Push가
+ * 몇 번 쌓이면 구독을 끊는다. 그래서 WebKit에서는 생략하는 대신 떠 있는 카드 한 장을 그대로 다시 띄운다.
  * 카드가 그사이 다른 메시지로 바뀌었으면(서버 확인 뒤의 경합) 그 카드를 그대로 조용히 다시 띄운다.
  */
 async function rewriteDeletedMessageCard(payload) {
   const { tag, card } = await findMessageCard(payload.conversationId);
-  if (!card && (await self.registration.getNotifications()).length > 0) return;
+  if (!card) {
+    const [other] = await self.registration.getNotifications();
+    if (other) {
+      if (stacksSameTagCards()) await reshowCard(other);
+      return;
+    }
+  }
   const data = isMessageClickData(card?.data) ? card.data : null;
   const next =
     data?.messageId && data.messageId !== payload.messageId
@@ -260,6 +268,36 @@ async function showInboxCard() {
     renotify: true,
     data: INBOX_CARD_DATA,
     navigate: cardAddress("/noti"),
+  });
+}
+
+/** 카드를 누르면 열 경로. 이 앱이 띄운 카드가 아니면 null이다. */
+function cardPath(data) {
+  if (isInboxCardData(data)) return "/noti";
+  if (isMessageClickData(data)) return `/messenger/${data.conversationId}`;
+  if (isClickData(data)) {
+    return opensInbox(data) ? "/noti" : `/noti/open/${data.notificationId}`;
+  }
+  return null;
+}
+
+/**
+ * 떠 있는 카드 한 장을 내용 그대로 소리 없이 다시 띄운다. 새로 보일 것이 없는 Push에서도 WebKit에
+ * `showNotification`을 불렀다고 답하기 위해서다. 같은 tag 카드를 쌓는 WebKit에서만 쓰므로 한 장으로
+ * 남도록 먼저 닫는다.
+ */
+async function reshowCard(card) {
+  card.close();
+  await self.registration.showNotification(card.title, {
+    body: card.body,
+    icon: "/pwa-192x192.png",
+    badge: "/badge-96x96.png",
+    lang: "ko",
+    tag: card.tag,
+    renotify: false,
+    silent: true,
+    data: card.data,
+    navigate: cardAddress(cardPath(card.data) ?? "/noti"),
   });
 }
 
@@ -525,12 +563,8 @@ function askWindowToNavigate(client, path) {
 }
 
 async function openNotification(data) {
-  let path;
-  if (isInboxCardData(data)) path = "/noti";
-  else if (isMessageClickData(data)) path = `/messenger/${data.conversationId}`;
-  else if (isClickData(data)) {
-    path = opensInbox(data) ? "/noti" : `/noti/open/${data.notificationId}`;
-  } else return;
+  const path = cardPath(data);
+  if (!path) return;
 
   const destination = new URL(path, self.location.origin).href;
   const windows = await self.clients.matchAll({
