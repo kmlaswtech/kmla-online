@@ -17,10 +17,15 @@ vi.mock("~/features/stories/data/queries", () => ({
   listActiveStories: vi.fn(() => Promise.resolve([])),
   listStoryViewers: vi.fn(() => Promise.resolve([])),
 }));
-const toast = vi.hoisted(() => ({ success: vi.fn(), error: vi.fn() }));
+const toast = vi.hoisted(() => ({
+  success: vi.fn(),
+  error: vi.fn(),
+  info: vi.fn(),
+}));
 vi.mock("~/shared/lib/toast", () => ({ toast }));
 vi.mock("~/features/stories/data/files", () => ({
   createImageStory: vi.fn(),
+  isStoryPublishUnconfirmed: () => false,
   createStoryMediaUrls: vi.fn(() => Promise.resolve(new Map())),
 }));
 
@@ -79,75 +84,63 @@ function renderComposer(
 }
 
 describe("StoryRail composer", () => {
-  it("keeps the composer open when Escape arrives right after sharing starts", async () => {
-    const upload = deferUpload();
-    const { user } = renderComposer();
-    await typeTextStory(user);
-
-    // 공유를 누른 직후, 부모가 다시 그려지기 전에 Esc가 들어오는 경합을 한 act 안에서 재현한다.
-    // 이벤트마다 act를 따로 두면 그 사이에 effect가 돌아 경합이 사라진다. 임의의 지연으로 순서를
-    // 맞추지 않는다.
-    // eslint-disable-next-line testing-library/no-unnecessary-act -- 위 이유로 두 이벤트를 한 act에 묶는다.
-    act(() => {
-      fireEvent.click(screen.getByRole("button", { name: "공유" }));
-      fireEvent.keyDown(document.activeElement ?? document.body, {
-        key: "Escape",
-      });
-    });
-
-    expect(screen.getByRole("dialog", { name: "스토리 만들기" })).toBeVisible();
-    expect(screen.getByTestId("location")).toHaveTextContent("?story=new");
-    expect(screen.getByRole("button", { name: "올리는 중" })).toBeDisabled();
-
-    upload.resolve();
-
-    await waitFor(() =>
-      expect(screen.getByTestId("location")).toHaveTextContent(/^$/),
-    );
+  afterEach(() => {
+    toast.success.mockClear();
+    toast.error.mockClear();
   });
 
-  it("refuses the close button while uploading and allows closing after a failure", async () => {
+  it("closes the composer at once and shows the upload on the rail until it lands", async () => {
     const upload = deferUpload();
     const { user } = renderComposer();
     await typeTextStory(user);
     await user.click(screen.getByRole("button", { name: "공유" }));
-    await user.click(screen.getByRole("button", { name: "닫기" }));
-
-    expect(screen.getByTestId("location")).toHaveTextContent("?story=new");
-
-    upload.reject();
-    expect(await screen.findByRole("alert")).toHaveTextContent(
-      "스토리를 올리지 못했습니다",
-    );
-    await user.click(screen.getByRole("button", { name: "닫기" }));
-
-    expect(screen.getByTestId("location")).toHaveTextContent(/^$/);
-  });
-
-  it("tells the user the story was shared after leaving the composer with browser back", async () => {
-    const upload = deferUpload();
-    const { user } = renderComposer([
-      "/",
-      {
-        pathname: "/",
-        search: "?story=new",
-        state: { storyOverlayPushed: true },
-      },
-    ]);
-    await typeTextStory(user);
-    await user.click(screen.getByRole("button", { name: "공유" }));
-    // 모달이 바깥을 가리므로 사용자 클릭이 아니라 브라우저 뒤로가기를 흉내 내 직접 누른다.
-    fireEvent.click(
-      screen.getByRole("button", { name: "브라우저 뒤로", hidden: true }),
-    );
 
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(screen.getByTestId("location")).toHaveTextContent(/^$/);
+    expect(screen.getByText("업로드 중")).toBeVisible();
 
     upload.resolve();
 
     await waitFor(() =>
       expect(toast.success).toHaveBeenCalledWith("스토리를 올렸습니다."),
     );
+    expect(screen.queryByText("업로드 중")).not.toBeInTheDocument();
+  });
+
+  it("keeps a failed upload on the rail so it can be retried", async () => {
+    const upload = deferUpload();
+    const { user } = renderComposer();
+    await typeTextStory(user);
+    await user.click(screen.getByRole("button", { name: "공유" }));
+    upload.reject();
+
+    expect(await screen.findByText("업로드 실패")).toBeVisible();
+    expect(toast.error).toHaveBeenCalled();
+
+    mutations.createTextStory.mockResolvedValueOnce(undefined);
+    await user.click(screen.getByRole("button", { name: "다시 시도" }));
+
+    await waitFor(() =>
+      expect(toast.success).toHaveBeenCalledWith("스토리를 올렸습니다."),
+    );
+    expect(mutations.createTextStory).toHaveBeenLastCalledWith(
+      expect.objectContaining({ content: "오늘의 이야기" }),
+    );
+    expect(screen.queryByText("업로드 중")).not.toBeInTheDocument();
+  });
+
+  it("asks before closing a composer that has a draft", async () => {
+    const { user } = renderComposer();
+    await typeTextStory(user);
+    await user.click(screen.getByRole("button", { name: "닫기" }));
+
+    expect(
+      screen.getByRole("dialog", { name: "작성 중인 스토리" }),
+    ).toBeVisible();
+    expect(screen.getByTestId("location")).toHaveTextContent("?story=new");
+
+    await user.click(screen.getByRole("button", { name: "나가기" }));
+
     expect(screen.getByTestId("location")).toHaveTextContent(/^$/);
   });
 });

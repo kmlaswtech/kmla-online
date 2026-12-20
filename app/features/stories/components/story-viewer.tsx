@@ -3,6 +3,8 @@ import {
   ChevronRightIcon,
   LinkIcon,
   MoreHorizontalIcon,
+  PauseIcon,
+  PlayIcon,
   Trash2Icon,
   XIcon,
 } from "lucide-react";
@@ -13,6 +15,7 @@ import { toast } from "~/shared/lib/toast";
 import {
   StoryCaption,
   StoryLinkPill,
+  StoryPhotoBackdrop,
 } from "~/features/stories/components/story-canvas";
 import {
   StoryReactionBar,
@@ -33,6 +36,7 @@ import {
   readStoryGesture,
   STORY_BACKGROUNDS,
   STORY_DURATION_MS,
+  STORY_HOLD_THRESHOLD_MS,
   storyAudienceBadge,
   type StoryAuthorGroup,
 } from "~/features/stories/model/story";
@@ -44,6 +48,7 @@ import { resistDrag } from "~/shared/lib/drag-resistance";
 import { cn } from "~/shared/lib/utils";
 import { Button } from "~/shared/ui/button";
 import { Dialog, DialogContent, DialogTitle } from "~/shared/ui/dialog";
+import { Spinner } from "~/shared/ui/spinner";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -56,6 +61,12 @@ import {
  * 작성자에서 옆으로 쓸 때다. 놓으면 닫힌다는 걸 알릴 만큼만 움직인다.
  */
 const SWIPE_DRAG_LIMIT_PX = 48;
+
+/** 아래로 끌어 닫을 때 카드가 가장 작아지는 배율과, 그만큼 줄어드는 데 걸리는 거리. */
+const CLOSE_DRAG_MIN_SCALE = 0.8;
+const CLOSE_DRAG_RANGE_PX = 480;
+/** 끝까지 끌어도 배경은 이만큼 남긴다. 다 비우면 놓기 전에 이미 닫힌 것처럼 보인다. */
+const CLOSE_DRAG_MIN_BACKDROP = 0.35;
 
 /** 손가락이 이만큼 움직이면 가로·세로 중 한 축으로 고정한다. 중간에 축이 바뀌면 카드가 흔들린다. */
 const AXIS_LOCK_PX = 10;
@@ -112,6 +123,13 @@ export function StoryViewer({
     onClose();
   }
   const [held, setHeld] = useState(false);
+  // 길게 누르고 있으면 머리와 발치를 걷어 사진만 보이게 한다. 탭마다 깜박이지 않게 누른 지
+  // `STORY_HOLD_THRESHOLD_MS`가 지나야 걷는다.
+  const [chromeHidden, setChromeHidden] = useState(false);
+  const holdTimerRef = useRef<number | null>(null);
+  // 일시정지 버튼으로 멈췄다. 누르고 있기는 손을 떼면 풀리지만 이것은 다시 누를 때까지 간다.
+  // 누르고 있을 수 없는 사용자(키보드·화면 낭독기)가 자동 진행을 멈추는 길이다.
+  const [userPaused, setUserPaused] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
   // 다른 탭으로 가거나 화면을 끄면 멈춘다. 그러지 않으면 아무도 보지 않는 사이 다음 작성자들의
   // 스토리로 넘어간다.
@@ -121,6 +139,8 @@ export function StoryViewer({
       typeof document !== "undefined" && document.visibilityState === "hidden",
   );
   const [loadedId, setLoadedId] = useState<number | null>(null);
+  // 원본을 받지 못한 장. 축소본을 그대로 둔 채 알리고 진행한다.
+  const [failedId, setFailedId] = useState<number | null>(null);
   const [confirmingDelete, setConfirmingDelete] = useState(false);
   // 목록에서 프로필에 다녀와도 열린 채로 돌아오게 history 항목에 기억한다.
   const viewersPanel = useStoryViewersPanel();
@@ -139,6 +159,7 @@ export function StoryViewer({
   const animationRef = useRef<Animation | null>(null);
   const viewportRef = useRef<HTMLDivElement>(null);
   const trackRef = useRef<HTMLDivElement>(null);
+  const backdropRef = useRef<HTMLDivElement>(null);
   const pressRef = useRef<{
     startedAt: number;
     x: number;
@@ -176,9 +197,12 @@ export function StoryViewer({
   const imageUrl = story?.imagePath
     ? (imageUrls.get(story.imagePath) ?? null)
     : null;
-  const waitingForImage = Boolean(story?.imagePath) && loadedId !== story?.id;
+  const imageFailed = story !== undefined && failedId === story.id;
+  const waitingForImage =
+    Boolean(story?.imagePath) && loadedId !== story?.id && !imageFailed;
   const paused =
     held ||
+    userPaused ||
     hidden ||
     menuOpen ||
     confirmingDelete ||
@@ -197,15 +221,32 @@ export function StoryViewer({
 
     // 마지막 작성자의 마지막 장에서 더 넘기거나 막대가 끝나면 닫고 홈으로 돌아간다.
     // 인스타그램·페이스북 스토리와 같다.
-    if (target) show(target.id);
-    else close();
+    if (!target) close();
+    // 다음 작성자로 넘어갈 때는 쓸어 넘길 때와 같이 밀어 넣는다. 뚝 바뀌면 같은 사람의 다음
+    // 장인지 다른 사람인지 알기 어렵다. 이전 작성자로 돌아갈 때는 그 사람의 마지막 장으로 가는데
+    // 옆에 깔린 것은 첫 장이라 밀지 않는다.
+    else if (target.pubId !== group.pubId) slideToAuthor("next", target.id);
+    else show(target.id);
+  }
+
+  function clearHoldTimer() {
+    if (holdTimerRef.current === null) return;
+    window.clearTimeout(holdTimerRef.current);
+    holdTimerRef.current = null;
+  }
+
+  function release() {
+    pressRef.current = null;
+    clearHoldTimer();
+    setHeld(false);
+    setChromeHidden(false);
   }
 
   /**
    * 쓰는 동안 트랙이 손가락을 따라간다. 옆으로는 이웃 작성자의 카드가 깔려 있으면 1:1로 따라가
    * 그 카드가 딸려 들어오고, 넘어갈 곳이 없으면 저항을 두어 `SWIPE_DRAG_LIMIT_PX` 근처에서
-   * 멈춘다. 위아래는 닫기 동작이라 저항을 두고 살짝 작아진다. 프레임마다 React를 다시 그리지
-   * 않도록 style을 직접 쓴다.
+   * 멈춘다. 아래로 끌면 카드가 손가락을 따라 내려가며 작아지고 뒤의 홈이 비쳐, 놓으면 닫힌다는
+   * 것을 알린다. 위로는 저항을 둔다. 프레임마다 React를 다시 그리지 않도록 style을 직접 쓴다.
    */
   function dragTrack(dx: number, dy: number) {
     const track = trackRef.current;
@@ -213,11 +254,29 @@ export function StoryViewer({
 
     const neighbor = dx < 0 ? nextAuthorStory : previousAuthorStory;
     const x = neighbor ? dx : resistDrag(dx, SWIPE_DRAG_LIMIT_PX);
-    const y = resistDrag(dy, SWIPE_DRAG_LIMIT_PX);
-    const shrink = Math.min(Math.abs(dy) / 2000, 0.04);
+    const closing = Math.min(Math.max(dy, 0) / CLOSE_DRAG_RANGE_PX, 1);
+    const y = dy > 0 ? dy : resistDrag(dy, SWIPE_DRAG_LIMIT_PX);
+    const scale = 1 - closing * (1 - CLOSE_DRAG_MIN_SCALE);
 
     track.style.transition = "none";
-    track.style.transform = `translate(${x}px, ${y}px) scale(${1 - shrink})`;
+    track.style.transform = `translate(${x}px, ${y}px) scale(${scale})`;
+
+    const backdrop = backdropRef.current;
+
+    if (backdrop) {
+      backdrop.style.transition = "none";
+      backdrop.style.opacity = String(
+        1 - closing * (1 - CLOSE_DRAG_MIN_BACKDROP),
+      );
+    }
+  }
+
+  function restoreBackdrop() {
+    const backdrop = backdropRef.current;
+    if (!backdrop?.style.opacity) return;
+
+    backdrop.style.transition = "opacity 200ms ease-out";
+    backdrop.style.opacity = "";
   }
 
   /** 넘어가지 않고 떼면 제자리로 돌아간다. 옆 작성자로 밀려 가는 중이면 건드리지 않는다. */
@@ -227,6 +286,7 @@ export function StoryViewer({
 
     track.style.transition = "transform 200ms ease-out";
     track.style.transform = "";
+    restoreBackdrop();
   }
 
   /**
@@ -272,6 +332,7 @@ export function StoryViewer({
     resetTrackRef.current = false;
     track.style.transition = "none";
     track.style.transform = "";
+    restoreBackdrop();
   }
 
   // 새 장이 그려지는 커밋에서 돌린다.
@@ -279,7 +340,11 @@ export function StoryViewer({
 
   useEffect(
     () => () => {
-      for (const timer of [slideTimerRef.current, resetFallbackRef.current]) {
+      for (const timer of [
+        slideTimerRef.current,
+        resetFallbackRef.current,
+        holdTimerRef.current,
+      ]) {
         if (timer !== null) window.clearTimeout(timer);
       }
     },
@@ -332,8 +397,8 @@ export function StoryViewer({
 
   // 원본은 그 장을 열 때 서명한다. 다음 장 것도 함께 서명하고 미리 받아 두어 넘길 때 바로
   // 뜨게 한다. 옆으로 쓸어 건너뛸 작성자의 원본은 미리 받지 않는다. 쓸지 않으면 낭비이고, 쓸어도
-  // 원본이 올 때까지 축소본을 깔아 둔다. 서명에 실패하면 이미지 없이 진행한다 — 기다리면 막대가
-  // 영영 멈춘다.
+  // 원본이 올 때까지 축소본을 깔아 둔다. 서명에 실패하면 축소본을 둔 채 알리고 진행한다 — 기다리면
+  // 막대가 영영 멈춘다.
   const currentPath = story?.imagePath ?? null;
   const currentId = story?.id;
   const followingPath = following?.imagePath ?? null;
@@ -358,16 +423,20 @@ export function StoryViewer({
           preload.src = followingUrl;
         }
         if (currentPath && !urls.has(currentPath) && currentId !== undefined) {
-          setLoadedId(currentId);
+          setFailedId(currentId);
         }
       },
       () => {
-        if (!cancelled && currentId !== undefined) setLoadedId(currentId);
+        if (!cancelled && currentPath && currentId !== undefined) {
+          setFailedId(currentId);
+        }
       },
     );
 
     return () => {
       cancelled = true;
+      // 다른 장에 다녀오면 다시 받아 본다. 잠깐 끊겼던 망이 돌아왔을 수 있다.
+      setFailedId(null);
     };
   }, [currentPath, currentId, followingPath]);
 
@@ -500,8 +569,15 @@ export function StoryViewer({
         showCloseButton={false}
         // `overflow-hidden`이 아니라 `overflow-clip`이다. hidden은 스크롤 컨테이너라서, 화면 밖에 깔린
         // 읽은 사람 패널로 포커스가 가거나 그 안을 스크롤하면 뷰어 전체가 위로 밀려 아래에 검은 띠가 남는다.
-        className="inset-0 top-0 left-0 h-dvh max-w-none translate-x-0 translate-y-0 place-items-center gap-0 overflow-clip rounded-none bg-black p-0 text-white ring-0 sm:max-w-none data-open:zoom-in-100 data-closed:zoom-out-100"
+        className="inset-0 top-0 left-0 h-dvh max-w-none translate-x-0 translate-y-0 place-items-center gap-0 overflow-clip rounded-none bg-transparent p-0 text-white ring-0 sm:max-w-none data-open:zoom-in-100 data-closed:zoom-out-100"
       >
+        {/* 뷰어의 검은 바탕. 팝업 자체에 칠하지 않고 따로 두어, 아래로 끌어 닫는 동안 이것만 옅게
+            해서 뒤의 홈이 비치게 한다. */}
+        <div
+          ref={backdropRef}
+          className="absolute inset-0 -z-10 bg-black"
+          aria-hidden
+        />
         {/* 데스크톱은 카드 양옆이 비어 있어 그 자리에 넘김 버튼을 둔다. 양 끝에서도 자리는 남겨
             카드가 가운데에서 움직이지 않게 한다. 모바일은 카드가 화면을 채우므로 탭만 쓴다. */}
         <div className="flex size-full items-center justify-center gap-4 sm:size-auto">
@@ -548,6 +624,12 @@ export function StoryViewer({
               >
                 {/* 원본을 받는 동안은 레일이 이미 받아 둔 축소본을 깐다. 옆으로 밀려 들어온 미리보기도
                 축소본이라, 장이 바뀌는 순간 검은 화면으로 깜박이지 않는다. */}
+                {story.thumbnailUrl ? (
+                  <StoryPhotoBackdrop
+                    key={`backdrop-${story.id}`}
+                    src={story.thumbnailUrl}
+                  />
+                ) : null}
                 {story.thumbnailUrl && loadedId !== story.id ? (
                   <img
                     key={`thumbnail-${story.id}`}
@@ -559,7 +641,7 @@ export function StoryViewer({
                   />
                 ) : null}
 
-                {imageUrl ? (
+                {imageUrl && !imageFailed ? (
                   <img
                     key={story.id}
                     src={imageUrl}
@@ -568,10 +650,25 @@ export function StoryViewer({
                       story.content || `${group.stories[0]?.name} 스토리 사진`
                     }
                     onLoad={() => setLoadedId(story.id)}
-                    onError={() => setLoadedId(story.id)}
+                    onError={() => setFailedId(story.id)}
                     className="absolute inset-0 size-full object-contain"
                     draggable={false}
                   />
+                ) : null}
+
+                {/* 금방 뜨는 사진에서 깜박이지 않게 잠깐 기다렸다 나타난다. */}
+                {waitingForImage ? (
+                  <span className="pointer-events-none absolute inset-0 flex animate-story-wait items-center justify-center">
+                    <Spinner aria-hidden className="size-7 text-white/90" />
+                  </span>
+                ) : null}
+                {imageFailed ? (
+                  <p
+                    role="status"
+                    className="pointer-events-none absolute inset-x-0 top-1/2 mx-auto w-max max-w-[80%] -translate-y-1/2 rounded-full bg-black/60 px-3 py-1.5 text-center text-xs font-medium text-white"
+                  >
+                    사진을 불러오지 못했습니다
+                  </p>
                 ) : null}
 
                 {story.content ? (
@@ -601,6 +698,11 @@ export function StoryViewer({
                       axis: null,
                     };
                     setHeld(true);
+                    clearHoldTimer();
+                    holdTimerRef.current = window.setTimeout(() => {
+                      holdTimerRef.current = null;
+                      setChromeHidden(true);
+                    }, STORY_HOLD_THRESHOLD_MS);
                   }}
                   onPointerMove={(event) => {
                     const press = pressRef.current;
@@ -613,6 +715,9 @@ export function StoryViewer({
                       if (Math.max(Math.abs(dx), Math.abs(dy)) < AXIS_LOCK_PX)
                         return;
                       press.axis = Math.abs(dx) > Math.abs(dy) ? "x" : "y";
+                      // 쓸기 시작했다. 멈춰 놓고 보려는 게 아니니 머리와 발치를 걷지 않는다.
+                      clearHoldTimer();
+                      setChromeHidden(false);
                     }
                     if (press.axis === "x") dragTrack(dx, 0);
                     else dragTrack(0, dy);
@@ -620,8 +725,7 @@ export function StoryViewer({
                   onPointerUp={(event) => {
                     const press = pressRef.current;
 
-                    pressRef.current = null;
-                    setHeld(false);
+                    release();
 
                     // 다른 곳(버튼·링크)에서 누르기 시작한 손가락이 여기서 떨어진 것은 탭이 아니다.
                     if (!press) return;
@@ -676,21 +780,24 @@ export function StoryViewer({
                   // 무시한다. 그러지 않으면 막 밀어 보낸 트랙을 제자리로 되돌린다.
                   onPointerCancel={() => {
                     if (!pressRef.current) return;
-                    pressRef.current = null;
-                    setHeld(false);
+                    release();
                     settleTrack();
                   }}
                   onPointerLeave={() => {
                     if (!pressRef.current) return;
-                    pressRef.current = null;
-                    setHeld(false);
+                    release();
                     settleTrack();
                   }}
                   aria-hidden
                 />
 
                 {/* 링크를 위쪽에 놓아도 메뉴·닫기 버튼을 덮지 않도록 머리를 그 위에 그린다. */}
-                <div className="pointer-events-none absolute inset-x-0 top-0 z-10 bg-gradient-to-b from-black/50 to-transparent px-3 pt-[max(0.75rem,env(safe-area-inset-top))] pb-8">
+                <div
+                  className={cn(
+                    "pointer-events-none absolute inset-x-0 top-0 z-10 bg-gradient-to-b from-black/50 to-transparent px-3 pt-[max(0.75rem,env(safe-area-inset-top))] pb-8 transition-opacity duration-200 motion-reduce:transition-none",
+                    chromeHidden && "opacity-0",
+                  )}
+                >
                   <div className="flex gap-1">
                     {group.stories.map((item, index) => (
                       <span
@@ -742,6 +849,16 @@ export function StoryViewer({
                     ) : null}
 
                     <div className="pointer-events-auto ml-auto flex items-center">
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="icon-sm"
+                        className="text-white hover:bg-white/15 hover:text-white"
+                        aria-label={userPaused ? "재생" : "일시정지"}
+                        onClick={() => setUserPaused((value) => !value)}
+                      >
+                        {userPaused ? <PlayIcon /> : <PauseIcon />}
+                      </Button>
                       <DropdownMenu open={menuOpen} onOpenChange={setMenuOpen}>
                         <DropdownMenuTrigger
                           render={
@@ -801,7 +918,12 @@ export function StoryViewer({
 
                 {/* 발치. 작성자에게는 읽은 사람, 다른 사람에게는 반응 줄이다. 버튼 밖의 빈 곳은 터치를
                     받지 않아 그 아래의 링크와 탭 영역이 그대로 받는다. */}
-                <div className="pointer-events-none absolute inset-x-0 bottom-0 z-10 flex items-end bg-gradient-to-t from-black/40 to-transparent px-3 pt-10 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
+                <div
+                  className={cn(
+                    "pointer-events-none absolute inset-x-0 bottom-0 z-10 flex items-end bg-gradient-to-t from-black/40 to-transparent px-3 pt-10 pb-[max(0.75rem,env(safe-area-inset-bottom))] transition-opacity duration-200 motion-reduce:transition-none",
+                    chromeHidden && "opacity-0",
+                  )}
+                >
                   {isMine ? (
                     <StoryViewersTrigger
                       viewers={viewersQuery.data}
@@ -870,13 +992,16 @@ function StoryFace({ story }: { story: StoryItem }) {
       )}
     >
       {story.thumbnailUrl ? (
-        <img
-          src={story.thumbnailUrl}
-          crossOrigin="anonymous"
-          alt=""
-          className="absolute inset-0 size-full object-contain"
-          draggable={false}
-        />
+        <>
+          <StoryPhotoBackdrop src={story.thumbnailUrl} />
+          <img
+            src={story.thumbnailUrl}
+            crossOrigin="anonymous"
+            alt=""
+            className="absolute inset-0 size-full object-contain"
+            draggable={false}
+          />
+        </>
       ) : null}
       {story.content ? (
         <StoryCaption
@@ -925,7 +1050,8 @@ function StoryNavButton({
       tabIndex={hidden ? -1 : undefined}
       onClick={onClick}
       className={cn(
-        "hidden shrink-0 rounded-full bg-white/15 text-white hover:bg-white/30 hover:text-white sm:inline-flex",
+        // 모바일은 탭과 쓸기로 넘기므로 보이지 않게 두되, 화면 낭독기에서는 넘길 수 있게 남긴다.
+        "shrink-0 rounded-full bg-white/15 text-white hover:bg-white/30 hover:text-white max-sm:sr-only",
         hidden && "invisible",
       )}
     >
