@@ -59,6 +59,7 @@ means none does, and feature-level tests live under `test/features/<feature>/`.
 | `/menu/donations`                    | `app/routes/app/menu/donations.tsx`         | sticky/sticky/5xl              | —     | donations                                                   | §17.9                   | —                                                                                                       |
 | `/menu/links`                        | `app/routes/app/menu/links.tsx`             | sticky/sticky/3xl              | —     | app-shell                                                   | §15.14                  | `test/routes/app/menu/links.test.tsx`                                                                   |
 | `/menu/meal`                         | `app/routes/app/menu/meal.tsx`              | sticky/sticky/5xl              | L     | meal                                                        | §17.4                   | `test/routes/app/menu/meal.test.ts`                                                                     |
+| `/menu/scraps`                       | `app/routes/app/menu/scraps.tsx`            | sticky/none/3xl/PTR            | L     | posts                                                       | §8.19                   | —                                                                                                       |
 | `/menu/notices`                      | `app/routes/app/menu/notices.tsx`           | sticky/none/3xl/PTR            | L     | school-notices                                              | §17.10                  | —                                                                                                       |
 | `/menu/notices/:postId`              | `app/routes/app/menu/notice-detail.tsx`     | sticky/none/3xl                | L     | school-notices                                              | §17.10                  | —                                                                                                       |
 | `/settings/password`                 | `app/routes/app/menu/password.tsx`          | sticky/sticky/4xl              | A     | auth                                                        | §4.5                    | `test/routes/password.test.tsx`                                                                         |
@@ -108,26 +109,26 @@ means none does, and feature-level tests live under `test/features/<feature>/`.
 
 <!-- features:begin -->
 
-| Feature            | Owns                                                                                                                                        | Spec                                                |
-| ------------------ | ------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------- |
-| `admin`            | Approval review, admin roster, permission-based managers, admin contacts editor, storage cleanup status, school notice account              | §16                                                 |
-| `app-shell`        | Header, sidebar, tab bar, `PageHeader`, `ScrollRegion`, pull-to-refresh, shell data, `handle.chrome`, home sidebar preferences              | §3, §6.7, §15.3                                     |
-| `auth`             | Sign-up, login, OTP, password reset and change, account withdrawal, profile setup, signup draft, terms agreement, legal document pages      | §4, §5                                              |
-| `feed`             | Home integrated feed, infinite feed session, feed cache surgery                                                                             | §6 and `docs/FEED_ALGORITHM.md`                     |
-| `groups`           | Group home, discover, detail, membership, roles, invites, group settings, group media                                                       | §7                                                  |
-| `meal`             | NEIS meal fetch and meal screens                                                                                                            | §17.4                                               |
-| `messaging`        | Conversations, members, room thread, attachments, search, realtime sync, mentions, notification levels                                      | §13                                                 |
-| `notifications`    | Inbox, badges, delivery preferences, Web Push subscribe and unsubscribe, realtime sync, post-open read records                              | §14, §15.2, `docs/NOTIFICATION_TECHNICAL_DESIGN.md` |
-| `pokes`            | Poke button, poke screen, poke hand motion and strong poke effect, received pokes, poke suggestions, poke blocks                            | §12.5, §14.14                                       |
-| `posts`            | Posts, comments, reactions, mentions, attachments, markdown, categories, reports, anonymity — **read `app/features/posts/AGENTS.md` first** | §8–§11, `docs/CONTENT_FORMATTING.md`                |
-| `profiles`         | Profile view and edit, profile media, birthdays                                                                                             | §12, §17.5                                          |
-| `school-notices`   | Latest school intranet notices with bodies (synced by `sync-school-notices`), attachments link to school                                    | §17.10                                              |
-| `school-utilities` | Gongang and karaoke reservations, gongang schedule manager                                                                                  | §17.1–17.3                                          |
-| `search`           | Global search dialog, directory search, member group post search, recent searches                                                           | §3.3, §3.6                                          |
-| `stories`          | 24-hour photo/text story rail, viewer and composer                                                                                          | §17.6, §6.6                                         |
-| `support`          | FAQ (static content in `content/`), app version card, public admin contacts on auth screens                                                 | §15.11, §15.12, §16.9                               |
-| `timetable`        | Personal timetable, stored per account in the database with a device-local cache                                                            | §17.7                                               |
-| `donations`        | 기부물품 회차 관리, 엑셀 등록, 학생 신청 및 취소, 결과 다운로드                                                                             | —                                                   |
+| Feature            | Owns                                                                                                                                                | Spec                                                |
+| ------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------- |
+| `admin`            | Approval review, admin roster, permission-based managers, admin contacts editor, storage cleanup status, school notice account                      | §16                                                 |
+| `app-shell`        | Header, sidebar, tab bar, `PageHeader`, `ScrollRegion`, pull-to-refresh, shell data, `handle.chrome`, home sidebar preferences                      | §3, §6.7, §15.3                                     |
+| `auth`             | Sign-up, login, OTP, password reset and change, account withdrawal, profile setup, signup draft, terms agreement, legal document pages              | §4, §5                                              |
+| `feed`             | Home integrated feed, infinite feed session, feed cache surgery                                                                                     | §6 and `docs/FEED_ALGORITHM.md`                     |
+| `groups`           | Group home, discover, detail, membership, roles, invites, group settings, group media                                                               | §7                                                  |
+| `meal`             | NEIS meal fetch and meal screens                                                                                                                    | §17.4                                               |
+| `messaging`        | Conversations, members, room thread, attachments, search, realtime sync, mentions, notification levels                                              | §13                                                 |
+| `notifications`    | Inbox, badges, delivery preferences, Web Push subscribe and unsubscribe, realtime sync, post-open read records                                      | §14, §15.2, `docs/NOTIFICATION_TECHNICAL_DESIGN.md` |
+| `pokes`            | Poke button, poke screen, poke hand motion and strong poke effect, received pokes, poke suggestions, poke blocks                                    | §12.5, §14.14                                       |
+| `posts`            | Posts, comments, reactions, scraps, mentions, attachments, markdown, categories, reports, anonymity — **read `app/features/posts/AGENTS.md` first** | §8–§11, `docs/CONTENT_FORMATTING.md`                |
+| `profiles`         | Profile view and edit, profile media, birthdays                                                                                                     | §12, §17.5                                          |
+| `school-notices`   | Latest school intranet notices with bodies (synced by `sync-school-notices`), attachments link to school                                            | §17.10                                              |
+| `school-utilities` | Gongang and karaoke reservations, gongang schedule manager                                                                                          | §17.1–17.3                                          |
+| `search`           | Global search dialog, directory search, member group post search, recent searches                                                                   | §3.3, §3.6                                          |
+| `stories`          | 24-hour photo/text story rail, viewer and composer                                                                                                  | §17.6, §6.6                                         |
+| `support`          | FAQ (static content in `content/`), app version card, public admin contacts on auth screens                                                         | §15.11, §15.12, §16.9                               |
+| `timetable`        | Personal timetable, stored per account in the database with a device-local cache                                                                    | §17.7                                               |
+| `donations`        | 기부물품 회차 관리, 엑셀 등록, 학생 신청 및 취소, 결과 다운로드                                                                                     | —                                                   |
 
 <!-- features:end -->
 
@@ -169,6 +170,7 @@ Every Supabase call lives in a feature's `data/`. **Called from** is relative to
 | `get_poke_state`                              | `pokes/data/queries.ts`                                                         | `62-pokes.sql`                |
 | `get_school_notice`                           | `school-notices/data/school-notices.ts`                                         | `55-school-notices.sql`       |
 | `list_my_poke_blocks`                         | `pokes/data/queries.ts`                                                         | `62-pokes.sql`                |
+| `list_my_scrapped_posts`                      | `posts/data/queries.ts`                                                         | `36-scraps.sql`               |
 | `list_my_pokes`                               | `pokes/data/queries.ts`                                                         | `62-pokes.sql`                |
 | `list_poke_suggestions`                       | `pokes/data/queries.ts`                                                         | `62-pokes.sql`                |
 | `list_school_notices`                         | `school-notices/data/school-notices.ts`                                         | `55-school-notices.sql`       |
@@ -340,6 +342,7 @@ browser reads or writes directly.
 | `group_join_requests`     | `groups/data/mutations.ts`, `groups/data/queries.ts`                                                          |
 | `group_memberships`       | `auth/data/queries.ts`, `groups/data/mutations.ts`, `groups/data/queries.ts`, `notifications/data/queries.ts` |
 | `groups`                  | `groups/data/queries.ts`                                                                                      |
+| `post_scraps`             | `posts/data/mutations.ts`, `posts/data/queries.ts`                                                            |
 | `profile_departments`     | `profiles/data/queries.ts`                                                                                    |
 | `profile_permissions`     | `school-utilities/data/gongang-schedule.ts`                                                                   |
 | `user_timetables`         | `timetable/data/timetable.ts`                                                                                 |

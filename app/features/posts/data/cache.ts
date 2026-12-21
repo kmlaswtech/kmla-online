@@ -14,6 +14,8 @@ import {
   getMyGroupAnonymousActivityRestriction,
   listGroupPinnedPosts,
   listGroupPosts,
+  listMyScrapIds,
+  listMyScrappedPosts,
   listPostPreviews,
 } from "~/features/posts/data/queries";
 import type {
@@ -22,6 +24,7 @@ import type {
   PostCursor,
   PostEngagement,
   PostPreview,
+  ScrappedPost,
 } from "~/features/posts/model/types";
 import { getQueryClient } from "~/shared/lib/query-client";
 
@@ -37,6 +40,7 @@ export const postKeys = {
   anonymousActivityRestriction: (groupId: string) =>
     [...postKeys.all, "anonymous-activity-restriction", groupId] as const,
   preview: (postId: string) => [...postKeys.all, "preview", postId] as const,
+  scrapIds: () => [...postKeys.all, "scrap-ids"] as const,
 };
 
 /** 본문과 별도로 변하는 댓글 수·반응의 표시용 정본. QueryClient가 계정 전환에서 비워지므로 module-level 상태를 두지 않는다. */
@@ -292,4 +296,48 @@ async function flushPostPreviews() {
       for (const entry of waiting) entry.reject(error);
     }
   }
+}
+
+/**
+ * 내가 스크랩한 게시물 ID. 읽기 RPC는 스크랩 여부를 싣지 않고, 카드와 상세의 버튼이 이 한 쿼리를 함께
+ * 구독한다. 토글이 캐시를 직접 고치므로 스스로 낡지 않고, 다른 기기에서 바꾼 것은 스크랩 목록을 열 때
+ * 따라온다.
+ */
+export function myScrapIdsQuery() {
+  return queryOptions({
+    queryKey: postKeys.scrapIds(),
+    queryFn: () => listMyScrapIds(),
+    staleTime: Infinity,
+  });
+}
+
+/**
+ * 토글 결과를 버튼들에 바로 보인다. ID를 아직 못 읽었으면 고칠 것이 없다. 진행 중인 읽기는 버린다 —
+ * 토글 전에 떠난 요청이 늦게 도착하면 방금 고친 상태를 되돌린다.
+ */
+export function setPostScrapped(
+  queryClient: QueryClient,
+  postId: string,
+  scrapped: boolean,
+) {
+  void queryClient.cancelQueries({ queryKey: postKeys.scrapIds() });
+  queryClient.setQueryData<string[]>(postKeys.scrapIds(), (ids) => {
+    if (!ids || ids.includes(postId) === scrapped) return ids;
+    return scrapped ? [postId, ...ids] : ids.filter((id) => id !== postId);
+  });
+}
+
+/**
+ * 스크랩 목록 화면의 loader. 목록은 내 스크랩 전부라 그 ID로 버튼 캐시도 함께 채운다 — 다른 기기에서
+ * 바꾼 스크랩이 따로 읽지 않고도 버튼에 맞는다.
+ */
+export async function loadScrappedPosts(): Promise<ScrappedPost[]> {
+  const posts = await listMyScrappedPosts();
+  const queryClient = getQueryClient();
+  void queryClient.cancelQueries({ queryKey: postKeys.scrapIds() });
+  queryClient.setQueryData<string[]>(
+    postKeys.scrapIds(),
+    posts.map((post) => post.postId),
+  );
+  return posts;
 }

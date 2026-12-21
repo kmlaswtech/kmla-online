@@ -16,11 +16,13 @@ import type {
   PostCursor,
   PostPreview,
   PostReactor,
+  ScrappedPost,
   ProfilePost,
   ProfilePostCursor,
   ProfilePostPage,
 } from "~/features/posts/model/types";
 import type { PostAttachment } from "~/features/posts/model/types";
+import { groupPostPath } from "~/features/posts/model/navigation";
 import { createPostAttachmentUrls } from "~/features/posts/data/files";
 import {
   applyAttachmentUrls,
@@ -513,4 +515,28 @@ function chunk<T>(items: readonly T[], size: number): T[][] {
     chunks.push(items.slice(start, start + size));
   }
   return chunks;
+}
+
+/** 내가 스크랩한 게시물 ID 전부. 서버가 500개로 묶으므로 한 번에 읽어 카드마다 버튼 상태를 그린다. */
+export async function listMyScrapIds(): Promise<string[]> {
+  const { data, error } = await getSupabase()
+    .from("post_scraps")
+    .select("post_id");
+  if (error) throw error;
+  return (data ?? []).map((row) => row.post_id);
+}
+
+/** 스크랩 목록. 지금 읽을 수 없는 게시물은 서버가 종류와 주소 값을 비워 돌려준다. */
+export async function listMyScrappedPosts(): Promise<ScrappedPost[]> {
+  const { data, error } = await getSupabase().rpc("list_my_scrapped_posts");
+  if (error) throw error;
+  return (data ?? []).map((row) => ({
+    postId: row.post_id,
+    path:
+      row.kind === "group"
+        ? groupPostPath(row.group_slug, row.post_id)
+        : row.kind === "profile"
+          ? `/profile/${row.timeline_pub_id}/posts/${row.post_id}`
+          : null,
+  }));
 }

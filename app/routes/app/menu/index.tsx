@@ -1,4 +1,5 @@
 import {
+  BookmarkIcon,
   CakeIcon,
   CalendarClockIcon,
   CalendarDaysIcon,
@@ -74,6 +75,11 @@ const shortcuts: Shortcut[] = [
   { to: "/menu/links", label: "링크 모음", icon: LinkIcon },
 ];
 
+/** 학교 기능이 아닌 내 것 모음. 유형과 무관하게 모두에게 보인다. */
+const personalShortcuts: Shortcut[] = [
+  { to: "/menu/scraps", label: "스크랩", icon: BookmarkIcon },
+];
+
 const tileClassName =
   "rounded-xl border bg-card transition-colors hover:bg-muted/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background";
 
@@ -142,26 +148,51 @@ export default function MenuPage() {
                 (shortcut) =>
                   !shortcut.for || shortcut.for.includes(profile.type),
               )
-              .map(({ to, label, icon: Icon }) => (
-                <Link
-                  key={to}
-                  to={to}
-                  className={cn(
-                    tileClassName,
-                    "flex min-h-22 min-w-0 flex-col items-center justify-center gap-3 px-3 py-4",
-                  )}
-                >
-                  <Icon className="size-6 text-muted-foreground" aria-hidden />
-
-                  {/* `break-keep`이 없으면 두 줄 라벨이 어절 가운데서 잘린다. */}
-                  <span className="text-center text-sm leading-tight font-medium break-keep">
-                    {label}
-                  </span>
-                </Link>
+              .map((shortcut) => (
+                <ShortcutTile key={shortcut.to} {...shortcut} />
               ))}
+          </nav>
+        </section>
+
+        <section
+          className="flex flex-col gap-3"
+          aria-labelledby="personal-tools-title"
+        >
+          <h2
+            id="personal-tools-title"
+            className="text-sm font-semibold text-muted-foreground"
+          >
+            내 활동
+          </h2>
+          <nav
+            aria-label="내 활동"
+            className="grid grid-cols-2 gap-3 md:grid-cols-4"
+          >
+            {personalShortcuts.map((shortcut) => (
+              <ShortcutTile key={shortcut.to} {...shortcut} />
+            ))}
           </nav>
         </section>
       </div>
     </>
+  );
+}
+
+function ShortcutTile({ to, label, icon: Icon }: Shortcut) {
+  return (
+    <Link
+      to={to}
+      className={cn(
+        tileClassName,
+        "flex min-h-22 min-w-0 flex-col items-center justify-center gap-3 px-3 py-4",
+      )}
+    >
+      <Icon className="size-6 text-muted-foreground" aria-hidden />
+
+      {/* `break-keep`이 없으면 두 줄 라벨이 어절 가운데서 잘린다. */}
+      <span className="text-center text-sm leading-tight font-medium break-keep">
+        {label}
+      </span>
+    </Link>
   );
 }

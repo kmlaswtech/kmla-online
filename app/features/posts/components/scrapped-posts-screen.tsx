@@ -1,0 +1,105 @@
+import { useQuery } from "@tanstack/react-query";
+import { BookmarkIcon } from "lucide-react";
+import { useMemo, useState } from "react";
+
+import { PostPreviewCard } from "~/features/posts/components/post-preview-card";
+import { myScrapIdsQuery } from "~/features/posts/data/cache";
+import { usePostScrap } from "~/features/posts/hooks/use-post-scrap";
+import type { ScrappedPost } from "~/features/posts/model/types";
+import { Button } from "~/shared/ui/button";
+import {
+  Empty,
+  EmptyDescription,
+  EmptyHeader,
+  EmptyMedia,
+  EmptyTitle,
+} from "~/shared/ui/empty";
+
+/** 한 번에 그리는 카드 수. 카드마다 요약과 사진을 읽으므로 500개를 한꺼번에 펼치지 않는다. */
+const PAGE_SIZE = 20;
+
+/**
+ * 내가 스크랩한 게시물을 최근에 담은 순으로 보여 준다. 목록은 loader가 준 것이고, 여기서 스크랩을
+ * 풀면 다시 읽지 않고 스크랩 ID 캐시로 걸러 바로 뺀다. 읽을 수 없게 된 게시물도 `볼 수 없는 게시물`
+ * 카드로 남긴다 — 상한에 드는 스크랩이라 여기서 지울 수 있어야 한다.
+ */
+export function ScrappedPostsScreen({
+  posts,
+}: {
+  posts: ScrappedPost[] | null;
+}) {
+  const { data: scrapIds } = useQuery(myScrapIdsQuery());
+  const [shown, setShown] = useState(PAGE_SIZE);
+  const remaining = useMemo(() => {
+    if (!posts || !scrapIds) return posts ?? [];
+    const kept = new Set(scrapIds);
+    return posts.filter((post) => kept.has(post.postId));
+  }, [posts, scrapIds]);
+
+  if (posts === null) {
+    return (
+      <p className="px-4 py-6 text-sm text-muted-foreground">
+        스크랩을 불러오지 못했습니다.
+      </p>
+    );
+  }
+
+  if (remaining.length === 0) {
+    return (
+      <Empty>
+        <EmptyHeader>
+          <EmptyMedia variant="icon">
+            <BookmarkIcon />
+          </EmptyMedia>
+          <EmptyTitle>스크랩한 게시물이 없습니다</EmptyTitle>
+          <EmptyDescription>
+            게시물 아래의 스크랩 버튼을 누르면 여기에 모입니다.
+          </EmptyDescription>
+        </EmptyHeader>
+      </Empty>
+    );
+  }
+
+  return (
+    <div className="flex flex-col gap-4 p-4 md:px-0">
+      <ul className="flex flex-col gap-3">
+        {remaining.slice(0, shown).map((post) => (
+          <ScrappedPostRow key={post.postId} post={post} />
+        ))}
+      </ul>
+      {remaining.length > shown ? (
+        <Button
+          type="button"
+          variant="outline"
+          onClick={() => setShown((count) => count + PAGE_SIZE)}
+        >
+          더 보기
+        </Button>
+      ) : null}
+    </div>
+  );
+}
+
+function ScrappedPostRow({ post }: { post: ScrappedPost }) {
+  const scrap = usePostScrap(post.postId);
+
+  return (
+    <li className="flex items-start gap-1">
+      <PostPreviewCard
+        postId={post.postId}
+        path={post.path ?? undefined}
+        className="min-w-0 flex-1"
+      />
+      <Button
+        type="button"
+        variant="ghost"
+        size="icon"
+        aria-label="스크랩 취소"
+        disabled={!scrap.ready}
+        onClick={scrap.toggle}
+      >
+        <BookmarkIcon className="fill-current" aria-hidden />
+      </Button>
+    </li>
+  );
+}

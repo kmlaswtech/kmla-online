@@ -1157,6 +1157,40 @@ export type Database = {
           },
         ]
       }
+      post_scraps: {
+        Row: {
+          created_at: string
+          post_id: string
+          profile_id: number
+        }
+        ComputedFields: never
+        Insert: {
+          created_at?: string
+          post_id: string
+          profile_id?: number
+        }
+        Update: {
+          created_at?: string
+          post_id?: string
+          profile_id?: number
+        }
+        Relationships: [
+          {
+            foreignKeyName: "post_scraps_post_id_fkey"
+            columns: ["post_id"]
+            isOneToOne: false
+            referencedRelation: "posts"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "post_scraps_profile_id_fkey"
+            columns: ["profile_id"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       posts: {
         Row: {
           activity_kind:
@@ -3135,6 +3169,16 @@ export type Database = {
           pub_id: string
           strong_count: number
           strong_effect_pending: boolean
+        }[]
+      }
+      list_my_scrapped_posts: {
+        Args: Record<PropertyKey, never>
+        Returns: {
+          group_slug: string
+          kind: Database["public"]["Enums"]["post_kind"]
+          post_id: string
+          scrapped_at: string
+          timeline_pub_id: string
         }[]
       }
       list_pinned_messages: {

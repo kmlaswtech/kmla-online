@@ -280,6 +280,13 @@ export interface PostCommentPage {
   nextCursor: CommentCursor | null;
 }
 
+/** 스크랩 목록의 한 줄. 카드 내용은 `PostPreview`로 따로 읽고 여기에는 상세로 가는 주소만 둔다. */
+export interface ScrappedPost {
+  postId: string;
+  /** 지금 읽을 수 없는 게시물은 null. 카드는 `볼 수 없는 게시물`로 그리고 스크랩 취소만 받는다. */
+  path: string | null;
+}
+
 /** 메시지 안 게시물 카드에 그리는 요약(기능 명세 §13.21). 작성자는 게시물에 보이는 이름만 담는다. */
 export interface PostPreview {
   postId: string;
