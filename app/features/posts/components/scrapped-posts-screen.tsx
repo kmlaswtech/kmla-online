@@ -6,14 +6,9 @@ import { PostPreviewCard } from "~/features/posts/components/post-preview-card";
 import { myScrapIdsQuery } from "~/features/posts/data/cache";
 import { usePostScrap } from "~/features/posts/hooks/use-post-scrap";
 import type { ScrappedPost } from "~/features/posts/model/types";
+import { ConfirmDialog } from "~/shared/components/confirm-dialog";
 import { Button } from "~/shared/ui/button";
-import {
-  Empty,
-  EmptyDescription,
-  EmptyHeader,
-  EmptyMedia,
-  EmptyTitle,
-} from "~/shared/ui/empty";
+import { Empty, EmptyHeader, EmptyMedia, EmptyTitle } from "~/shared/ui/empty";
 
 /** 한 번에 그리는 카드 수. 카드마다 요약과 사진을 읽으므로 500개를 한꺼번에 펼치지 않는다. */
 const PAGE_SIZE = 20;
@@ -52,9 +47,6 @@ export function ScrappedPostsScreen({
             <BookmarkIcon />
           </EmptyMedia>
           <EmptyTitle>스크랩한 게시물이 없습니다</EmptyTitle>
-          <EmptyDescription>
-            게시물 아래의 스크랩 버튼을 누르면 여기에 모입니다.
-          </EmptyDescription>
         </EmptyHeader>
       </Empty>
     );
@@ -82,6 +74,8 @@ export function ScrappedPostsScreen({
 
 function ScrappedPostRow({ post }: { post: ScrappedPost }) {
   const scrap = usePostScrap(post.postId);
+  // 취소한 카드는 목록에서 바로 사라져 되돌릴 자리가 없으므로 먼저 묻는다.
+  const [confirming, setConfirming] = useState(false);
 
   return (
     <li className="flex items-start gap-1">
@@ -96,10 +90,23 @@ function ScrappedPostRow({ post }: { post: ScrappedPost }) {
         size="icon"
         aria-label="스크랩 취소"
         disabled={!scrap.ready}
-        onClick={scrap.toggle}
+        onClick={() => setConfirming(true)}
       >
         <BookmarkIcon className="fill-current" aria-hidden />
       </Button>
+      {confirming ? (
+        <ConfirmDialog
+          title="스크랩을 취소할까요?"
+          description="이 게시물이 스크랩 목록에서 사라집니다."
+          // 닫는 버튼이 `취소`라 같은 말을 피한다.
+          confirmLabel="확인"
+          onCancel={() => setConfirming(false)}
+          onConfirm={() => {
+            setConfirming(false);
+            scrap.toggle();
+          }}
+        />
+      ) : null}
     </li>
   );
 }

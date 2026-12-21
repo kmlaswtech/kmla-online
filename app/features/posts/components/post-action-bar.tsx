@@ -1,4 +1,4 @@
-import { BookmarkIcon, MessageCircleIcon, SendIcon } from "lucide-react";
+import { MessageCircleIcon, SendIcon } from "lucide-react";
 import { useEffect, useEffectEvent, useState } from "react";
 import { Link } from "react-router";
 
@@ -7,7 +7,6 @@ import { PostReactionButton } from "~/features/posts/components/reaction/post-re
 import { ReactionEmoji } from "~/features/posts/components/reaction/reaction-emoji";
 import { ReactionListDialog } from "~/features/posts/components/reaction/reaction-list-dialog";
 import { usePostReaction } from "~/features/posts/hooks/use-post-reaction";
-import { usePostScrap } from "~/features/posts/hooks/use-post-scrap";
 import { useReactionListParam } from "~/features/posts/hooks/use-reaction-list-param";
 import { usePostEngagement } from "~/features/posts/hooks/use-post-engagement";
 import type { ReactionSummary } from "~/features/posts/model/types";
@@ -17,7 +16,7 @@ const ACTION_CLASS =
   "flex items-center gap-1.5 rounded-md px-2.5 py-1.5 text-sm transition-colors hover:bg-muted hover:text-foreground";
 
 /**
- * 게시물 하단 액션 바(반응·댓글·공유·스크랩 + 반응 요약). 반응 상태는 여기서 들고 route를 다시 읽지 않고 제자리에서 갱신한다.
+ * 게시물 하단 액션 바(반응·댓글·공유 + 반응 요약). 반응 상태는 여기서 들고 route를 다시 읽지 않고 제자리에서 갱신한다.
  * 목록은 `commentTo` URL로, 상세는 `onComment`로 입력창에 보낸다.
  */
 export function PostActionBar({
@@ -48,7 +47,6 @@ export function PostActionBar({
     ...reaction,
     comment_count: commentCount,
   });
-  const scrap = usePostScrap(postId);
   const reactorList = useReactionListParam(`post:${postId}`);
   const loadReactors = useEffectEvent(reactions.loadReactors);
   // 뒤로 갔다가 앞으로 와서 다시 열려도 목록이 비지 않게, 누를 때가 아니라 열릴 때 받는다.
@@ -113,19 +111,6 @@ export function PostActionBar({
           }}
         >
           <SendIcon className="size-5" aria-hidden="true" />
-        </button>
-        <button
-          type="button"
-          aria-label="스크랩"
-          aria-pressed={scrap.scrapped}
-          disabled={!scrap.ready}
-          className={cn(ACTION_CLASS, scrap.scrapped && "text-foreground")}
-          onClick={scrap.toggle}
-        >
-          <BookmarkIcon
-            className={cn("size-5", scrap.scrapped && "fill-current")}
-            aria-hidden="true"
-          />
         </button>
       </div>
 
