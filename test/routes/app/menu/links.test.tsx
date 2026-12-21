@@ -27,7 +27,7 @@ describe("links route", () => {
         expect.stringContaining("Minjok Herald"),
       ],
       [expect.stringContaining("KMLA Research Hub")],
-      [expect.stringContaining("자치위원 상벌점 현황")],
+      [expect.stringContaining("자치감사부 상벌점 현황")],
       [
         expect.stringContaining("홈페이지"),
         expect.stringContaining("인트라넷"),
@@ -39,7 +39,7 @@ describe("links route", () => {
     ["큼온 위키", "https://wiki.kmla.online"],
     ["KMLA Research Hub", "https://minjok.net/paper/"],
     [
-      "자치위원 상벌점 현황",
+      "자치감사부 상벌점 현황",
       "https://docs.google.com/spreadsheets/d/165mM75gJkalE1geuobB60YWLSvPzzIe-ssecshSnwKk/edit?gid=48965601#gid=48965601",
     ],
     ["홈페이지", "https://www.minjok.hs.kr/"],
