@@ -832,9 +832,9 @@ export function StoryViewer({
                       <UserAvatar
                         src={story.avatarUrl}
                         name={story.name}
-                        className="size-9 shrink-0"
+                        className="shrink-0"
                       />
-                      <DialogTitle className="truncate text-base font-semibold text-white">
+                      <DialogTitle className="truncate text-[15px] font-semibold text-white">
                         {story.name}
                       </DialogTitle>
                     </Link>

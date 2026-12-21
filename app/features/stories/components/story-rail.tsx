@@ -701,7 +701,7 @@ function StoryRailCard({
         aria-label={`${name} 프로필`}
         className="absolute top-2 left-2 rounded-full bg-action p-[2px] outline-none focus-visible:ring-2 focus-visible:ring-white"
       >
-        <UserAvatar src={story.avatarUrl} name={name} className="size-8" />
+        <UserAvatar src={story.avatarUrl} name={name} className="size-7" />
       </Link>
     </div>
   );
