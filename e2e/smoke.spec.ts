@@ -101,6 +101,7 @@ test("모바일 메뉴는 도구와 설정·프로필 진입을 분리한다", a
   const links = page.getByRole("navigation", { name: "링크 모음" });
   for (const name of [
     "KMLA Research Hub",
+    "자치감사부 상벌점 현황",
     "홈페이지",
     "인트라넷",
     "리로스쿨",
