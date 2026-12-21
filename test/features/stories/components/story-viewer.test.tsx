@@ -280,11 +280,14 @@ describe("StoryViewer engagement", () => {
   it("sends a reply to the visible story author without moving to another story", async () => {
     const { onShow, user } = renderViewer(1);
     const input = screen.getByRole("textbox", { name: "스토리 답장" });
-    const send = screen.getByRole("button", { name: "답장 보내기" });
-    expect(send).toBeDisabled();
+    expect(
+      screen.queryByRole("button", { name: "답장 보내기" }),
+    ).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "하트 보내기" })).toBeVisible();
 
     fireEvent.focus(input);
     fireEvent.change(input, { target: { value: "좋은 사진!" } });
+    const send = screen.getByRole("button", { name: "답장 보내기" });
     fireEvent.keyDown(input, { key: "ArrowRight" });
     expect(onShow).not.toHaveBeenCalled();
     await user.click(send);
@@ -300,12 +303,125 @@ describe("StoryViewer engagement", () => {
     expect(onShow).not.toHaveBeenCalled();
   });
 
+  it("keeps the story frame at its original height when the keyboard opens", () => {
+    const originalMatchMedia = window.matchMedia.bind(window);
+    const matchMedia = vi
+      .spyOn(window, "matchMedia")
+      .mockImplementation((query) => ({
+        ...originalMatchMedia(query),
+        matches: query === "(pointer: coarse)",
+      }));
+    const originalViewport = window.visualViewport;
+    const originalHeight = window.innerHeight;
+    const viewport = Object.assign(new EventTarget(), {
+      scale: 1,
+      height: 800,
+      offsetTop: 0,
+    });
+    Object.defineProperty(window, "visualViewport", {
+      configurable: true,
+      value: viewport,
+    });
+    Object.defineProperty(window, "innerHeight", {
+      configurable: true,
+      value: 800,
+    });
+    try {
+      renderViewer(1);
+      fireEvent.focus(screen.getByRole("textbox", { name: "스토리 답장" }));
+      // 키보드가 여러 작은 단계로 레이아웃을 줄여도 처음 높이를 유지한다.
+      for (const height of [780, 760, 740]) {
+        act(() => {
+          Object.defineProperty(window, "innerHeight", {
+            configurable: true,
+            value: height,
+          });
+          viewport.height = height;
+          viewport.dispatchEvent(new Event("resize"));
+        });
+        expect(screen.getByRole("dialog")).toHaveStyle({ height: "800px" });
+      }
+      act(() => {
+        Object.defineProperty(window, "innerHeight", {
+          configurable: true,
+          value: 800,
+        });
+        viewport.height = 500;
+        viewport.offsetTop = 40;
+        viewport.dispatchEvent(new Event("resize"));
+      });
+      const dialog = screen.getByRole("dialog");
+      expect(dialog).toHaveStyle({ height: "800px" });
+      expect(dialog.style.getPropertyValue("--story-reply-inset")).toBe(
+        "300px",
+      );
+      // 레이아웃 자체를 줄이는 브라우저에서도 스토리 크기를 보존한다.
+      act(() => {
+        Object.defineProperty(window, "innerHeight", {
+          configurable: true,
+          value: 500,
+        });
+        viewport.offsetTop = 0;
+        viewport.dispatchEvent(new Event("resize"));
+      });
+      expect(dialog).toHaveStyle({ height: "800px" });
+      expect(dialog.style.getPropertyValue("--story-reply-inset")).toBe(
+        "300px",
+      );
+      // 초안이 남아 있어도 일반 데스크톱 창 크기 변경은 키보드로 간주하지 않는다.
+      const input = screen.getByRole("textbox", { name: "스토리 답장" });
+      fireEvent.change(input, { target: { value: "작성 중" } });
+      fireEvent.blur(input);
+      matchMedia.mockImplementation((query) => ({
+        ...originalMatchMedia(query),
+        matches: false,
+      }));
+      act(() => {
+        Object.defineProperty(window, "innerHeight", {
+          configurable: true,
+          value: 400,
+        });
+        viewport.height = 400;
+        viewport.dispatchEvent(new Event("resize"));
+      });
+      expect(dialog).not.toHaveStyle({ height: "800px" });
+    } finally {
+      matchMedia.mockRestore();
+      Object.defineProperty(window, "visualViewport", {
+        configurable: true,
+        value: originalViewport,
+      });
+      Object.defineProperty(window, "innerHeight", {
+        configurable: true,
+        value: originalHeight,
+      });
+    }
+  });
+
+  it("scrolls reactions with a mouse drag without sending whichever icon was dragged", () => {
+    renderViewer(1);
+    const strip = screen.getByRole("group", { name: "스토리 반응" });
+    const love = screen.getByRole("button", { name: "하트 보내기" });
+    const pointer = { pointerId: 1, pointerType: "mouse", button: 0 };
+    fireEvent.pointerDown(love, { ...pointer, clientX: 100 });
+    fireEvent.pointerMove(strip, { ...pointer, clientX: 20 });
+    fireEvent.pointerUp(strip, { ...pointer, clientX: 20 });
+    fireEvent.click(love, { detail: 1 });
+    expect(strip.scrollLeft).toBe(80);
+    expect(sendStoryReaction).not.toHaveBeenCalled();
+
+    fireEvent.pointerDown(love, { ...pointer, clientX: 100 });
+    fireEvent.pointerUp(love, { ...pointer, clientX: 100 });
+    fireEvent.click(love, { detail: 1 });
+    expect(sendStoryReaction).toHaveBeenCalledWith(1, "love");
+  });
+
   it("keeps a failed reply and uses the same message ID on retry", async () => {
     vi.mocked(sendStoryReply).mockRejectedValueOnce(new Error("offline"));
     const { user } = renderViewer(1);
     const input = screen.getByRole("textbox", { name: "스토리 답장" });
-    const send = screen.getByRole("button", { name: "답장 보내기" });
     fireEvent.change(input, { target: { value: "다시 보내기" } });
+    const send = screen.getByRole("button", { name: "답장 보내기" });
     await user.click(send);
     expect(input).toHaveValue("다시 보내기");
     const first = vi.mocked(sendStoryReply).mock.calls[0]?.[0];
@@ -476,6 +592,43 @@ describe("StoryViewer reacting", () => {
     delete Element.prototype.animate;
     vi.useRealTimers();
     vi.clearAllMocks();
+  });
+
+  it("keeps playback paused while a pointer is still dragging the reaction strip", () => {
+    vi.useFakeTimers();
+    const calls = stubAnimations();
+    renderViewer(1);
+    const progress = calls.find(({ keyframes }) =>
+      keyframes.some((frame) => String(frame.transform).includes("scaleX")),
+    )?.animation as { play: ReturnType<typeof vi.fn> };
+    const strip = screen.getByRole("group", { name: "스토리 반응" });
+    progress.play.mockClear();
+    fireEvent.pointerDown(strip, { pointerType: "mouse", button: 0 });
+    fireEvent.scroll(strip);
+    act(() => {
+      vi.advanceTimersByTime(2_000);
+    });
+    expect(progress.play).not.toHaveBeenCalled();
+    fireEvent.pointerUp(strip);
+    act(() => {
+      vi.advanceTimersByTime(2_000);
+    });
+    expect(progress.play).toHaveBeenCalled();
+
+    progress.play.mockClear();
+    fireEvent.touchStart(strip, { touches: [{ identifier: 1 }] });
+    fireEvent.pointerDown(strip, { pointerType: "touch" });
+    fireEvent.pointerCancel(strip);
+    fireEvent.scroll(strip);
+    act(() => {
+      vi.advanceTimersByTime(2_000);
+    });
+    expect(progress.play).not.toHaveBeenCalled();
+    fireEvent.touchEnd(strip, { touches: [] });
+    act(() => {
+      vi.advanceTimersByTime(2_000);
+    });
+    expect(progress.play).toHaveBeenCalled();
   });
 
   it("holds the story while reactions are being sent", () => {

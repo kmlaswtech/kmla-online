@@ -18,9 +18,11 @@ import { Textarea } from "~/shared/ui/textarea";
 export function StoryReplyComposer({
   story,
   onActiveChange,
+  onFocusChange,
 }: {
   story: StoryItem;
   onActiveChange: (active: boolean) => void;
+  onFocusChange: (focused: boolean) => void;
 }) {
   const queryClient = useQueryClient();
   const inputRef = useRef<HTMLTextAreaElement>(null);
@@ -40,7 +42,13 @@ export function StoryReplyComposer({
   useLayoutEffect(() => {
     onActiveChange(active);
   }, [active, onActiveChange]);
-  useLayoutEffect(() => () => onActiveChange(false), [onActiveChange]);
+  useLayoutEffect(
+    () => () => {
+      onActiveChange(false);
+      onFocusChange(false);
+    },
+    [onActiveChange, onFocusChange],
+  );
 
   async function send() {
     if (!valid || sendingRef.current) return;
@@ -76,26 +84,32 @@ export function StoryReplyComposer({
 
   return (
     <form
-      className="pointer-events-auto flex w-full min-w-0 flex-col gap-1"
+      className="pointer-events-auto flex min-w-0 flex-1 flex-col gap-1"
       onSubmit={(event) => {
         event.preventDefault();
         void send();
       }}
     >
-      <div className="flex min-w-0 items-end gap-2">
+      <div className="flex min-w-0 items-center gap-1">
         <Textarea
           ref={inputRef}
           name="story-reply"
           aria-label="스토리 답장"
-          placeholder="답장 보내기..."
+          placeholder="답장 보내기"
           value={draft}
           rows={1}
           autoComplete="off"
           enterKeyHint="send"
           aria-invalid={tooLong || undefined}
           readOnly={sending}
-          onFocus={() => setFocused(true)}
-          onBlur={() => setFocused(false)}
+          onFocus={() => {
+            setFocused(true);
+            onFocusChange(true);
+          }}
+          onBlur={() => {
+            setFocused(false);
+            onFocusChange(false);
+          }}
           onChange={(event) => setDraft(event.currentTarget.value)}
           onCompositionStart={() => {
             composingRef.current = true;
@@ -118,14 +132,15 @@ export function StoryReplyComposer({
             event.preventDefault();
             void send();
           }}
-          className="max-h-24 min-h-11 min-w-0 flex-1 resize-none rounded-[1.4rem] border-white/60 bg-black/35 px-4 py-2.5 text-base leading-5 text-white shadow-none select-text placeholder:text-white/75 focus-visible:border-white focus-visible:ring-white/40 dark:bg-black/35"
+          className="max-h-24 min-h-11 min-w-0 flex-1 resize-none rounded-[1.4rem] border-white/60 bg-black/35 px-3 py-2.5 text-base leading-5 text-white shadow-none select-text placeholder:text-white/75 focus-visible:border-white focus-visible:ring-white/40 sm:px-4 dark:bg-black/35"
         />
         <Button
           type="submit"
           variant="ghost"
           size="icon-lg"
           aria-label="답장 보내기"
-          className="size-11 shrink-0 rounded-full text-white hover:bg-white/15 hover:text-white focus-visible:ring-white/60"
+          className="size-11 shrink-0 self-end rounded-full text-white hover:bg-white/15 hover:text-white focus-visible:ring-white/60"
+          hidden={!active}
           disabled={!valid || sending}
         >
           {sending ? <Spinner /> : <SendIcon className="size-5" aria-hidden />}

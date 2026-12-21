@@ -171,7 +171,13 @@ export function StoryViewer({
   // 반응 줄을 누르는 중이다. 연달아 누르는 사이 다음 장으로 넘어가면 반응이 엉뚱한 장에 간다.
   const [reacting, setReacting] = useState(false);
   const [replying, setReplying] = useState(false);
+  const [replyFocused, setReplyFocused] = useState(false);
   const ios = useSyncExternalStore(subscribeToPlatform, isIOS, () => false);
+  const touch = useSyncExternalStore(
+    subscribeToPlatform,
+    () => window.matchMedia("(pointer: coarse)").matches,
+    () => false,
+  );
   const [deleting, setDeleting] = useState(false);
   const [imageUrls, setImageUrls] = useState<ReadonlyMap<string, string>>(
     () => new Map(),
@@ -222,6 +228,34 @@ export function StoryViewer({
     : undefined;
   const isMine = group?.pubId === viewerPubId;
   const keyboardViewport = useKeyboardViewport(!isMine, ios);
+  const [closedFrame, setClosedFrame] = useState<{
+    width: number;
+    height: number;
+  } | null>(null);
+  const visibleHeight = keyboardViewport.height;
+  const layoutWidth = typeof window === "undefined" ? 0 : window.innerWidth;
+  const closedHeight =
+    closedFrame?.width === layoutWidth ? closedFrame.height : null;
+  const touchEditing = touch && replyFocused;
+  const keyboardOpen =
+    keyboardViewport.keyboardOpen ||
+    (touchEditing &&
+      closedHeight !== null &&
+      visibleHeight !== null &&
+      closedHeight - visibleHeight >= 1);
+  if (
+    !keyboardOpen &&
+    visibleHeight !== null &&
+    closedHeight !== visibleHeight &&
+    (!touchEditing || closedHeight === null || visibleHeight > closedHeight)
+  ) {
+    setClosedFrame({ width: layoutWidth, height: visibleHeight });
+  }
+  const frameHeight =
+    closedHeight ??
+    (visibleHeight ?? 0) +
+      keyboardViewport.offsetTop +
+      keyboardViewport.bottomInset;
   const viewersQuery = useStoryViewers(isMine ? story?.id : undefined);
   const imageUrl = story?.imagePath
     ? (imageUrls.get(story.imagePath) ?? null)
@@ -666,11 +700,13 @@ export function StoryViewer({
         // 읽은 사람 패널로 포커스가 가거나 그 안을 스크롤하면 뷰어 전체가 위로 밀려 아래에 검은 띠가 남는다.
         className="inset-0 top-0 left-0 h-dvh max-w-none translate-x-0 translate-y-0 place-items-center gap-0 overflow-clip rounded-none bg-transparent p-0 text-white ring-0 sm:max-w-none data-open:zoom-in-100 data-closed:zoom-out-100"
         style={
-          keyboardViewport.keyboardOpen
+          keyboardOpen && visibleHeight !== null
             ? ({
                 top: keyboardViewport.offsetTop,
-                height: keyboardViewport.height,
-                "--story-viewport-height": `${keyboardViewport.height}px`,
+                // 보이는 영역에 맞춰 캔버스를 줄이지 않고 답장만 키보드 위로 올린다.
+                height: frameHeight,
+                "--story-viewport-height": `${frameHeight}px`,
+                "--story-reply-inset": `${Math.max(0, frameHeight - visibleHeight)}px`,
               } as CSSProperties)
             : undefined
         }
@@ -697,13 +733,19 @@ export function StoryViewer({
           <div
             ref={viewportRef}
             className={cn(
-              "relative flex size-full min-h-0 origin-top flex-col overflow-hidden transition-[transform,scale,translate,border-radius] duration-[380ms] ease-[cubic-bezier(0.32,0.72,0,1)] select-none motion-reduce:transition-none sm:aspect-[9/16] sm:h-[min(var(--story-viewport-height,100dvh),56rem)] sm:w-auto sm:rounded-xl",
+              "relative flex size-full min-h-0 origin-top flex-col overflow-hidden transition-[transform,scale,translate,border-radius] duration-[380ms] ease-[cubic-bezier(0.32,0.72,0,1)] select-none motion-reduce:transition-none sm:aspect-[9/16] sm:h-[min(var(--story-viewport-height,100dvh),56rem)] sm:w-auto sm:rounded-xl sm:[--story-card-offset:max(0px,calc((var(--story-viewport-height,100dvh)_-_56rem)/2))]",
               // 읽은 사람 목록이 올라오면 위쪽 남은 자리로 작게 줄어든다.
               viewersOpen &&
                 "translate-y-[max(0.75rem,env(safe-area-inset-top))] scale-[0.34] rounded-xl",
             )}
           >
-            <div className="@container-size flex min-h-0 flex-1 items-center justify-center overflow-hidden">
+            <div
+              className={cn(
+                "@container-size flex min-h-0 flex-1 items-center justify-center overflow-hidden",
+                !isMine &&
+                  "mb-[calc(3rem+max(0.75rem,env(safe-area-inset-bottom)))]",
+              )}
+            >
               <div
                 className={cn(
                   "relative overflow-hidden",
@@ -1094,25 +1136,26 @@ export function StoryViewer({
             {!isMine && (
               <div
                 className={cn(
-                  "relative z-10 flex shrink-0 flex-col gap-1 bg-black px-3 pt-1 transition-opacity duration-200 motion-reduce:transition-none",
+                  "absolute inset-x-0 bottom-[max(0px,calc(var(--story-reply-inset,0px)_-_var(--story-card-offset,0px)))] z-20 flex items-center gap-1 bg-black/90 px-2 pt-1 transition-opacity duration-200 motion-reduce:transition-none",
                   chromeHidden && "opacity-0",
-                  keyboardViewport.keyboardOpen
+                  keyboardOpen
                     ? "pb-2"
                     : "pb-[max(0.75rem,env(safe-area-inset-bottom))]",
                 )}
                 inert={chromeHidden}
               >
-                <div className={cn(keyboardViewport.keyboardOpen && "hidden")}>
+                <StoryReplyComposer
+                  key={story.id}
+                  story={story}
+                  onActiveChange={setReplying}
+                  onFocusChange={setReplyFocused}
+                />
+                <div className="shrink-0" hidden={replying}>
                   <StoryReactionBar
                     storyId={story.id}
                     onActiveChange={setReacting}
                   />
                 </div>
-                <StoryReplyComposer
-                  key={story.id}
-                  story={story}
-                  onActiveChange={setReplying}
-                />
               </div>
             )}
           </div>
