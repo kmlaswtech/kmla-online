@@ -27,6 +27,7 @@ describe("links route", () => {
         expect.stringContaining("Minjok Herald"),
       ],
       [expect.stringContaining("KMLA Research Hub")],
+      [expect.stringContaining("자치위원 상벌점 현황")],
       [
         expect.stringContaining("홈페이지"),
         expect.stringContaining("인트라넷"),
@@ -37,6 +38,10 @@ describe("links route", () => {
   it.each([
     ["큼온 위키", "https://wiki.kmla.online"],
     ["KMLA Research Hub", "https://minjok.net/paper/"],
+    [
+      "자치위원 상벌점 현황",
+      "https://docs.google.com/spreadsheets/d/165mM75gJkalE1geuobB60YWLSvPzzIe-ssecshSnwKk/edit?gid=48965601#gid=48965601",
+    ],
     ["홈페이지", "https://www.minjok.hs.kr/"],
     ["인트라넷", "https://old.minjok.hs.kr/members/login.php"],
     ["리로스쿨", "https://minjok.riroschool.kr/"],
