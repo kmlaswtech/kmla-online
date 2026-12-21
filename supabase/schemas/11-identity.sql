@@ -585,6 +585,7 @@ begin
   delete from public.group_join_requests where profile_id = caller.id;
   delete from private.group_invites where created_by = caller.id;
   delete from public.user_timetables where profile_id = caller.id;
+  delete from public.post_scraps where profile_id = caller.id;
   -- 탈퇴는 프로필 행을 남기므로 CASCADE가 돌지 않는다. 차단했거나 차단당한 행을 직접 지운다.
   delete from private.poke_blocks as block
   where block.blocker_profile_id = caller.id or block.blocked_profile_id = caller.id;

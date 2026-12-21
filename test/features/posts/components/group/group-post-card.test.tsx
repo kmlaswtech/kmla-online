@@ -159,17 +159,18 @@ describe("GroupPostCard", () => {
     ).toBeInTheDocument();
   });
 
-  it("hides the overflow menu for own post when no other action is available", () => {
+  it("offers only scrapping on own post when no other action is available", async () => {
     stubOverflow(false);
-    renderCard(
+    const { user } = renderCard(
       groupPost({
         is_author: true,
       }),
     );
 
+    await user.click(screen.getByRole("button", { name: "게시물 옵션" }));
     expect(
-      screen.queryByRole("button", { name: "게시물 옵션" }),
-    ).not.toBeInTheDocument();
+      (await screen.findAllByRole("menuitem")).map((item) => item.textContent),
+    ).toEqual(["스크랩"]);
   });
 
   /**

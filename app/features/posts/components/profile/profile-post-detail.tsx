@@ -75,6 +75,7 @@ export function ProfilePostDetail({
           align="center"
           menu={
             <PostMenu
+              postId={post.post_id}
               editTo={`${postPath}/edit`}
               editState={fromFeed ? FROM_FEED : undefined}
               canEdit={post.can_edit}

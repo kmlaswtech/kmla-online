@@ -205,7 +205,7 @@ export function MessageBubble({
             <PostPreviewCard
               postId={sharedPost.postId}
               path={sharedPost.path}
-              className={groupCornerClass(isOwn, cardJoin)}
+              className={cn("w-64", groupCornerClass(isOwn, cardJoin))}
             />
             {editedMark || timestamp ? (
               <div className={cn("mt-1", isOwn ? "text-right" : "text-left")}>

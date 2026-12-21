@@ -67,8 +67,8 @@ test("모바일 메뉴는 도구와 설정·프로필 진입을 분리한다", a
   await expect(
     page.getByRole("heading", { name: "메뉴", exact: true }),
   ).toBeVisible();
-  const tools = page.getByRole("navigation", { name: "학교생활 기능" });
-  await expect(tools.getByRole("link")).toHaveCount(7);
+  const tools = page.getByRole("navigation", { name: "메뉴 기능" });
+  await expect(tools.getByRole("link")).toHaveCount(8);
   await expect(tools.getByRole("link", { name: "기부물품" })).toHaveAttribute(
     "href",
     "/menu/donations",
@@ -141,7 +141,7 @@ test("메뉴는 모바일과 데스크톱에서 구역별로 정돈되고 가로
     .click();
   await expect(page).toHaveURL(/\/menu$/);
 
-  const tools = page.getByRole("navigation", { name: "학교생활 기능" });
+  const tools = page.getByRole("navigation", { name: "메뉴 기능" });
   for (const [width, rows] of [
     [320, 4],
     [390, 4],
@@ -152,7 +152,7 @@ test("메뉴는 모바일과 데스크톱에서 구역별로 정돈되고 가로
     [1920, 2],
   ] as const) {
     await page.setViewportSize({ width, height: 800 });
-    await expect(tools.getByRole("link")).toHaveCount(7);
+    await expect(tools.getByRole("link")).toHaveCount(8);
     await expect(
       page
         .getByRole("navigation", { name: "주요 메뉴" })
@@ -350,7 +350,7 @@ test("데스크톱 홈 사이드바는 생일·급식·오늘 시간표를 제�
   await page.goto("/menu");
   await expect(page).toHaveURL(/\/menu$/);
   await expect(
-    page.getByRole("navigation", { name: "학교생활 기능" }),
+    page.getByRole("navigation", { name: "메뉴 기능" }),
   ).toBeVisible();
 });
 

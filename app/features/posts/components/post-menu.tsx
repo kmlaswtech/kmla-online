@@ -3,6 +3,7 @@ import { useState } from "react";
 import { Link } from "react-router";
 
 import { GroupPostReportDialog } from "~/features/posts/components/group/group-post-report-dialog";
+import { usePostScrap } from "~/features/posts/hooks/use-post-scrap";
 import { AnonymousActivityRestrictionDialog } from "~/features/posts/components/group/anonymous-activity-restriction-dialog";
 import { Button } from "~/shared/ui/button";
 import {
@@ -20,8 +21,12 @@ import {
   DropdownMenuTrigger,
 } from "~/shared/ui/dropdown-menu";
 
-/** 카드와 상세가 함께 쓰는 ⋯ 메뉴. 권한은 RPC의 `can_*`를 그대로 받고 클라이언트가 다시 계산하지 않는다. 고정은 그룹 게시물에만 있다(기능 명세 §8.1). */
+/**
+ * 카드와 상세가 함께 쓰는 ⋯ 메뉴. 권한은 RPC의 `can_*`를 그대로 받고 클라이언트가 다시 계산하지 않는다.
+ * 고정은 그룹 게시물에만 있다(기능 명세 §8.1). 스크랩은 누구나 하므로 메뉴는 모든 게시물에 달린다.
+ */
 export function PostMenu({
+  postId,
   editTo,
   editState,
   isPinned = false,
@@ -38,6 +43,7 @@ export function PostMenu({
   anonymousAuthorRestrictionExpiresAt = null,
   anonymousSourceId,
 }: {
+  postId: string;
   editTo: string;
   /** 수정 화면 history entry의 `state`. 저장 뒤 돌아갈 곳을 알린다(`FROM_FEED`). */
   editState?: unknown;
@@ -68,17 +74,7 @@ export function PostMenu({
     anonymousAuthorRestrictionExpiresAt,
   );
   const canRestrict = canModerateAnonymous && Boolean(anonymousSourceId);
-
-  if (
-    !canEdit &&
-    !canPin &&
-    !canDelete &&
-    !(canReport && reportPostId && !reported) &&
-    !canRestrict &&
-    !onHide
-  ) {
-    return null;
-  }
+  const scrap = usePostScrap(postId);
 
   return (
     <>
@@ -96,6 +92,9 @@ export function PostMenu({
           <MoreHorizontalIcon className="size-4" />
         </DropdownMenuTrigger>
         <DropdownMenuContent align="end">
+          <DropdownMenuItem disabled={!scrap.ready} onClick={scrap.toggle}>
+            {scrap.scrapped ? "스크랩 취소" : "스크랩"}
+          </DropdownMenuItem>
           {canEdit ? (
             <DropdownMenuItem render={<Link to={editTo} state={editState} />}>
               수정
