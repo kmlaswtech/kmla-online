@@ -129,9 +129,10 @@ export function Layout({ children }: { children: React.ReactNode }) {
       {/* 세로 바운스는 막고, 데스크톱 포인터에서는 가로 제스처를 브라우저에 넘긴다. */}
       <body className="overscroll-x-desktop-auto overscroll-y-none">
         {/* app.css의 dark 변형이 `.dark` 클래스 기준이라 attribute는 class여야 한다. */}
+        {/* 테마를 고른 적 없는 기기는 OS의 라이트·다크 설정을 따른다. */}
         <ThemeProvider
           attribute="class"
-          defaultTheme="light"
+          defaultTheme="system"
           disableTransitionOnChange
         >
           <ThemeColorSync />
