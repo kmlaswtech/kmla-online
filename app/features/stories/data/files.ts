@@ -65,6 +65,11 @@ export async function createImageStory(input: {
 /** 게시 요청이 서버에 닿았는지 모르는 실패. 이미 게시됐을 수 있어 되돌리지 않는다. */
 class PublishUnconfirmedError extends Error {}
 
+/** 다시 올리면 같은 스토리가 두 번 올라갈 수 있는 실패인지. */
+export function isStoryPublishUnconfirmed(error: unknown): boolean {
+  return error instanceof PublishUnconfirmedError;
+}
+
 async function uploadAndPublish(
   prepared: { story_id: number; object_path: string; thumbnail_path: string },
   input: { file: File; thumbnail: File },

@@ -1,6 +1,14 @@
 import { useQuery } from "@tanstack/react-query";
 import { ChevronDownIcon, EyeIcon } from "lucide-react";
-import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
+import {
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type RefObject,
+} from "react";
 import { Link, useLocation, useNavigate } from "react-router";
 import { toast } from "~/shared/lib/toast";
 
@@ -19,6 +27,7 @@ import {
   listStoryViewers,
   type StoryViewerEntry,
 } from "~/features/stories/data/queries";
+import { orderStoryViewers } from "~/features/stories/model/story";
 import { RelativeTime } from "~/shared/components/relative-time";
 import { UserAvatar } from "~/shared/components/user-avatar";
 import { cn } from "~/shared/lib/utils";
@@ -341,13 +350,22 @@ const PULL_START_SLOP_PX = 6;
  * 있어도 그려 둬서 올라오고 내려가는 모양이 이어진다. 닫히면 보조 기술과 포커스에서 뺀다.
  */
 export function StoryViewersPanel({
+  panelRef,
   open,
   viewers,
   failed,
   scrollTop,
   onScroll,
+  onDrag,
   onClose,
 }: {
+  /** 뷰어가 패널을 장과 함께 움직이려고 쥔다. */
+  panelRef: RefObject<HTMLElement | null>;
+  /**
+   * 패널을 아래로 이만큼 끌고 있다. `null`은 닫지 않고 놓았다는 뜻이다. 패널과 줄어든 장이 함께
+   * 손가락을 따라가야 해서 움직이는 일은 뷰어가 맡는다. 닫을 만큼 끌고 놓으면 `onClose`만 부른다.
+   */
+  onDrag: (dy: number | null) => void;
   open: boolean;
   viewers: StoryViewerEntry[] | undefined;
   failed: boolean;
@@ -356,15 +374,21 @@ export function StoryViewersPanel({
   onScroll: (scrollTop: number) => void;
   onClose: () => void;
 }) {
-  const panelRef = useRef<HTMLElement>(null);
   const closeRef = useRef<HTMLButtonElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
   const dragRef = useRef<{ y: number } | null>(null);
   const onCloseRef = useRef(onClose);
+  const onDragRef = useRef(onDrag);
 
   useEffect(() => {
     onCloseRef.current = onClose;
+    onDragRef.current = onDrag;
   });
+
+  const ordered = useMemo(
+    () => viewers && orderStoryViewers(viewers),
+    [viewers],
+  );
 
   // 열면 닫기 버튼으로 포커스를 옮기고, 닫으면 "읽은 사람" 버튼으로 돌려준다. 포커스가 남은 채
   // `aria-hidden`을 걸면 보조 기술에서 포커스가 사라지므로, 숨김 표시는 포커스를 옮긴 뒤에 직접
@@ -390,7 +414,7 @@ export function StoryViewersPanel({
       else if (active instanceof HTMLElement) active.blur();
     }
     panel.setAttribute("aria-hidden", "true");
-  }, [open]);
+  }, [open, panelRef]);
 
   // 목록이 그려진 뒤 한 번만 되돌린다. 목록은 캐시에서 오므로 다녀온 직후에도 바로 있다.
   const restoredRef = useRef(false);
@@ -402,13 +426,6 @@ export function StoryViewersPanel({
     restoredRef.current = true;
     list.scrollTop = scrollTop;
   }, [hasViewers, scrollTop]);
-
-  function dragTo(dy: number) {
-    const panel = panelRef.current;
-    if (!panel) return;
-    panel.style.transition = dy === 0 ? "" : "none";
-    panel.style.transform = dy > 0 ? `translateY(${dy}px)` : "";
-  }
 
   /**
    * 목록 맨 위에서 이어 아래로 당겨도 패널을 내린다. 댓글 시트와 같은 손짓이다. 포인터 이벤트는
@@ -439,15 +456,15 @@ export function StoryViewersPanel({
       const distance = touch.clientY - pull.startY;
       // 위로 밀었거나 목록이 다시 내려갔으면 평범한 스크롤이다.
       if (distance <= 0 || container.scrollTop > 0) {
+        if (pull.distance > 0) onDragRef.current(null);
         pull = null;
-        dragTo(0);
         return;
       }
       if (distance < PULL_START_SLOP_PX) return;
 
       event.preventDefault();
       pull.distance = distance;
-      dragTo(distance);
+      onDragRef.current(distance);
     };
 
     const finish = () => {
@@ -455,8 +472,8 @@ export function StoryViewersPanel({
       pull = null;
       if (distance === 0) return;
 
-      dragTo(0);
       if (distance >= PANEL_CLOSE_DRAG_PX) onCloseRef.current();
+      else onDragRef.current(null);
     };
 
     container.addEventListener("touchstart", start, { passive: true });
@@ -479,7 +496,7 @@ export function StoryViewersPanel({
       aria-label="읽은 사람"
       inert={!open}
       className={cn(
-        "absolute inset-x-0 bottom-0 z-30 mx-auto flex h-[62dvh] max-w-md flex-col rounded-t-2xl bg-background text-foreground shadow-2xl transition-transform duration-300 ease-out motion-reduce:transition-none",
+        "absolute inset-x-0 bottom-0 z-30 mx-auto flex h-[62dvh] max-w-md flex-col rounded-t-2xl bg-background text-foreground shadow-2xl transition-[translate] duration-[380ms] ease-[cubic-bezier(0.32,0.72,0,1)] motion-reduce:transition-none",
         open ? "translate-y-0" : "translate-y-full",
       )}
     >
@@ -493,17 +510,21 @@ export function StoryViewersPanel({
           dragRef.current = { y: event.clientY };
         }}
         onPointerMove={(event) => {
-          if (dragRef.current) dragTo(event.clientY - dragRef.current.y);
+          if (dragRef.current) {
+            onDrag(Math.max(event.clientY - dragRef.current.y, 0));
+          }
         }}
         onPointerUp={(event) => {
           const drag = dragRef.current;
           dragRef.current = null;
-          dragTo(0);
-          if (drag && event.clientY - drag.y >= PANEL_CLOSE_DRAG_PX) onClose();
+          if (!drag) return;
+          if (event.clientY - drag.y >= PANEL_CLOSE_DRAG_PX) onClose();
+          else onDrag(null);
         }}
         onPointerCancel={() => {
+          if (!dragRef.current) return;
           dragRef.current = null;
-          dragTo(0);
+          onDrag(null);
         }}
       >
         <span className="absolute top-2 left-1/2 h-1 w-10 -translate-x-1/2 rounded-full bg-muted-foreground/40" />
@@ -537,7 +558,7 @@ export function StoryViewersPanel({
           </p>
         ) : (
           <ul>
-            {viewers?.map((viewer) => (
+            {ordered?.map((viewer) => (
               <StoryViewerRow key={viewer.pubId} viewer={viewer} />
             ))}
           </ul>

@@ -33,19 +33,19 @@ export const STORY_AUDIENCES = [
   {
     key: "everyone",
     label: "전체",
-    description: "재학생과 선생님",
+    description: "재학생과 선생님에게 표시됩니다",
     badge: null,
   },
   {
     key: "students",
     label: "재학생만",
-    description: "선생님에게는 보이지 않아요",
+    description: "선생님에게는 표시되지 않습니다",
     badge: "재학생 공개",
   },
   {
     key: "cohort",
     label: "우리 기수만",
-    description: "같은 기수 재학생만 봐요",
+    description: "같은 기수 재학생에게만 표시됩니다",
     badge: "기수 공개",
   },
 ] as const;
@@ -296,6 +296,32 @@ export function moveStoryPlacement(
   });
 }
 
+/** 끌어 놓은 자리가 캔버스 가운데에서 이만큼(비율) 안이면 가운데에 붙인다. */
+const STORY_SNAP_DISTANCE = 0.02;
+
+/**
+ * 끄는 중인 요소를 가운데에 붙인다. 손으로는 정확히 가운데에 놓기 어렵다. 어느 축이 붙었는지도
+ * 돌려주어 작성 창이 안내선을 그린다.
+ */
+export function snapStoryPlacement(placement: StoryPlacement): {
+  placement: StoryPlacement;
+  x: boolean;
+  y: boolean;
+} {
+  const x = Math.abs(placement.x - 0.5) <= STORY_SNAP_DISTANCE;
+  const y = Math.abs(placement.y - 0.5) <= STORY_SNAP_DISTANCE;
+
+  return {
+    placement: {
+      ...placement,
+      x: x ? 0.5 : placement.x,
+      y: y ? 0.5 : placement.y,
+    },
+    x,
+    y,
+  };
+}
+
 export function scaleStoryPlacement(
   placement: StoryPlacement,
   factor: number,
@@ -352,4 +378,16 @@ export function buildStoryLayout(
   if (hasLink) layout.link = placements.link;
 
   return layout.text || layout.link ? layout : null;
+}
+
+/**
+ * 읽은 사람 목록의 순서. 페이스북처럼 반응을 남긴 사람을 위로 올리고, 그 안에서는 받은 순서(최근에
+ * 본 순)를 지킨다.
+ */
+export function orderStoryViewers<T extends { reactions: readonly unknown[] }>(
+  viewers: readonly T[],
+): T[] {
+  return [...viewers].sort(
+    (a, b) => Number(b.reactions.length > 0) - Number(a.reactions.length > 0),
+  );
 }

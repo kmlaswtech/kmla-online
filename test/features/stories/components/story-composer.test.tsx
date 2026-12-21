@@ -3,11 +3,6 @@ import { describe, expect, it, vi } from "vitest";
 import { StoryComposer } from "~/features/stories/components/story-composer";
 import { fireEvent, renderRoute, screen } from "../../../router";
 
-const data = vi.hoisted(() => ({
-  createTextStory: vi.fn(),
-  isStoryLimitError: () => false,
-}));
-vi.mock("~/features/stories/data/mutations", () => data);
 // jsdom은 이미지를 디코딩하지 못한다. 압축은 받은 파일을 그대로 돌려주고, 자르기 창은 받은 사진
 // 주소를 그리고 적용하면 자른 결과를 넘기는 것으로 대신한다.
 vi.mock("~/shared/lib/image/compress", () => ({
@@ -36,10 +31,10 @@ vi.mock("~/shared/components/image-cropper", () => ({
 }));
 
 describe("StoryComposer", () => {
-  it("names the failed story upload, preserves the draft and allows another attempt", async () => {
-    data.createTextStory.mockRejectedValueOnce(new Error("offline"));
-    const onDone = vi.fn();
-    const { user } = renderRoute(() => <StoryComposer onDone={onDone} />);
+  it("hands the finished story to the parent instead of uploading it itself", async () => {
+    const onSubmit = vi.fn();
+    const { user } = renderRoute(() => <StoryComposer onSubmit={onSubmit} />);
+    // 글 스토리로 바꾸면 캔버스 위 입력 칸이 바로 열린다.
     await user.click(screen.getByRole("radio", { name: "글" }));
     await user.type(
       screen.getByRole("textbox", { name: "글" }),
@@ -47,24 +42,26 @@ describe("StoryComposer", () => {
     );
     await user.click(screen.getByRole("button", { name: "공유" }));
 
-    expect(await screen.findByRole("alert")).toHaveTextContent(
-      "스토리를 올리지 못했습니다. 다시 시도해 주세요.",
-    );
-    expect(screen.getByRole("textbox", { name: "글" })).toHaveValue(
-      "오늘의 이야기",
-    );
-    expect(screen.getByRole("button", { name: "공유" })).toBeEnabled();
-    expect(onDone).not.toHaveBeenCalled();
+    expect(onSubmit).toHaveBeenCalledWith({
+      kind: "text",
+      background: "blue",
+      content: "오늘의 이야기",
+      linkUrl: null,
+      layout: { text: { x: 0.5, y: 0.5, scale: 1 } },
+      audience: "everyone",
+    });
   });
 
   it("saves where the text was moved and how large it was made", async () => {
-    data.createTextStory.mockResolvedValueOnce(undefined);
-    const { user } = renderRoute(() => <StoryComposer onDone={vi.fn()} />);
+    const onSubmit = vi.fn();
+    const { user } = renderRoute(() => <StoryComposer onSubmit={onSubmit} />);
     await user.click(screen.getByRole("radio", { name: "글" }));
     await user.type(
       screen.getByRole("textbox", { name: "글" }),
       "오늘의 이야기",
     );
+    // 입력 칸을 닫아야 쓴 글이 놓인 자리에 손잡이로 보인다.
+    await user.click(screen.getByRole("button", { name: "완료" }));
 
     // 방향키 한 번이 캔버스의 2%를 옮긴다. 포인터 없이도 자리를 고를 수 있어야 한다.
     // 손잡이의 이름은 글 그 자체다. 화면 낭독기가 어떤 글을 옮기는지 읽을 수 있어야 한다.
@@ -75,7 +72,7 @@ describe("StoryComposer", () => {
     });
     await user.click(screen.getByRole("button", { name: "공유" }));
 
-    expect(data.createTextStory).toHaveBeenCalledWith(
+    expect(onSubmit).toHaveBeenCalledWith(
       expect.objectContaining({
         layout: { text: { x: 0.48, y: 0.46, scale: 1.5 } },
       }),
@@ -83,12 +80,12 @@ describe("StoryComposer", () => {
   });
 
   it("moves the link by dragging it and resizes it with two fingers", async () => {
-    data.createTextStory.mockResolvedValueOnce(undefined);
+    const onSubmit = vi.fn();
     // jsdom은 레이아웃이 없어 캔버스 크기를 정해 준다. 폭 300px이면 30px이 캔버스의 10%다.
     vi.spyOn(Element.prototype, "getBoundingClientRect").mockReturnValue(
       DOMRect.fromRect({ x: 0, y: 0, width: 300, height: 500 }),
     );
-    const { user } = renderRoute(() => <StoryComposer onDone={vi.fn()} />);
+    const { user } = renderRoute(() => <StoryComposer onSubmit={onSubmit} />);
     await user.click(screen.getByRole("radio", { name: "글" }));
     await user.type(screen.getByRole("textbox", { name: "글" }), "공지");
     await user.type(screen.getByRole("textbox", { name: /링크/ }), "kmla.kr");
@@ -109,7 +106,7 @@ describe("StoryComposer", () => {
     fireEvent.pointerUp(pill, touch(1, 120, 390));
     await user.click(screen.getByRole("button", { name: "공유" }));
 
-    expect(data.createTextStory).toHaveBeenCalledWith(
+    expect(onSubmit).toHaveBeenCalledWith(
       expect.objectContaining({
         layout: {
           text: { x: 0.5, y: 0.5, scale: 1 },
@@ -128,7 +125,7 @@ describe("StoryComposer", () => {
     vi.spyOn(URL, "revokeObjectURL").mockImplementation((url) => {
       revoked.add(url);
     });
-    const { user } = renderRoute(() => <StoryComposer onDone={vi.fn()} />);
+    const { user } = renderRoute(() => <StoryComposer onSubmit={vi.fn()} />);
     // 사진 입력은 숨겨 두고 "사진 선택" 버튼이 대신 연다. 파일을 넣을 다른 길이 없다.
     const input =
       document.querySelector<HTMLInputElement>('input[type="file"]');
@@ -157,10 +154,11 @@ describe("StoryComposer", () => {
   });
 
   it("keeps a moved caption when switching between photo and text", async () => {
-    data.createTextStory.mockResolvedValueOnce(undefined);
-    const { user } = renderRoute(() => <StoryComposer onDone={vi.fn()} />);
+    const onSubmit = vi.fn();
+    const { user } = renderRoute(() => <StoryComposer onSubmit={onSubmit} />);
     await user.click(screen.getByRole("radio", { name: "글" }));
     await user.type(screen.getByRole("textbox", { name: "글" }), "공지");
+    await user.click(screen.getByRole("button", { name: "완료" }));
     await user.click(screen.getByRole("button", { name: "공지" }));
     await user.keyboard("{ArrowUp}");
 
@@ -168,7 +166,7 @@ describe("StoryComposer", () => {
     await user.click(screen.getByRole("radio", { name: "글" }));
     await user.click(screen.getByRole("button", { name: "공유" }));
 
-    expect(data.createTextStory).toHaveBeenCalledWith(
+    expect(onSubmit).toHaveBeenCalledWith(
       expect.objectContaining({
         layout: { text: { x: 0.5, y: 0.48, scale: 1 } },
       }),
