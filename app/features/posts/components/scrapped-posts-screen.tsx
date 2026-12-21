@@ -7,10 +7,11 @@ import { myScrapIdsQuery } from "~/features/posts/data/cache";
 import { usePostScrap } from "~/features/posts/hooks/use-post-scrap";
 import type { ScrappedPost } from "~/features/posts/model/types";
 import { ConfirmDialog } from "~/shared/components/confirm-dialog";
+import { useInfiniteScroll } from "~/shared/hooks/use-infinite-scroll";
 import { Button } from "~/shared/ui/button";
 import { Empty, EmptyHeader, EmptyMedia, EmptyTitle } from "~/shared/ui/empty";
 
-/** 한 번에 그리는 카드 수. 카드마다 요약과 사진을 읽으므로 500개를 한꺼번에 펼치지 않는다. */
+/** 바닥에 닿을 때마다 더 그리는 카드 수. 카드마다 요약과 사진을 읽으므로 500개를 한꺼번에 펼치지 않는다. */
 const PAGE_SIZE = 20;
 
 /**
@@ -30,6 +31,11 @@ export function ScrappedPostsScreen({
     const kept = new Set(scrapIds);
     return posts.filter((post) => kept.has(post.postId));
   }, [posts, scrapIds]);
+  const hasMore = remaining.length > shown;
+  const sentinelRef = useInfiniteScroll(
+    () => setShown((count) => count + PAGE_SIZE),
+    { enabled: hasMore },
+  );
 
   if (posts === null) {
     return (
@@ -59,15 +65,8 @@ export function ScrappedPostsScreen({
           <ScrappedPostRow key={post.postId} post={post} />
         ))}
       </ul>
-      {remaining.length > shown ? (
-        <Button
-          type="button"
-          variant="outline"
-          onClick={() => setShown((count) => count + PAGE_SIZE)}
-        >
-          더 보기
-        </Button>
-      ) : null}
+      {/* 한 묶음을 그려도 화면이 안 차면 sentinel이 계속 보인 채라, 묶음마다 새로 달아 다시 관찰한다. */}
+      {hasMore ? <div key={shown} ref={sentinelRef} aria-hidden /> : null}
     </div>
   );
 }
