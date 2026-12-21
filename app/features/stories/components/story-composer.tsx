@@ -54,6 +54,7 @@ import {
   IMAGE_INPUT_ACCEPT,
 } from "~/shared/lib/image/compress";
 import { useUnsavedWork } from "~/shared/lib/unsaved-work";
+import { clamp } from "~/shared/lib/image-viewer-geometry";
 import { cn } from "~/shared/lib/utils";
 import { Button } from "~/shared/ui/button";
 import { Input } from "~/shared/ui/input";
@@ -227,6 +228,10 @@ export function StoryComposer({
     placement: StoryPlacement,
   ) {
     setPlacements((previous) => ({ ...previous, [element]: placement }));
+  }
+
+  function scaleElement(element: StoryLayoutElement, scale: number) {
+    placeElement(element, { ...placements[element], scale });
   }
 
   function cancelLinkEdit() {
@@ -520,60 +525,6 @@ export function StoryComposer({
 
         <StoryPlacedHandleHelp />
 
-        {mode === "text" ? (
-          <div
-            role="radiogroup"
-            aria-label="배경"
-            // 휴대폰에서는 도구 아이콘 아래에 세로로 잇는다. 아래쪽에 두면 링크 표시의 기본 자리를 가린다.
-            // 평소에는 고른 색 하나만 보이고, 그 색을 누르면 나머지가 차례로 펼쳐진다.
-            className={cn(
-              "flex shrink-0 justify-center gap-2.5 max-sm:absolute max-sm:top-[calc(max(0.5rem,env(safe-area-inset-top))+6.75rem)] max-sm:right-3.5 max-sm:z-10 max-sm:flex-col",
-              editingText && "max-sm:hidden",
-            )}
-          >
-            {STORY_BACKGROUND_KEYS.filter((key) => key !== background).map(
-              (key, index) => (
-                <button
-                  key={key}
-                  type="button"
-                  role="radio"
-                  aria-checked={false}
-                  aria-label={BACKGROUND_LABELS[key]}
-                  onClick={() => {
-                    setBackground(key);
-                    setBackgroundOpen(false);
-                  }}
-                  style={{ animationDelay: `${index * 35}ms` }}
-                  className={cn(
-                    "size-7 rounded-full ring-offset-2 ring-offset-background outline-none focus-visible:ring-2 focus-visible:ring-ring max-sm:ring-offset-0",
-                    STORY_BACKGROUNDS[key],
-                    backgroundOpen
-                      ? "motion-reduce:animate-none max-sm:animate-in max-sm:duration-200 max-sm:fill-mode-both max-sm:zoom-in-50 max-sm:fade-in max-sm:slide-in-from-top-4"
-                      : "max-sm:hidden",
-                  )}
-                />
-              ),
-            )}
-            {/* 고른 색. 휴대폰에서는 맨 위에 두어 펼치고 접는 단추가 된다. */}
-            <button
-              type="button"
-              role="radio"
-              aria-checked
-              aria-label={BACKGROUND_LABELS[background]}
-              onClick={() => setBackgroundOpen((open) => !open)}
-              className={cn(
-                "flex size-7 items-center justify-center rounded-full text-white ring-2 ring-foreground ring-offset-2 ring-offset-background outline-none focus-visible:ring-2 focus-visible:ring-ring max-sm:order-first max-sm:ring-white max-sm:ring-offset-0",
-                STORY_BACKGROUNDS[background],
-              )}
-            >
-              <CheckIcon
-                className={cn("size-4", !backgroundOpen && "max-sm:hidden")}
-                aria-hidden
-              />
-            </button>
-          </div>
-        ) : null}
-
         {/* 두 손가락으로 벌려도 되지만 한 손으로는 어렵다. 넓은 화면에서는 가로 막대를, 휴대폰에서는
             오른쪽 가장자리(도구 아이콘 아래)의 세로 막대를 쓴다. */}
         {activeElement && !editingText ? (
@@ -594,10 +545,7 @@ export function StoryComposer({
                 step={SCALE_STEP}
                 value={placements[activeElement].scale}
                 onChange={(event) =>
-                  placeElement(activeElement, {
-                    ...placements[activeElement],
-                    scale: Number(event.currentTarget.value),
-                  })
+                  scaleElement(activeElement, Number(event.currentTarget.value))
                 }
                 aria-label={`${ELEMENT_LABELS[activeElement]} 크기`}
                 className="h-1 w-full cursor-pointer accent-primary"
@@ -607,12 +555,7 @@ export function StoryComposer({
             {mode === "text" && backgroundOpen ? null : (
               <StoryScaleTrack
                 value={placements[activeElement].scale}
-                onChange={(scale) =>
-                  placeElement(activeElement, {
-                    ...placements[activeElement],
-                    scale,
-                  })
-                }
+                onChange={(scale) => scaleElement(activeElement, scale)}
               />
             )}
           </>
@@ -721,6 +664,55 @@ export function StoryComposer({
                 onClick={() => fileInputRef.current?.click()}
               />
             </>
+          ) : null}
+          {mode === "text" ? (
+            <div
+              role="radiogroup"
+              aria-label="배경"
+              // 휴대폰에서는 도구 아이콘 아래에 세로로 이어진다. 평소에는 고른 색 하나만 보이고, 그 색을
+              // 누르면 나머지가 차례로 펼쳐진다.
+              className="flex shrink-0 gap-2.5 max-sm:mt-1 max-sm:flex-col sm:px-1"
+            >
+              {/* 고른 색은 휴대폰에서 맨 위로 올라가 펼치고 접는 단추가 된다. 넓은 화면에서는 늘 같은
+                  순서로 놓인다. */}
+              {STORY_BACKGROUND_KEYS.map((key, index) => {
+                const chosen = key === background;
+
+                return (
+                  <button
+                    key={key}
+                    type="button"
+                    role="radio"
+                    aria-checked={chosen}
+                    aria-label={BACKGROUND_LABELS[key]}
+                    onClick={() => {
+                      setBackground(key);
+                      setBackgroundOpen(chosen ? !backgroundOpen : false);
+                    }}
+                    style={{ animationDelay: `${index * 35}ms` }}
+                    className={cn(
+                      "flex size-7 items-center justify-center rounded-full text-white ring-offset-2 ring-offset-background outline-none focus-visible:ring-2 focus-visible:ring-ring max-sm:ring-offset-0",
+                      STORY_BACKGROUNDS[key],
+                      chosen
+                        ? "ring-2 ring-foreground max-sm:order-first max-sm:ring-white"
+                        : backgroundOpen
+                          ? "motion-reduce:animate-none max-sm:animate-in max-sm:duration-200 max-sm:fill-mode-both max-sm:zoom-in-50 max-sm:fade-in max-sm:slide-in-from-top-4"
+                          : "max-sm:hidden",
+                    )}
+                  >
+                    {chosen ? (
+                      <CheckIcon
+                        className={cn(
+                          "size-4",
+                          !backgroundOpen && "max-sm:hidden",
+                        )}
+                        aria-hidden
+                      />
+                    ) : null}
+                  </button>
+                );
+              })}
+            </div>
           ) : null}
         </div>
 
@@ -875,10 +867,7 @@ function StoryScaleTrack({
 
   function update(event: ReactPointerEvent<HTMLDivElement>) {
     const rect = event.currentTarget.getBoundingClientRect();
-    const next = Math.min(
-      1,
-      Math.max(0, 1 - (event.clientY - rect.top) / rect.height),
-    );
+    const next = clamp(1 - (event.clientY - rect.top) / rect.height, 0, 1);
     const scale = STORY_SCALE_MIN + next * (STORY_SCALE_MAX - STORY_SCALE_MIN);
     onChange(Math.round(scale / SCALE_STEP) * SCALE_STEP);
   }

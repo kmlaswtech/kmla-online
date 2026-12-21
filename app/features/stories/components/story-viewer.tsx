@@ -45,6 +45,7 @@ import { RelativeTime } from "~/shared/components/relative-time";
 import { UserAvatar } from "~/shared/components/user-avatar";
 import { getQueryClient } from "~/shared/lib/query-client";
 import { resistDrag } from "~/shared/lib/drag-resistance";
+import { clamp } from "~/shared/lib/image-viewer-geometry";
 import { cn } from "~/shared/lib/utils";
 import { Button } from "~/shared/ui/button";
 import { Dialog, DialogContent, DialogTitle } from "~/shared/ui/dialog";
@@ -81,6 +82,12 @@ const SLIDE_MS = 260;
 const TRACK_RESET_FALLBACK_MS = 1_000;
 
 const REDUCED_MOTION_QUERY = "(prefers-reduced-motion: reduce)";
+
+/** 읽은 사람 목록이 다 올라왔을 때 장이 줄어드는 비율. 아래 `viewersOpen` 클래스와 같은 값이다. */
+const VIEWERS_OPEN_SCALE = 0.34;
+
+/** 위로 쓸다 놓았을 때 목록이 이만큼 올라와 있었으면 연다. */
+const VIEWERS_OPEN_PROGRESS = 0.2;
 
 /**
  * 지금 보는 장은 부모가 쥔다(URL의 `?story=<id>`). 뷰어는 그 id가 어느 작성자의 몇 번째 장인지
@@ -146,6 +153,7 @@ export function StoryViewer({
   const viewersPanel = useStoryViewersPanel();
   const viewersOpen = viewersPanel.open;
   const setViewersOpen = viewersPanel.setOpen;
+  const viewersPanelRef = useRef<HTMLElement>(null);
   // 반응 줄을 누르는 중이다. 연달아 누르는 사이 다음 장으로 넘어가면 반응이 엉뚱한 장에 간다.
   const [reacting, setReacting] = useState(false);
   const [deleting, setDeleting] = useState(false);
@@ -165,6 +173,10 @@ export function StoryViewer({
     x: number;
     y: number;
     axis: "x" | "y" | null;
+    /** 이 손가락이 읽은 사람 목록을 끌어 올린 정도. */
+    viewersProgress: number;
+    /** 다 끌어 올리는 데 드는 거리(목록 높이). */
+    viewersRange?: number;
   } | null>(null);
   // 옆 작성자로 밀려 가는 중이다. 그동안의 손가락은 무시한다.
   const slideTimerRef = useRef<number | null>(null);
@@ -254,7 +266,7 @@ export function StoryViewer({
 
     const neighbor = dx < 0 ? nextAuthorStory : previousAuthorStory;
     const x = neighbor ? dx : resistDrag(dx, SWIPE_DRAG_LIMIT_PX);
-    const closing = Math.min(Math.max(dy, 0) / CLOSE_DRAG_RANGE_PX, 1);
+    const closing = clamp(dy / CLOSE_DRAG_RANGE_PX, 0, 1);
     const y = dy > 0 ? dy : resistDrag(dy, SWIPE_DRAG_LIMIT_PX);
     const scale = 1 - closing * (1 - CLOSE_DRAG_MIN_SCALE);
 
@@ -269,6 +281,55 @@ export function StoryViewer({
         1 - closing * (1 - CLOSE_DRAG_MIN_BACKDROP),
       );
     }
+  }
+
+  /**
+   * 읽은 사람 목록이 올라온 정도(0~1)에 맞춰 목록과 장을 함께 움직인다. 위로 쓸어 열 때와 목록을
+   * 끌어 내릴 때 손가락을 따라가게 한다. `null`이면 손을 뗀 것이라 직접 쓴 style을 지우고, 열림
+   * 상태의 클래스가 정한 자리로 CSS 전환이 이어 간다.
+   */
+  function moveViewers(progress: number | null) {
+    const viewport = viewportRef.current;
+    const panel = viewersPanelRef.current;
+    if (!viewport || !panel) return;
+
+    if (progress === null) {
+      for (const element of [viewport, panel]) {
+        element.style.transition = "";
+        element.style.translate = "";
+      }
+      viewport.style.scale = "";
+      return;
+    }
+
+    const shown = clamp(progress, 0, 1);
+
+    viewport.style.transition = "none";
+    viewport.style.scale = String(1 - shown * (1 - VIEWERS_OPEN_SCALE));
+    // 다 올라왔을 때의 자리는 아래 `viewersOpen` 클래스와 같아야 한다. 노치가 있으면 12px가 아니다.
+    viewport.style.translate = `0 calc(${shown} * max(0.75rem, env(safe-area-inset-top)))`;
+    panel.style.transition = "none";
+    panel.style.translate = `0 ${(1 - shown) * 100}%`;
+  }
+
+  /** 목록을 아래로 `dy`만큼 끌었다. */
+  function dragViewers(dy: number | null) {
+    const height = viewersPanelRef.current?.offsetHeight;
+    moveViewers(dy === null || !height ? null : 1 - dy / height);
+  }
+
+  // 열림 상태가 바뀐 커밋에서 손가락이 놓고 간 style을 지운다. 그 자리에서 새 상태의 자리까지
+  // 전환이 이어진다. 놓는 순간에 지우면 상태가 바뀌기 전의 자리로 잠깐 되돌아간다.
+  useLayoutEffect(() => {
+    moveViewers(null);
+  }, [viewersOpen]);
+
+  /** 손가락이 끊겼거나 카드를 벗어났다. 끌던 것을 모두 제자리로 돌린다. */
+  function cancelPress() {
+    if (!pressRef.current) return;
+    release();
+    settleTrack();
+    moveViewers(null);
   }
 
   function restoreBackdrop() {
@@ -593,7 +654,7 @@ export function StoryViewer({
           <div
             ref={viewportRef}
             className={cn(
-              "relative size-full origin-top overflow-hidden transition-[scale,translate,border-radius] duration-300 ease-out select-none motion-reduce:transition-none sm:aspect-[9/16] sm:h-[min(100dvh,56rem)] sm:w-auto sm:rounded-xl",
+              "relative size-full origin-top overflow-hidden transition-[scale,translate,border-radius] duration-[380ms] ease-[cubic-bezier(0.32,0.72,0,1)] select-none motion-reduce:transition-none sm:aspect-[9/16] sm:h-[min(100dvh,56rem)] sm:w-auto sm:rounded-xl",
               // 읽은 사람 목록이 올라오면 위쪽 남은 자리로 작게 줄어든다.
               viewersOpen &&
                 "translate-y-[max(0.75rem,env(safe-area-inset-top))] scale-[0.34] rounded-xl",
@@ -696,6 +757,7 @@ export function StoryViewer({
                       x: event.clientX,
                       y: event.clientY,
                       axis: null,
+                      viewersProgress: 0,
                     };
                     setHeld(true);
                     clearHoldTimer();
@@ -719,8 +781,29 @@ export function StoryViewer({
                       clearHoldTimer();
                       setChromeHidden(false);
                     }
-                    if (press.axis === "x") dragTrack(dx, 0);
-                    else dragTrack(0, dy);
+                    if (press.axis === "x") {
+                      dragTrack(dx, 0);
+                    } else if (isMine && !viewersOpen && dy < 0) {
+                      // 자기 장을 위로 쓸면 읽은 사람 목록이 손가락을 따라 올라온다.
+                      dragTrack(0, 0);
+                      // 높이는 한 번만 잰다. 움직일 때마다 재면 방금 쓴 style 때문에 매번 레이아웃을
+                      // 다시 계산한다.
+                      if (press.viewersRange === undefined) {
+                        const height =
+                          viewersPanelRef.current?.offsetHeight ?? 0;
+
+                        press.viewersRange =
+                          height > 0 ? height : window.innerHeight;
+                      }
+                      press.viewersProgress = -dy / press.viewersRange;
+                      moveViewers(press.viewersProgress);
+                    } else {
+                      if (press.viewersProgress) {
+                        press.viewersProgress = 0;
+                        moveViewers(0);
+                      }
+                      dragTrack(0, dy);
+                    }
                   }}
                   onPointerUp={(event) => {
                     const press = pressRef.current;
@@ -745,13 +828,26 @@ export function StoryViewer({
                       setViewersOpen(false);
                       return;
                     }
-                    if (gesture.kind === "close") {
-                      // 자기 장은 위로 쓸면 읽은 사람이 올라온다. 인스타그램과 같다.
-                      if (isMine && event.clientY < press.y) {
-                        settleTrack();
+                    // 자기 장은 위로 쓸면 읽은 사람이 올라온다. 인스타그램과 같다. 빠르게 튕겼거나
+                    // 충분히 끌어 올렸으면 열고, 아니면 도로 내린다.
+                    if (
+                      isMine &&
+                      event.clientY < press.y &&
+                      press.axis === "y"
+                    ) {
+                      settleTrack();
+                      if (
+                        gesture.kind === "close" ||
+                        press.viewersProgress >= VIEWERS_OPEN_PROGRESS
+                      ) {
                         openViewers();
-                        return;
+                      } else {
+                        moveViewers(null);
                       }
+                      return;
+                    }
+                    moveViewers(null);
+                    if (gesture.kind === "close") {
                       close();
                       return;
                     }
@@ -778,16 +874,8 @@ export function StoryViewer({
                   }}
                   // 터치는 손을 떼면 pointerup 바로 뒤에 pointerleave가 온다. 이미 떼서 처리한 손가락이면
                   // 무시한다. 그러지 않으면 막 밀어 보낸 트랙을 제자리로 되돌린다.
-                  onPointerCancel={() => {
-                    if (!pressRef.current) return;
-                    release();
-                    settleTrack();
-                  }}
-                  onPointerLeave={() => {
-                    if (!pressRef.current) return;
-                    release();
-                    settleTrack();
-                  }}
+                  onPointerCancel={cancelPress}
+                  onPointerLeave={cancelPress}
                   aria-hidden
                 />
 
@@ -955,6 +1043,8 @@ export function StoryViewer({
 
         {isMine ? (
           <StoryViewersPanel
+            panelRef={viewersPanelRef}
+            onDrag={dragViewers}
             open={viewersOpen}
             viewers={viewersQuery.data}
             failed={viewersQuery.isError}

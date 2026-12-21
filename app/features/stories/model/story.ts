@@ -379,3 +379,15 @@ export function buildStoryLayout(
 
   return layout.text || layout.link ? layout : null;
 }
+
+/**
+ * 읽은 사람 목록의 순서. 페이스북처럼 반응을 남긴 사람을 위로 올리고, 그 안에서는 받은 순서(최근에
+ * 본 순)를 지킨다.
+ */
+export function orderStoryViewers<T extends { reactions: readonly unknown[] }>(
+  viewers: readonly T[],
+): T[] {
+  return [...viewers].sort(
+    (a, b) => Number(b.reactions.length > 0) - Number(a.reactions.length > 0),
+  );
+}
