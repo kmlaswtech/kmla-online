@@ -29,6 +29,15 @@ export function getPostErrorMessage(error: unknown): string {
   return "요청을 처리하지 못했습니다. 잠시 후 다시 시도해 주세요.";
 }
 
+/** 서버가 묶는 1인당 스크랩 수(`private.prepare_post_scrap`)와 같은 값이다. */
+const SCRAP_LIMIT = 500;
+
+export function getScrapErrorMessage(error: unknown): string {
+  if ((error as { code?: string } | null)?.code === "54000")
+    return `스크랩은 ${SCRAP_LIMIT}개까지 담을 수 있습니다. 스크랩 목록을 정리한 뒤 다시 시도해 주세요.`;
+  return getPostErrorMessage(error);
+}
+
 const KIB = 1024;
 const MIB = KIB * KIB;
 

@@ -27,7 +27,8 @@ import {
 } from "~/features/posts/model/navigation";
 import { useVisitedPosts } from "~/features/posts/hooks/use-visited-posts";
 import { useModalClose } from "~/shared/hooks/use-modal-close";
-import { Button } from "~/shared/ui/button";
+import { cn } from "~/shared/lib/utils";
+import { buttonVariants } from "~/shared/ui/button";
 
 export function GroupPostDetail({
   post,
@@ -112,16 +113,18 @@ export function GroupPostDetail({
             화면이 비쳐도 배경을 눌러 닫는 것은 온 곳으로 돌아가는 닫기와 같아야 하므로, 그룹 이동은 이
             버튼으로만 한다. */}
         {fromGroup ? null : (
-          <Button
-            variant="secondary"
-            size="sm"
-            className="w-fit max-w-full rounded-full"
-            render={<Link to={`/groups/${slug}`} />}
+          // `Button`의 render로 링크를 넘기면 Base UI가 버튼 역할을 기대해 경고하므로 모양만 입힌다.
+          <Link
+            to={`/groups/${slug}`}
+            className={cn(
+              buttonVariants({ variant: "secondary", size: "sm" }),
+              "w-fit max-w-full rounded-full",
+            )}
           >
             <UsersIcon aria-hidden />
             <span className="truncate">{groupName} 그룹으로 이동</span>
             <ChevronRightIcon aria-hidden />
-          </Button>
+          </Link>
         )}
 
         <GroupPostHeader

@@ -1078,3 +1078,23 @@ function readSummary(rows: ReactionSummary[] | null): ReactionSummary {
   if (!summary) throw new Error("반응을 저장하지 못했습니다.");
   return summary;
 }
+
+/** 이미 담은 글이면 아무 일도 하지 않는다. 담은 사람과 시각은 서버가 정한다. */
+export async function addPostScrap(postId: string): Promise<void> {
+  const { error } = await getSupabase()
+    .from("post_scraps")
+    .upsert(
+      { post_id: postId },
+      { onConflict: "profile_id,post_id", ignoreDuplicates: true },
+    );
+  if (error) throw error;
+}
+
+/** RLS가 내 행만 지우게 하므로 게시물만 가리킨다. */
+export async function removePostScrap(postId: string): Promise<void> {
+  const { error } = await getSupabase()
+    .from("post_scraps")
+    .delete()
+    .eq("post_id", postId);
+  if (error) throw error;
+}

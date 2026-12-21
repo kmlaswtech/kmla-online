@@ -1,4 +1,5 @@
 import {
+  BookmarkIcon,
   CakeIcon,
   CalendarClockIcon,
   CalendarDaysIcon,
@@ -40,7 +41,7 @@ interface Shortcut {
 }
 
 /**
- * 학교생활 도구만 모으고 계정·서비스 관리는 설정으로 분리한다. 학교 공지·공강·기부물품은 재학생
+ * 학교생활 도구와 내 스크랩을 한 줄로 모으고 계정·서비스 관리는 설정으로 분리한다. 학교 공지·공강·기부물품은 재학생
  * 기능이라 선생님과 졸업생에게 숨기고, 생일은 졸업생에게 숨긴다. 메뉴에서만 숨기며 주소로 들어오는
  * 접근은 막지 않는다.
  */
@@ -71,6 +72,7 @@ const shortcuts: Shortcut[] = [
     icon: GiftIcon,
     for: ["student"],
   },
+  { to: "/menu/scraps", label: "스크랩", icon: BookmarkIcon },
   { to: "/menu/links", label: "링크 모음", icon: LinkIcon },
 ];
 
@@ -123,44 +125,33 @@ export default function MenuPage() {
       <div className="flex w-full flex-col gap-6 p-4 md:gap-8 md:p-0">
         <h1 className="hidden text-2xl font-semibold md:block">메뉴</h1>
 
-        <section
-          className="flex flex-col gap-3"
-          aria-labelledby="school-tools-title"
+        <nav
+          aria-label="메뉴 기능"
+          className="grid grid-cols-2 gap-3 md:grid-cols-4"
         >
-          <h2
-            id="school-tools-title"
-            className="text-sm font-semibold text-muted-foreground"
-          >
-            학교 기능
-          </h2>
-          <nav
-            aria-label="학교생활 기능"
-            className="grid grid-cols-2 gap-3 md:grid-cols-4"
-          >
-            {shortcuts
-              .filter(
-                (shortcut) =>
-                  !shortcut.for || shortcut.for.includes(profile.type),
-              )
-              .map(({ to, label, icon: Icon }) => (
-                <Link
-                  key={to}
-                  to={to}
-                  className={cn(
-                    tileClassName,
-                    "flex min-h-22 min-w-0 flex-col items-center justify-center gap-3 px-3 py-4",
-                  )}
-                >
-                  <Icon className="size-6 text-muted-foreground" aria-hidden />
+          {shortcuts
+            .filter(
+              (shortcut) =>
+                !shortcut.for || shortcut.for.includes(profile.type),
+            )
+            .map(({ to, label, icon: Icon }) => (
+              <Link
+                key={to}
+                to={to}
+                className={cn(
+                  tileClassName,
+                  "flex min-h-22 min-w-0 flex-col items-center justify-center gap-3 px-3 py-4",
+                )}
+              >
+                <Icon className="size-6 text-muted-foreground" aria-hidden />
 
-                  {/* `break-keep`이 없으면 두 줄 라벨이 어절 가운데서 잘린다. */}
-                  <span className="text-center text-sm leading-tight font-medium break-keep">
-                    {label}
-                  </span>
-                </Link>
-              ))}
-          </nav>
-        </section>
+                {/* `break-keep`이 없으면 두 줄 라벨이 어절 가운데서 잘린다. */}
+                <span className="text-center text-sm leading-tight font-medium break-keep">
+                  {label}
+                </span>
+              </Link>
+            ))}
+        </nav>
       </div>
     </>
   );

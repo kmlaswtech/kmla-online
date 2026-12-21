@@ -51,17 +51,15 @@ describe("menu route", () => {
       screen.queryByRole("heading", { name: "홈 화면" }),
     ).not.toBeInTheDocument();
     expect(
-      screen.getByRole("navigation", { name: "학교생활 기능" }),
+      screen.getByRole("navigation", { name: "메뉴 기능" }),
     ).toBeInTheDocument();
   });
   it("keeps school tools in the body and account entry points in the header", () => {
     renderMenu("admin");
 
     expect(screen.getAllByRole("heading", { name: "메뉴" })).toHaveLength(2);
-    const tools = within(
-      screen.getByRole("navigation", { name: "학교생활 기능" }),
-    );
-    expect(tools.getAllByRole("link")).toHaveLength(7);
+    const tools = within(screen.getByRole("navigation", { name: "메뉴 기능" }));
+    expect(tools.getAllByRole("link")).toHaveLength(8);
     for (const [name, href] of [
       ["급식", "/menu/meal"],
       ["학교 공지", "/menu/notices"],
@@ -69,6 +67,7 @@ describe("menu route", () => {
       ["공강 · 노래방", "/menu/gongang"],
       ["생일", "/menu/birthdays"],
       ["기부물품", "/menu/donations"],
+      ["스크랩", "/menu/scraps"],
       ["링크 모음", "/menu/links"],
     ]) {
       expect(tools.getByRole("link", { name })).toHaveAttribute("href", href);
@@ -105,14 +104,12 @@ describe("menu route", () => {
     ).not.toBeInTheDocument();
   });
   it.each([
-    ["teacher", ["급식", "시간표", "생일", "링크 모음"]],
-    ["alumni", ["급식", "시간표", "링크 모음"]],
+    ["teacher", ["급식", "시간표", "생일", "스크랩", "링크 모음"]],
+    ["alumni", ["급식", "시간표", "스크랩", "링크 모음"]],
   ] as const)("shows only the school tools a %s uses", (type, expected) => {
     renderMenu("member", type);
 
-    const tools = within(
-      screen.getByRole("navigation", { name: "학교생활 기능" }),
-    );
+    const tools = within(screen.getByRole("navigation", { name: "메뉴 기능" }));
     expect(tools.getAllByRole("link").map((link) => link.textContent)).toEqual(
       expected,
     );
@@ -127,8 +124,8 @@ describe("menu route", () => {
     renderMenu("member");
 
     expect(
-      screen.getByRole("heading", { name: "학교 기능" }),
-    ).toBeInTheDocument();
+      screen.queryByRole("heading", { name: "학교 기능" }),
+    ).not.toBeInTheDocument();
     expect(
       screen.queryByRole("heading", { name: "학교 사이트" }),
     ).not.toBeInTheDocument();

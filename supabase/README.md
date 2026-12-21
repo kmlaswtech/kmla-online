@@ -4,23 +4,23 @@
 
 ## Schema layout
 
-| Files            | Domain                                                         |
-| ---------------- | -------------------------------------------------------------- |
-| `01-*`           | Shared schemas, extensions, and helpers                        |
-| `11-*` to `13-*` | Identity, authorization, and app administration                |
-| `21-*`           | Groups and membership                                          |
-| `31-*` to `35-*` | Posts, comments, reactions, cross-content APIs, and moderation |
-| `41-*`           | Integrated feed                                                |
-| `42-*`           | Stories                                                        |
-| `51-*` to `52-*` | Reservations and timetables                                    |
-| `54-*`           | Donation rounds, items, and application history                |
-| `53-*`           | Directory search                                               |
-| `61-*`           | Notifications, delivery preferences, and outbox                |
-| `71-*`           | Messaging: conversations, membership periods, and messages     |
-| `81-*`           | Policies on Supabase-managed Storage objects                   |
-| `82-*`           | Storage cleanup queue, worker APIs, and observability          |
-| `83-*`           | Record retention and cleanup                                   |
-| `91-*`           | Scheduled `pg_cron` jobs                                       |
+| Files            | Domain                                                                 |
+| ---------------- | ---------------------------------------------------------------------- |
+| `01-*`           | Shared schemas, extensions, and helpers                                |
+| `11-*` to `13-*` | Identity, authorization, and app administration                        |
+| `21-*`           | Groups and membership                                                  |
+| `31-*` to `36-*` | Posts, comments, reactions, cross-content APIs, moderation, and scraps |
+| `41-*`           | Integrated feed                                                        |
+| `42-*`           | Stories                                                                |
+| `51-*` to `52-*` | Reservations and timetables                                            |
+| `54-*`           | Donation rounds, items, and application history                        |
+| `53-*`           | Directory search                                                       |
+| `61-*`           | Notifications, delivery preferences, and outbox                        |
+| `71-*`           | Messaging: conversations, membership periods, and messages             |
+| `81-*`           | Policies on Supabase-managed Storage objects                           |
+| `82-*`           | Storage cleanup queue, worker APIs, and observability                  |
+| `83-*`           | Record retention and cleanup                                           |
+| `91-*`           | Scheduled `pg_cron` jobs                                               |
 
 Files run in lexicographic order. Add new files with a number that follows their dependencies. Keep one final definition for each object; declarative files must not reproduce the sequence of historical `alter` and `drop` statements.
 
