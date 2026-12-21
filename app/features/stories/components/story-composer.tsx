@@ -12,6 +12,7 @@ import {
   useState,
   type ComponentProps,
   type ComponentType,
+  type PointerEvent as ReactPointerEvent,
 } from "react";
 
 import {
@@ -115,6 +116,7 @@ export function StoryComposer({
   canNarrowAudience = false,
   onSubmit,
   onDirtyChange,
+  onTypingChange,
 }: {
   /** 재학생이면 공개 범위를 좁힐 수 있다. 교사의 스토리는 늘 전체 공개다. */
   canNarrowAudience?: boolean;
@@ -125,6 +127,11 @@ export function StoryComposer({
   onSubmit: (draft: StoryDraft) => void;
   /** 버리면 아까운 내용(사진·글·링크)이 생겼거나 없어졌다. 닫기 전에 물어볼지 정하는 데 쓴다. */
   onDirtyChange?: (dirty: boolean) => void;
+  /**
+   * 글이나 링크를 입력하기 시작했거나 마쳤다. 입력 중에는 창의 닫기 버튼을 걷는 데 쓴다. 입력만
+   * 그만두려다 창 전체를 닫는 일이 없게 한다.
+   */
+  onTypingChange?: (typing: boolean) => void;
 }) {
   const fileInputRef = useRef<HTMLInputElement>(null);
   // 공유는 한 번만 넘긴다. 창이 닫히기까지 한 박자 있는데, 그사이 두 번 눌리면 같은 스토리가
@@ -207,6 +214,13 @@ export function StoryComposer({
     // 뒤로가기로 닫혀 내려갈 때도 알린다. 다음에 연 빈 창을 닫는데 버릴지 물으면 안 된다.
     return () => onDirtyChange?.(false);
   }, [dirty, onDirtyChange]);
+
+  const typing = editingText || linkOpen;
+
+  useEffect(() => {
+    onTypingChange?.(typing);
+    return () => onTypingChange?.(false);
+  }, [typing, onTypingChange]);
 
   function placeElement(
     element: StoryLayoutElement,
@@ -560,34 +574,48 @@ export function StoryComposer({
           </div>
         ) : null}
 
-        {/* 두 손가락으로 벌려도 되지만 한 손으로는 어렵다. 휴대폰에서는 인스타그램처럼 왼쪽
-            가장자리에 세로 막대로 둔다. 가로 막대를 돌려 놓은 것이라 위로 밀면 커진다. */}
+        {/* 두 손가락으로 벌려도 되지만 한 손으로는 어렵다. 넓은 화면에서는 가로 막대를, 휴대폰에서는
+            오른쪽 가장자리(도구 아이콘 아래)의 세로 막대를 쓴다. */}
         {activeElement && !editingText ? (
-          <div className="flex w-full shrink-0 flex-col gap-1.5 max-sm:absolute max-sm:top-1/2 max-sm:left-5 max-sm:z-10 max-sm:w-52 max-sm:-translate-x-1/2 max-sm:-translate-y-1/2 max-sm:-rotate-90">
-            <label
-              htmlFor="story-element-scale"
-              className="flex items-center justify-between text-xs text-muted-foreground max-sm:hidden"
-            >
-              <span>{ELEMENT_LABELS[activeElement]} 크기</span>
-              <span>끌어서 옮기기</span>
-            </label>
-            <input
-              id="story-element-scale"
-              type="range"
-              min={STORY_SCALE_MIN}
-              max={STORY_SCALE_MAX}
-              step={0.05}
-              value={placements[activeElement].scale}
-              onChange={(event) =>
-                placeElement(activeElement, {
-                  ...placements[activeElement],
-                  scale: Number(event.currentTarget.value),
-                })
-              }
-              aria-label={`${ELEMENT_LABELS[activeElement]} 크기`}
-              className="h-1 w-full cursor-pointer accent-primary max-sm:h-8 max-sm:touch-none max-sm:accent-white"
-            />
-          </div>
+          <>
+            <div className="flex w-full shrink-0 flex-col gap-1.5 max-sm:sr-only">
+              <label
+                htmlFor="story-element-scale"
+                className="flex items-center justify-between text-xs text-muted-foreground"
+              >
+                <span>{ELEMENT_LABELS[activeElement]} 크기</span>
+                <span>끌어서 옮기기</span>
+              </label>
+              <input
+                id="story-element-scale"
+                type="range"
+                min={STORY_SCALE_MIN}
+                max={STORY_SCALE_MAX}
+                step={SCALE_STEP}
+                value={placements[activeElement].scale}
+                onChange={(event) =>
+                  placeElement(activeElement, {
+                    ...placements[activeElement],
+                    scale: Number(event.currentTarget.value),
+                  })
+                }
+                aria-label={`${ELEMENT_LABELS[activeElement]} 크기`}
+                className="h-1 w-full cursor-pointer accent-primary"
+              />
+            </div>
+            {/* 펼친 배경색과 자리가 겹치므로 그동안은 걷는다. */}
+            {mode === "text" && backgroundOpen ? null : (
+              <StoryScaleTrack
+                value={placements[activeElement].scale}
+                onChange={(scale) =>
+                  placeElement(activeElement, {
+                    ...placements[activeElement],
+                    scale,
+                  })
+                }
+              />
+            )}
+          </>
         ) : null}
 
         {cropping && image ? (
@@ -826,6 +854,60 @@ export function StoryComposer({
         </div>
       </div>
     </form>
+  );
+}
+
+const SCALE_STEP = 0.05;
+
+/**
+ * 휴대폰의 세로 크기 막대. 위로 밀면 커진다. 가로 range 입력을 돌려 쓰면 터치 처리가 브라우저마다
+ * 달라서 포인터를 직접 읽는다. 화면 낭독기와 키보드는 같은 값을 가진 range 입력(화면에서만 숨김)을
+ * 쓰므로 이 막대는 접근성 트리에서 뺀다.
+ */
+function StoryScaleTrack({
+  value,
+  onChange,
+}: {
+  value: number;
+  onChange: (value: number) => void;
+}) {
+  const ratio = (value - STORY_SCALE_MIN) / (STORY_SCALE_MAX - STORY_SCALE_MIN);
+
+  function update(event: ReactPointerEvent<HTMLDivElement>) {
+    const rect = event.currentTarget.getBoundingClientRect();
+    const next = Math.min(
+      1,
+      Math.max(0, 1 - (event.clientY - rect.top) / rect.height),
+    );
+    const scale = STORY_SCALE_MIN + next * (STORY_SCALE_MAX - STORY_SCALE_MIN);
+    onChange(Math.round(scale / SCALE_STEP) * SCALE_STEP);
+  }
+
+  return (
+    <div
+      aria-hidden
+      className="absolute right-1 bottom-20 z-10 flex h-56 w-11 touch-none justify-center py-3 sm:hidden"
+      onPointerDown={(event) => {
+        event.currentTarget.setPointerCapture(event.pointerId);
+        update(event);
+      }}
+      onPointerMove={(event) => {
+        if (event.currentTarget.hasPointerCapture(event.pointerId)) {
+          update(event);
+        }
+      }}
+    >
+      <div className="relative h-full w-1 rounded-full bg-white/35 shadow-[0_0_3px_rgb(0_0_0/0.5)]">
+        <div
+          className="absolute inset-x-0 bottom-0 rounded-full bg-white"
+          style={{ height: `${ratio * 100}%` }}
+        />
+        <div
+          className="absolute left-1/2 size-5 -translate-x-1/2 translate-y-1/2 rounded-full bg-white shadow-[0_1px_4px_rgb(0_0_0/0.5)]"
+          style={{ bottom: `${ratio * 100}%` }}
+        />
+      </div>
+    </div>
   );
 }
 

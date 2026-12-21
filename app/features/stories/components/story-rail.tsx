@@ -405,6 +405,9 @@ function StoryComposerDialog({
   const trackDirty = useCallback((dirty: boolean) => {
     dirtyRef.current = dirty;
   }, []);
+  // 휴대폰에서는 닫기 버튼이 캔버스 위에 떠 있어, 글이나 링크를 입력하다 그 입력만 그만두려고
+  // 누르기 쉽다. 입력 중에는 걷는다.
+  const [typing, setTyping] = useState(false);
 
   return (
     <Dialog
@@ -432,7 +435,10 @@ function StoryComposerDialog({
                 type="button"
                 variant="ghost"
                 size="icon-sm"
-                className="shrink-0 max-sm:size-10 max-sm:rounded-full max-sm:bg-black/50 max-sm:text-white"
+                className={cn(
+                  "shrink-0 max-sm:size-10 max-sm:rounded-full max-sm:bg-black/50 max-sm:text-white",
+                  typing && "max-sm:hidden",
+                )}
                 aria-label="닫기"
               />
             }
@@ -449,6 +455,7 @@ function StoryComposerDialog({
               onSubmit(draft);
             }}
             onDirtyChange={trackDirty}
+            onTypingChange={setTyping}
           />
         ) : null}
 
