@@ -18,6 +18,7 @@ import type {
 import { PostPreviewCard } from "~/features/posts/components/post-preview-card";
 import { ReactionEmoji } from "~/features/posts/components/reaction/reaction-emoji";
 import { ContentLink } from "~/shared/components/content-link";
+import { inAppPath } from "~/shared/lib/in-app-link";
 import { useShrinkWrap } from "~/shared/hooks/use-shrink-wrap";
 import { cn } from "~/shared/lib/utils";
 import { Badge } from "~/shared/ui/badge";
@@ -344,6 +345,7 @@ function MessageBody({
       );
     }
     if (segment.type === "link") {
+      const storyPath = inAppPath(segment.value, window.location.origin);
       return (
         <ContentLink
           key={`${segment.value}-${index}`}
@@ -353,7 +355,9 @@ function MessageBody({
             isOwn ? "text-action-foreground" : "text-primary",
           )}
         >
-          {segment.value}
+          {storyPath && /^\/\?story=\d+$/.test(storyPath)
+            ? "스토리 보기"
+            : segment.value}
         </ContentLink>
       );
     }

@@ -206,7 +206,7 @@ Every Supabase call lives in a feature's `data/`. **Called from** is relative to
 | `finalize_group_media`                        | `groups/data/mutations.ts`                                                      | `21-groups.sql`               |
 | `finalize_post_attachment`                    | `posts/data/mutations.ts`                                                       | `34-content-api.sql`          |
 | `finalize_profile_media`                      | `profiles/data/media.ts`                                                        | `11-identity.sql`             |
-| `get_accepted_profile`                        | `profiles/data/queries.ts`                                                      | `11-identity.sql`             |
+| `get_accepted_profile`                        | `profiles/data/queries.ts`, `stories/data/mutations.ts`                         | `11-identity.sql`             |
 | `get_conversation_attachment_counts`          | `messaging/data/queries.ts`                                                     | `71-messaging.sql`            |
 | `get_group_invite`                            | `groups/data/queries.ts`                                                        | `21-groups.sql`               |
 | `get_group_invite_preview`                    | `groups/data/queries.ts`                                                        | `21-groups.sql`               |

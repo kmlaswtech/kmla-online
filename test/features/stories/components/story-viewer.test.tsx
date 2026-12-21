@@ -6,6 +6,7 @@ import { createStoryMediaUrls } from "~/features/stories/data/files";
 import {
   markStoryViewed,
   sendStoryReaction,
+  sendStoryReply,
 } from "~/features/stories/data/mutations";
 import {
   listStoryViewers,
@@ -18,6 +19,7 @@ vi.mock("~/features/stories/data/mutations", () => ({
   deleteMyStory: vi.fn(),
   markStoryViewed: vi.fn(() => Promise.resolve()),
   sendStoryReaction: vi.fn(() => Promise.resolve()),
+  sendStoryReply: vi.fn(() => Promise.resolve("direct-1")),
   isStoryLimitError: vi.fn(() => false),
 }));
 vi.mock("~/features/stories/data/queries", () => ({
@@ -61,7 +63,7 @@ function renderViewer(storyId: number, viewerPubId = "me") {
     [textStory(1, "a"), textStory(2, "a"), textStory(3, "b")],
     "me",
   );
-  renderRoute(() => (
+  const { user } = renderRoute(() => (
     <StoryViewer
       groups={groups}
       storyId={storyId}
@@ -71,7 +73,7 @@ function renderViewer(storyId: number, viewerPubId = "me") {
       onDeleted={vi.fn()}
     />
   ));
-  return { onShow, onClose };
+  return { onShow, onClose, user };
 }
 
 function swipe(from: { x: number; y: number }, to: { x: number; y: number }) {
@@ -275,12 +277,85 @@ describe("StoryViewer engagement", () => {
     expect(sendStoryReaction).toHaveBeenCalledWith(1, "love");
   });
 
+  it("sends a reply to the visible story author without moving to another story", async () => {
+    const { onShow, user } = renderViewer(1);
+    const input = screen.getByRole("textbox", { name: "스토리 답장" });
+    const send = screen.getByRole("button", { name: "답장 보내기" });
+    expect(send).toBeDisabled();
+
+    fireEvent.focus(input);
+    fireEvent.change(input, { target: { value: "좋은 사진!" } });
+    fireEvent.keyDown(input, { key: "ArrowRight" });
+    expect(onShow).not.toHaveBeenCalled();
+    await user.click(send);
+
+    expect(sendStoryReply).toHaveBeenCalledWith(
+      expect.objectContaining({
+        storyId: 1,
+        authorPubId: "a",
+        body: "좋은 사진!",
+      }),
+    );
+    expect(input).toHaveValue("");
+    expect(onShow).not.toHaveBeenCalled();
+  });
+
+  it("keeps a failed reply and uses the same message ID on retry", async () => {
+    vi.mocked(sendStoryReply).mockRejectedValueOnce(new Error("offline"));
+    const { user } = renderViewer(1);
+    const input = screen.getByRole("textbox", { name: "스토리 답장" });
+    const send = screen.getByRole("button", { name: "답장 보내기" });
+    fireEvent.change(input, { target: { value: "다시 보내기" } });
+    await user.click(send);
+    expect(input).toHaveValue("다시 보내기");
+    const first = vi.mocked(sendStoryReply).mock.calls[0]?.[0];
+    await user.click(send);
+    expect(sendStoryReply).toHaveBeenLastCalledWith(first);
+    expect(input).toHaveValue("");
+  });
+
+  it("sends on Enter, while Shift+Enter and IME confirmation keep editing", async () => {
+    const { user } = renderViewer(1);
+    const input = screen.getByRole("textbox", { name: "스토리 답장" });
+    await user.click(input);
+    await user.type(input, "안녕");
+    fireEvent.compositionStart(input);
+    fireEvent.keyDown(input, { key: "Enter" });
+    fireEvent.compositionEnd(input);
+    fireEvent.keyDown(input, { key: "Enter", keyCode: 229 });
+    expect(sendStoryReply).not.toHaveBeenCalled();
+
+    await user.keyboard("{Shift>}{Enter}{/Shift}");
+    await user.type(input, "좋아");
+    expect(input).toHaveValue("안녕\n좋아");
+    expect(sendStoryReply).not.toHaveBeenCalled();
+
+    await user.keyboard("{Enter}");
+    expect(sendStoryReply).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ storyId: 1, body: "안녕\n좋아" }),
+    );
+    expect(input).toHaveValue("");
+  });
+
+  it("disables sending when the text and story link exceed the messenger limit", () => {
+    renderViewer(1);
+    const input = screen.getByRole("textbox", { name: "스토리 답장" });
+    fireEvent.change(input, { target: { value: "가".repeat(10_000) } });
+    expect(input).toHaveAttribute("aria-invalid", "true");
+    expect(screen.getByText("답장이 너무 길어요.")).toBeVisible();
+    expect(screen.getByRole("button", { name: "답장 보내기" })).toBeDisabled();
+    expect(sendStoryReply).not.toHaveBeenCalled();
+  });
+
   it("shows the author who saw the story and what they sent", async () => {
     renderViewer(1, "a");
 
     expect(markStoryViewed).not.toHaveBeenCalled();
     expect(
       screen.queryByRole("button", { name: "하트 보내기" }),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("textbox", { name: "스토리 답장" }),
     ).not.toBeInTheDocument();
 
     fireEvent.click(
@@ -427,6 +502,27 @@ describe("StoryViewer reacting", () => {
     act(() => {
       vi.advanceTimersByTime(2_000);
     });
+    expect(progress.play).toHaveBeenCalled();
+  });
+
+  it("holds the story while a reply is focused or has a draft", () => {
+    const calls = stubAnimations();
+    renderViewer(1);
+    const progress = calls.find(({ keyframes }) =>
+      keyframes.some((frame) => String(frame.transform).includes("scaleX")),
+    )?.animation as {
+      pause: ReturnType<typeof vi.fn>;
+      play: ReturnType<typeof vi.fn>;
+    };
+    const input = screen.getByRole("textbox", { name: "스토리 답장" });
+    progress.play.mockClear();
+    progress.pause.mockClear();
+    fireEvent.focus(input);
+    expect(progress.pause).toHaveBeenCalled();
+    fireEvent.change(input, { target: { value: "작성 중" } });
+    fireEvent.blur(input);
+    expect(progress.play).not.toHaveBeenCalled();
+    fireEvent.change(input, { target: { value: "" } });
     expect(progress.play).toHaveBeenCalled();
   });
 

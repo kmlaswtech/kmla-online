@@ -48,6 +48,23 @@ beforeEach(() => {
 });
 
 describe("MessageBubble links", () => {
+  it("shows a readable link to the story alongside the reply text", () => {
+    renderRoute(() => (
+      <MessageBubble
+        message={sharedMessage({
+          body: `좋은 사진!\n\n${window.location.origin}/?story=123`,
+        })}
+        isOwn={false}
+      />
+    ));
+
+    expect(screen.getByText("좋은 사진!")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "스토리 보기" })).toHaveAttribute(
+      "href",
+      "/?story=123",
+    );
+  });
+
   it("keeps a link to the app in the same tab and opens others in a new tab", () => {
     renderRoute(() => (
       <MessageBubble

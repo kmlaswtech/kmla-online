@@ -1,4 +1,9 @@
 import type { PostReaction } from "~/features/posts/model/types";
+import {
+  openDirectConversation,
+  sendToConversations,
+} from "~/features/messaging/data/mutations";
+import { storyReplyBody } from "~/features/stories/model/reply";
 import type {
   StoryAudience,
   StoryBackground,
@@ -53,6 +58,34 @@ export async function sendStoryReaction(
   });
 
   if (error) throw error;
+}
+
+/** 방을 열지 않고 보내므로 기존에 안 읽은 메시지는 읽음 처리하지 않는다. */
+export async function sendStoryReply(input: {
+  storyId: number;
+  authorPubId: string;
+  body: string;
+  origin: string;
+  messageId: string;
+}): Promise<string> {
+  const body = storyReplyBody(input.storyId, input.body, input.origin);
+  if (!body) throw new Error("Invalid story reply");
+
+  const { data, error } = await getSupabase().rpc("get_accepted_profile", {
+    p_pub_id: input.authorPubId,
+  });
+  if (error) throw error;
+  const author = data?.[0];
+  if (!author) throw new Error("Story author unavailable");
+
+  const conversationId = await openDirectConversation(String(author.id));
+  const result = await sendToConversations(
+    [{ type: "conversation", conversationId }],
+    body,
+    new Map([[conversationId, input.messageId]]),
+  );
+  if (result.sent !== 1) throw new Error("Story reply was not sent");
+  return conversationId;
 }
 
 /** 올려 둘 수 있는 스토리 수나 한 스토리에 보낼 반응 수를 넘었을 때 DB가 던지는 코드. */
