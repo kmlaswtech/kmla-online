@@ -42,6 +42,7 @@ import {
   type StoryAuthorGroup,
 } from "~/features/stories/model/story";
 import { ConfirmDialog } from "~/shared/components/confirm-dialog";
+import { Link } from "react-router";
 import { UserAvatar } from "~/shared/components/user-avatar";
 import { getQueryClient } from "~/shared/lib/query-client";
 import { cn } from "~/shared/lib/utils";
@@ -632,68 +633,76 @@ function StoryRailCard({
   const name = story.name;
 
   return (
-    <button
-      ref={buttonRef}
-      type="button"
-      onPointerEnter={(event) => {
-        if (event.pointerType === "mouse") setHovered(true);
-      }}
-      onPointerLeave={() => {
-        setHovered(false);
-        setPressed(false);
-      }}
-      onPointerDown={() => {
-        setPressed(true);
-        warmStoryImage(story);
-      }}
-      onPointerUp={() => setPressed(false)}
-      onFocus={() => setFocused(true)}
-      onBlur={() => setFocused(false)}
-      onPointerCancel={() => setPressed(false)}
-      onClick={() => onOpen(story.id)}
-      className={cn(
-        CARD_CLASS,
-        story.background && STORY_BACKGROUNDS[story.background],
-      )}
-      aria-label={
-        isMine ? `내 스토리 ${count}개 보기` : `${name} 스토리 ${count}개 보기`
-      }
-    >
-      {story.thumbnailUrl ? (
-        <img
-          key={story.id}
-          src={story.thumbnailUrl}
-          crossOrigin="anonymous"
-          alt=""
-          loading={eager ? undefined : "lazy"}
-          decoding="async"
-          className="absolute inset-0 size-full animate-in object-cover duration-300 fade-in"
-          draggable={false}
-        />
-      ) : story.imagePath ? (
-        // 사진 스토리인데 축소본을 서명하지 못했다. 글 스토리 모양으로 그리면 배경도 글도 없는
-        // 빈 카드가 된다.
-        <span className="absolute inset-0 flex items-center justify-center bg-muted text-muted-foreground">
-          <ImageIcon className="size-6" aria-hidden />
-        </span>
-      ) : (
-        <span
-          key={story.id}
-          className="absolute inset-0 flex animate-in items-center justify-center p-3 text-center text-xs leading-4 font-bold [overflow-wrap:anywhere] break-keep text-white duration-300 fade-in"
-        >
-          <span className="line-clamp-4">{story.content}</span>
-        </span>
-      )}
+    // 프로필 링크를 버튼 안에 넣을 수 없어 카드 위에 겹쳐 둔다.
+    <div className="relative shrink-0">
+      <button
+        ref={buttonRef}
+        type="button"
+        onPointerEnter={(event) => {
+          if (event.pointerType === "mouse") setHovered(true);
+        }}
+        onPointerLeave={() => {
+          setHovered(false);
+          setPressed(false);
+        }}
+        onPointerDown={() => {
+          setPressed(true);
+          warmStoryImage(story);
+        }}
+        onPointerUp={() => setPressed(false)}
+        onFocus={() => setFocused(true)}
+        onBlur={() => setFocused(false)}
+        onPointerCancel={() => setPressed(false)}
+        onClick={() => onOpen(story.id)}
+        className={cn(
+          CARD_CLASS,
+          story.background && STORY_BACKGROUNDS[story.background],
+        )}
+        aria-label={
+          isMine
+            ? `내 스토리 ${count}개 보기`
+            : `${name} 스토리 ${count}개 보기`
+        }
+      >
+        {story.thumbnailUrl ? (
+          <img
+            key={story.id}
+            src={story.thumbnailUrl}
+            crossOrigin="anonymous"
+            alt=""
+            loading={eager ? undefined : "lazy"}
+            decoding="async"
+            className="absolute inset-0 size-full animate-in object-cover duration-300 fade-in"
+            draggable={false}
+          />
+        ) : story.imagePath ? (
+          // 사진 스토리인데 축소본을 서명하지 못했다. 글 스토리 모양으로 그리면 배경도 글도 없는
+          // 빈 카드가 된다.
+          <span className="absolute inset-0 flex items-center justify-center bg-muted text-muted-foreground">
+            <ImageIcon className="size-6" aria-hidden />
+          </span>
+        ) : (
+          <span
+            key={story.id}
+            className="absolute inset-0 flex animate-in items-center justify-center p-3 text-center text-xs leading-4 font-bold [overflow-wrap:anywhere] break-keep text-white duration-300 fade-in"
+          >
+            <span className="line-clamp-4">{story.content}</span>
+          </span>
+        )}
 
-      <span className="absolute inset-0 bg-gradient-to-b from-black/30 via-transparent to-black/60" />
+        <span className="absolute inset-0 bg-gradient-to-b from-black/30 via-transparent to-black/60" />
 
-      <span className="absolute top-2 left-2 rounded-full bg-action p-[2px]">
+        <span className="absolute inset-x-2 bottom-2 line-clamp-2 text-xs leading-4 font-semibold text-white">
+          {isMine ? "내 스토리" : name}
+        </span>
+      </button>
+      <Link
+        to={`/profile/${group.pubId}`}
+        aria-label={`${name} 프로필`}
+        className="absolute top-2 left-2 rounded-full bg-action p-[2px] outline-none focus-visible:ring-2 focus-visible:ring-white"
+      >
         <UserAvatar src={story.avatarUrl} name={name} className="size-8" />
-      </span>
-
-      <span className="absolute inset-x-2 bottom-2 line-clamp-2 text-xs leading-4 font-semibold text-white">
-        {isMine ? "내 스토리" : name}
-      </span>
-    </button>
+      </Link>
+    </div>
   );
 }

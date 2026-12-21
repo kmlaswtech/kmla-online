@@ -823,20 +823,21 @@ export function StoryViewer({
 
                   <div className="mt-3 flex items-center gap-2">
                     {/* 뷰어를 띄운 `?story=` 기록 항목은 남으므로 뒤로 가면 이 장으로 돌아온다. */}
+                    {/* 사진과 이름을 한 덩어리로 눌러 프로필로 간다. */}
                     <Link
                       to={`/profile/${group.pubId}`}
                       aria-label={`${story.name} 프로필`}
-                      className="pointer-events-auto shrink-0 rounded-full focus-visible:ring-2 focus-visible:ring-white focus-visible:outline-none"
+                      className="pointer-events-auto flex min-w-0 items-center gap-2.5 rounded-full focus-visible:ring-2 focus-visible:ring-white focus-visible:outline-none"
                     >
                       <UserAvatar
                         src={story.avatarUrl}
                         name={story.name}
-                        size="sm"
+                        className="size-9 shrink-0"
                       />
+                      <DialogTitle className="truncate text-base font-semibold text-white">
+                        {story.name}
+                      </DialogTitle>
                     </Link>
-                    <DialogTitle className="truncate text-sm font-semibold text-white">
-                      {story.name}
-                    </DialogTitle>
                     <RelativeTime
                       value={story.publishedAt}
                       className="shrink-0 text-xs text-white/70"
