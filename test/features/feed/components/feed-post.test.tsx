@@ -160,14 +160,15 @@ describe("FeedPostCard menu", () => {
   });
 
   // 피드 RPC에는 운영진 권한이 없다. 남의 글의 운영 메뉴는 상세가 맡는다.
-  it("shows no menu on someone else's post", () => {
-    renderRoute(() => (
+  it("offers only scrapping on someone else's post", async () => {
+    const { user } = renderRoute(() => (
       <FeedPostCard post={{ ...staffFeedPost(), is_author: false }} />
     ));
 
+    await user.click(screen.getByRole("button", { name: "게시물 옵션" }));
     expect(
-      screen.queryByRole("button", { name: "게시물 옵션" }),
-    ).not.toBeInTheDocument();
+      (await screen.findAllByRole("menuitem")).map((item) => item.textContent),
+    ).toEqual(["스크랩"]);
   });
 });
 

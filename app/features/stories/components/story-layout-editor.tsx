@@ -4,6 +4,7 @@ import { storyPlacementStyle } from "~/features/stories/components/story-canvas"
 import {
   moveStoryPlacement,
   scaleStoryPlacement,
+  snapStoryPlacement,
   type StoryLayout,
   type StoryLayoutElement,
   type StoryPlacement,
@@ -18,6 +19,19 @@ const KEY_SCALE_STEP = 1.1;
 
 const ELEMENT_ATTRIBUTE = "data-story-element";
 
+/** 손가락이 이보다 덜 움직이고 떼면 끌기가 아니라 탭이다. */
+const TAP_SLOP_PX = 6;
+
+/** 마우스로는 이 안에 같은 요소를 두 번 눌러야 편집을 연다. 한 번은 고르기다. */
+const DOUBLE_CLICK_MS = 400;
+
+export interface StoryLayoutGuides {
+  /** 가로 가운데에 붙었다(세로 안내선). */
+  x: boolean;
+  /** 세로 가운데에 붙었다(가로 안내선). */
+  y: boolean;
+}
+
 interface Gesture {
   kind: "drag" | "pinch";
   element: StoryLayoutElement;
@@ -28,6 +42,9 @@ interface Gesture {
   width: number;
   height: number;
   distance: number;
+  /** 누른 뒤 가장 멀리 간 거리. 탭과 끌기를 가른다. */
+  travelled: number;
+  pointerType: string;
 }
 
 /**
@@ -44,6 +61,8 @@ export function useStoryLayoutGestures({
   disabled,
   onSelect,
   onChange,
+  onEdit,
+  onGuidesChange,
 }: {
   placements: Required<StoryLayout>;
   selected: StoryLayoutElement | null;
@@ -51,7 +70,17 @@ export function useStoryLayoutGestures({
   disabled: boolean;
   onSelect: (element: StoryLayoutElement) => void;
   onChange: (element: StoryLayoutElement, placement: StoryPlacement) => void;
+  /**
+   * 끌지 않고 눌렀다 뗐다. 터치는 한 번, 마우스는 두 번 연달아 눌러야 부른다. 마우스의 한 번은
+   * 크기 막대로 바꿀 요소를 고르는 데 쓰기 때문이다.
+   */
+  onEdit: (element: StoryLayoutElement) => void;
+  /** 끄는 동안 가운데에 붙었는지 알린다. 손을 떼면 둘 다 `false`로 알린다. */
+  onGuidesChange: (guides: StoryLayoutGuides) => void;
 }) {
+  const lastTapRef = useRef<{ element: StoryLayoutElement; at: number } | null>(
+    null,
+  );
   const pointersRef = useRef(new Map<number, { x: number; y: number }>());
   const gestureRef = useRef<Gesture | null>(null);
 
@@ -80,7 +109,10 @@ export function useStoryLayoutGestures({
         width: rect.width,
         height: rect.height,
         distance: distance(),
+        travelled: 0,
+        pointerType: event.pointerType,
       };
+      onGuidesChange({ x: false, y: false });
       event.currentTarget.setPointerCapture(event.pointerId);
       return;
     }
@@ -104,6 +136,8 @@ export function useStoryLayoutGestures({
       width: rect.width,
       height: rect.height,
       distance: 0,
+      travelled: 0,
+      pointerType: event.pointerType,
     };
   }
 
@@ -133,14 +167,23 @@ export function useStoryLayoutGestures({
 
     if (event.pointerId !== gesture.pointerId) return;
 
-    onChange(
-      gesture.element,
+    gesture.travelled = Math.max(
+      gesture.travelled,
+      Math.hypot(event.clientX - gesture.x, event.clientY - gesture.y),
+    );
+    // 손이 떨려 움직인 것까지 따라가면 탭하려던 글이 조금씩 밀린다.
+    if (gesture.travelled < TAP_SLOP_PX) return;
+
+    const snapped = snapStoryPlacement(
       moveStoryPlacement(
         gesture.start,
         (event.clientX - gesture.x) / gesture.width,
         (event.clientY - gesture.y) / gesture.height,
       ),
     );
+
+    onChange(gesture.element, snapped.placement);
+    onGuidesChange({ x: snapped.x, y: snapped.y });
   }
 
   function onPointerEnd(event: PointerEvent<HTMLElement>) {
@@ -155,6 +198,24 @@ export function useStoryLayoutGestures({
       gestureRef.current = null;
     if (gesture?.kind === "drag" && gesture.pointerId === event.pointerId) {
       gestureRef.current = null;
+      onGuidesChange({ x: false, y: false });
+
+      if (event.type !== "pointerup" || gesture.travelled >= TAP_SLOP_PX) {
+        lastTapRef.current = null;
+        return;
+      }
+
+      const last = lastTapRef.current;
+      const now = Date.now();
+      const repeated =
+        last?.element === gesture.element && now - last.at < DOUBLE_CLICK_MS;
+
+      if (gesture.pointerType === "touch" || repeated) {
+        lastTapRef.current = null;
+        onEdit(gesture.element);
+      } else {
+        lastTapRef.current = { element: gesture.element, at: now };
+      }
     }
   }
 
@@ -190,15 +251,18 @@ export function StoryPlacedHandle({
   className,
   onSelect,
   onChange,
+  onEdit,
   children,
 }: {
   element: StoryLayoutElement;
   placement: StoryPlacement;
   selected: boolean;
-  disabled: boolean;
+  disabled?: boolean;
   className: string;
   onSelect: (element: StoryLayoutElement) => void;
   onChange: (element: StoryLayoutElement, placement: StoryPlacement) => void;
+  /** 키보드의 Enter·Space. 포인터의 탭은 캔버스의 `useStoryLayoutGestures`가 읽는다. */
+  onEdit: (element: StoryLayoutElement) => void;
   children: ReactNode;
 }) {
   return (
@@ -209,6 +273,10 @@ export function StoryPlacedHandle({
       aria-pressed={selected}
       disabled={disabled}
       onFocus={() => onSelect(element)}
+      onClick={(event) => {
+        // 키보드로 누른 것만 받는다(`detail`이 0). 포인터는 끌기와 섞여 있어 위에서 가른다.
+        if (event.detail === 0) onEdit(element);
+      }}
       onKeyDown={(event) => {
         const step = event.shiftKey ? KEY_MOVE_STEP * 5 : KEY_MOVE_STEP;
         const moves: Record<string, [number, number] | undefined> = {

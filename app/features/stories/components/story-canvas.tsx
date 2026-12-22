@@ -86,6 +86,31 @@ export function StoryCaption({
   );
 }
 
+/**
+ * 사진이 9:16이 아니면 위아래나 양옆이 남는다. 그 자리를 검정으로 두지 않고 같은 사진을 흐리게
+ * 키워 깐다. 인스타그램·페이스북 스토리와 같다. 흐리게 할 것이라 축소본이면 충분하다.
+ *
+ * 카드 크기 그대로 흐리면 넓은 면을 통째로 흐려야 해서, 옆 작성자 카드까지 세 장이 함께 움직이는
+ * 뷰어에서 무겁다. 4분의 1 크기로 그려 흐린 뒤 키운다. 5배로 키워 흐려진 가장자리를 카드 밖으로
+ * 밀어낸다.
+ */
+export function StoryPhotoBackdrop({ src }: { src: string }) {
+  return (
+    <span
+      className="pointer-events-none absolute inset-0 overflow-hidden"
+      aria-hidden
+    >
+      <img
+        src={src}
+        crossOrigin={src.startsWith("blob:") ? undefined : "anonymous"}
+        alt=""
+        draggable={false}
+        className="absolute top-1/2 left-1/2 size-1/4 -translate-1/2 scale-[5] object-cover opacity-70 blur-md"
+      />
+    </span>
+  );
+}
+
 const LINK_PILL_SHAPE =
   "flex items-center gap-[2cqw] rounded-full bg-white px-[4cqw] py-[2cqw] text-[3.6cqw] font-semibold text-black shadow-lg";
 

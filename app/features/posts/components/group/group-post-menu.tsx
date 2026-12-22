@@ -18,6 +18,7 @@ export function GroupPostMenu({
 }) {
   return (
     <PostMenu
+      postId={post.post_id}
       editTo={`${groupPostPath(slug, post.post_id)}/edit`}
       editState={editState}
       isPinned={post.is_pinned}

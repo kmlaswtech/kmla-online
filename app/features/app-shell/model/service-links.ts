@@ -1,5 +1,6 @@
 import {
   BookOpenIcon,
+  ClipboardListIcon,
   FlaskConicalIcon,
   GraduationCapIcon,
   LogInIcon,
@@ -18,7 +19,11 @@ interface ServiceLink {
 /** 링크 모음 화면의 묶음. 묶음마다 카드 하나로 띄워 보인다. */
 export const serviceLinkGroups: ServiceLink[][] = [
   [
-    { label: "큼온 위키", icon: BookOpenIcon },
+    {
+      href: "https://wiki.kmla.online",
+      label: "큼온 위키",
+      icon: BookOpenIcon,
+    },
     { label: "Minjok Herald", icon: NewspaperIcon },
   ],
   [
@@ -26,6 +31,14 @@ export const serviceLinkGroups: ServiceLink[][] = [
       href: "https://minjok.net/paper/",
       label: "KMLA Research Hub",
       icon: FlaskConicalIcon,
+    },
+  ],
+  [
+    {
+      // 자치감사부가 관리하는 공개 Google 스프레드시트.
+      href: "https://docs.google.com/spreadsheets/d/165mM75gJkalE1geuobB60YWLSvPzzIe-ssecshSnwKk/edit?gid=48965601#gid=48965601",
+      label: "자치감사부 상벌점 현황",
+      icon: ClipboardListIcon,
     },
   ],
   [

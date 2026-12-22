@@ -15,11 +15,12 @@ import { Skeleton } from "~/shared/ui/skeleton";
 const UNKNOWN_AUTHOR = "알 수 없는 사용자";
 
 const CARD_CLASS =
-  "block w-64 max-w-full overflow-hidden rounded-2xl border bg-card text-left text-card-foreground";
+  "block max-w-full overflow-hidden rounded-2xl border bg-card text-left text-card-foreground";
 
 /**
  * 메시지 안 게시물 카드(기능 명세 §13.21). 보는 사람이 읽을 수 없는 게시물은 서버가 빼고 돌려주므로
- * 누를 수 없는 안내 카드로 그린다. 읽기 실패는 권한 없음과 다른 문구로 그리고 다시 시도하게 한다 —
+ * 누를 수 없는 안내 카드로 그린다. 주소를 모르는 게시물(`path` 없음)도 같은 안내 카드다. 너비는 쓰는
+ * 쪽이 `className`으로 정한다. 읽기 실패는 권한 없음과 다른 문구로 그리고 다시 시도하게 한다 —
  * 잠깐의 네트워크 오류를 영구한 거부처럼 보이게 하지 않는다.
  */
 export function PostPreviewCard({
@@ -28,7 +29,7 @@ export function PostPreviewCard({
   className,
 }: {
   postId: string;
-  path: string;
+  path?: string;
   className?: string;
 }) {
   const query = useQuery(postPreviewQuery(postId));
@@ -83,7 +84,7 @@ export function PostPreviewCard({
     );
   }
 
-  if (!preview) {
+  if (!preview || !path) {
     return (
       <div
         className={cn(

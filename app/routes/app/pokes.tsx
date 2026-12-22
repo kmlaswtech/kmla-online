@@ -45,7 +45,7 @@ export async function clientAction({ request }: Route.ClientActionArgs) {
 
   try {
     const result = await pokeProfile(profileId);
-    return { poked: result.poked, strong: result.strong, profileId };
+    return { ...result, profileId };
   } catch (error) {
     console.error("Failed to poke", error);
     return data({ error: "콕 찌르지 못했습니다." }, { status: 503 });

@@ -25,6 +25,12 @@ const NOTIFICATION_COALESCE_MS = 300;
 /** 복귀 신호가 겹칠 때 뒤엣것을 버리는 간격. `focus`와 `visibilitychange`가 한 복귀에 둘 다 오기 때문이다. */
 const RESUME_COALESCE_MS = 300;
 
+/**
+ * 화면 복귀 때 Push 구독을 다시 확인하는 최소 간격. 설치형 앱은 며칠씩 종료되지 않고 배경에서 되살아나므로
+ * 뜰 때만 확인하면 그동안 죽은 구독을 고치지 못한다. 모바일은 앱을 자주 오가므로 복귀마다 묻지는 않는다.
+ */
+const PUSH_RESYNC_MIN_INTERVAL_MS = 5 * 60 * 1000;
+
 /** 복귀 접근 확인 잠금을 붙들 수 있는 최대 시간. 응답 없는 연결이 이후 복귀 확인을 영영 막지 않게 한다. */
 const GROUP_RESUME_TIMEOUT_MS = 10_000;
 
@@ -165,11 +171,23 @@ export function NotificationSync({ profileId }: { profileId: number }) {
 }
 
 /**
- * 브라우저의 Push 구독이 서버에도 있는지 앱이 뜰 때 한 번 확인한다. 서비스 워커는 새 endpoint를 올릴 세션이 없어 그 등록이 여기서 끝난다.
- * 없는 구독은 새로 만들지 않는다. 앱에서 끈 알림이 저절로 켜지기 때문이다. 권한을 허용하고 켜기를 마치지 못한 기기만 이어서 켠다.
+ * 브라우저의 Push 구독이 서버에도 있는지 앱이 뜰 때와 화면으로 돌아올 때 확인한다. 서비스 워커는 새 endpoint를 올릴 세션이 없어 그 등록이 여기서 끝난다.
+ * 끈 기기의 없는 구독은 새로 만들지 않는다. 앱에서 끈 알림이 저절로 켜지기 때문이다. 권한을 허용하고 켜기를 마치지 못한 기기는 이어서 켜고,
+ * 켜 둔 기기에서 브라우저가 지운 구독은 다시 만든다.
  */
 function usePushSubscriptionResync(profileId: number): void {
   useEffect(() => {
+    let lastResyncAt = Date.now();
     void resyncWebPushSubscription();
+
+    const onVisible = () => {
+      if (document.visibilityState !== "visible") return;
+      const now = Date.now();
+      if (now - lastResyncAt < PUSH_RESYNC_MIN_INTERVAL_MS) return;
+      lastResyncAt = now;
+      void resyncWebPushSubscription();
+    };
+    document.addEventListener("visibilitychange", onVisible);
+    return () => document.removeEventListener("visibilitychange", onVisible);
   }, [profileId]);
 }

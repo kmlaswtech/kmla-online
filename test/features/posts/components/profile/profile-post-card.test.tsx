@@ -78,13 +78,14 @@ describe("ProfilePostCard", () => {
     );
   });
 
-  it("offers no menu without edit or delete rights", () => {
+  it("offers only scrapping without edit or delete rights", async () => {
     stubOverflow(false);
-    renderCard();
+    const { user } = renderCard();
 
+    await user.click(screen.getByRole("button", { name: "게시물 옵션" }));
     expect(
-      screen.queryByRole("button", { name: "게시물 옵션" }),
-    ).not.toBeInTheDocument();
+      (await screen.findAllByRole("menuitem")).map((item) => item.textContent),
+    ).toEqual(["스크랩"]);
   });
 
   it("never offers pinning, which belongs to group posts", async () => {

@@ -36,6 +36,7 @@ export default [
       route("menu/karaoke", "routes/app/menu/karaoke.tsx"),
       route("menu/links", "routes/app/menu/links.tsx"),
       route("menu/meal", "routes/app/menu/meal.tsx"),
+      route("menu/scraps", "routes/app/menu/scraps.tsx"),
       route("menu/notices", "routes/app/menu/notices.tsx"),
       route("menu/notices/:postId", "routes/app/menu/notice-detail.tsx"),
       route("settings/password", "routes/app/menu/password.tsx"),

@@ -1,12 +1,24 @@
-import { infiniteQueryOptions, type QueryClient } from "@tanstack/react-query";
+import {
+  infiniteQueryOptions,
+  queryOptions,
+  type InfiniteData,
+  type QueryClient,
+} from "@tanstack/react-query";
 
-import { listPokeSuggestions } from "~/features/pokes/data/queries";
-import type { PokeSuggestionCursor } from "~/features/pokes/model/types";
+import {
+  listMyPokeBlocks,
+  listPokeSuggestions,
+} from "~/features/pokes/data/queries";
+import type {
+  PokeSuggestionCursor,
+  PokeSuggestionPage,
+} from "~/features/pokes/model/types";
 
 export const pokeKeys = {
   states: () => ["pokes", "state"] as const,
   state: (profileId: number) => ["pokes", "state", profileId] as const,
   suggestions: () => ["pokes", "suggestions"] as const,
+  blocks: () => ["pokes", "blocks"] as const,
 };
 
 /**
@@ -31,4 +43,49 @@ export function pokeSuggestionsQuery() {
  */
 export function resetPokeSuggestions(queryClient: QueryClient) {
   return queryClient.resetQueries({ queryKey: pokeKeys.suggestions() });
+}
+
+/** 차단한 사람 목록. 차단하거나 해제할 때마다 무효화한다. */
+export function pokeBlocksQuery() {
+  return queryOptions({
+    queryKey: pokeKeys.blocks(),
+    queryFn: listMyPokeBlocks,
+  });
+}
+
+/**
+ * 차단하거나 해제한 뒤 캐시를 맞춘다. 콕 찌르기 화면과 프로필 버튼이 함께 쓴다.
+ * 차단한 사람은 쌓인 추천 페이지에서 직접 뺀다. 추천은 5분 동안 다시 읽지 않아, 그대로 두면 화면을 나갔다 왔을 때
+ * 차단한 사람이 다시 나온다. 커서는 서버가 정한 값이라 그대로 둔다. 해제한 사람은 추천을 낡은 것으로만 표시해 다음에
+ * 읽을 때 돌아오게 한다. 바로 다시 읽으면 쌓인 페이지를 전부 읽고 보고 있던 행이 밀린다.
+ */
+export function pokeBlockChanged(
+  queryClient: QueryClient,
+  profileId: number,
+  blocked: boolean,
+) {
+  if (blocked) {
+    queryClient.setQueryData<
+      InfiniteData<PokeSuggestionPage, PokeSuggestionCursor | null>
+    >(pokeKeys.suggestions(), (current) =>
+      current
+        ? {
+            ...current,
+            pages: current.pages.map((page) => ({
+              ...page,
+              people: page.people.filter(
+                (person) => person.profileId !== profileId,
+              ),
+            })),
+          }
+        : current,
+    );
+  } else {
+    void queryClient.invalidateQueries({
+      queryKey: pokeKeys.suggestions(),
+      refetchType: "none",
+    });
+  }
+  void queryClient.invalidateQueries({ queryKey: pokeKeys.states() });
+  void queryClient.invalidateQueries({ queryKey: pokeKeys.blocks() });
 }

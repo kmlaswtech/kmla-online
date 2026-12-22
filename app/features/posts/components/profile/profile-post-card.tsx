@@ -33,6 +33,7 @@ export function ProfilePostCard({
           post={post}
           menu={
             <PostMenu
+              postId={post.post_id}
               editTo={`${postPath}/edit`}
               canEdit={post.can_edit}
               canDelete={post.can_delete}

@@ -4,9 +4,16 @@ import {
   ChevronRightIcon,
   ImageIcon,
   PlusIcon,
+  RotateCwIcon,
   XIcon,
 } from "lucide-react";
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from "react";
 import { toast } from "~/shared/lib/toast";
 
 import { StoryComposer } from "~/features/stories/components/story-composer";
@@ -20,10 +27,22 @@ import {
   type StoryItem,
 } from "~/features/stories/data/queries";
 import {
+  discardStoryUpload,
+  getStoryUploads,
+  retryStoryUpload,
+  startStoryUpload,
+  subscribeStoryUploads,
+  type StoryDraft,
+  type StoryUpload,
+  type StoryUploadOutcome,
+} from "~/features/stories/data/uploads";
+import {
   groupStoriesByAuthor,
   STORY_BACKGROUNDS,
   type StoryAuthorGroup,
 } from "~/features/stories/model/story";
+import { ConfirmDialog } from "~/shared/components/confirm-dialog";
+import { Link } from "react-router";
 import { UserAvatar } from "~/shared/components/user-avatar";
 import { getQueryClient } from "~/shared/lib/query-client";
 import { cn } from "~/shared/lib/utils";
@@ -35,6 +54,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "~/shared/ui/dialog";
+import { Spinner } from "~/shared/ui/spinner";
 
 // 카드는 키보드 포커스 링을 그리지 않는다. 뷰어를 Esc로 닫으면 포커스가 카드로 돌아오면서
 // focus-visible 링이 카드 테두리처럼 남아 보이기 때문이다. 그 대신 포커스 때 살짝 어둡게 한다.
@@ -74,6 +94,26 @@ function warmStoryImage(story: StoryItem) {
   );
 }
 
+/**
+ * 올리기가 끝났음을 알린다. 올리는 동안 다른 화면으로 가 레일이 내려간 뒤에도 불리므로 컴포넌트
+ * 밖의 함수다.
+ */
+function announceStoryUpload(outcome: StoryUploadOutcome) {
+  if (outcome === "published") {
+    toast.success("스토리를 올렸습니다.");
+  } else if (outcome === "unconfirmed") {
+    toast.info("스토리 업로드 결과를 확인하지 못했습니다.", {
+      description: "내 스토리에서 업로드 여부를 확인해 주세요.",
+    });
+  } else if (outcome === "limit-reached") {
+    toast.error("24시간 동안 스토리는 20개까지 올릴 수 있습니다.");
+  } else {
+    toast.error("스토리를 올리지 못했습니다.", {
+      description: "홈 화면에서 다시 시도할 수 있습니다.",
+    });
+  }
+}
+
 export function StoryRail({
   initialItems,
   viewer,
@@ -104,16 +144,15 @@ export function StoryRail({
   const [deletedIds, setDeletedIds] = useState<ReadonlySet<number>>(
     () => new Set(),
   );
-  // 작성 창이 끝나는 시점에는 사용자가 이미 뒤로가기로 닫았을 수 있다. 그때 또 닫으면 홈 밖으로
-  // 나가므로 지금도 열려 있는지 최신 값으로 확인한다.
-  const paramKindRef = useRef(param.kind);
-  // state가 아니라 ref다. 작성 창이 올리기 시작한 바로 그 이벤트 안에서 Esc가 와도 닫기 방어가
-  // 다시 그려지기를 기다리지 않고 최신 값을 읽어야 한다(#244).
-  const uploadingRef = useRef(false);
-
-  useLayoutEffect(() => {
-    paramKindRef.current = param.kind;
-  });
+  // 올리는 중이거나 실패한 내 스토리. 공유를 누르면 작성 창은 바로 닫히고 여기 카드로 이어진다.
+  const allUploads = useSyncExternalStore(
+    subscribeStoryUploads,
+    getStoryUploads,
+    getStoryUploads,
+  );
+  const uploads = allUploads.filter(
+    (upload) => upload.ownerPubId === viewer.pubId,
+  );
 
   const items = data ?? initialItems;
   const groups = groupStoriesByAuthor(items, viewer.pubId);
@@ -195,6 +234,10 @@ export function StoryRail({
                 </button>
               ) : null}
 
+              {uploads.map((upload) => (
+                <StoryUploadCard key={upload.id} upload={upload} />
+              ))}
+
               {groups.map((group, index) => (
                 <StoryRailCard
                   key={group.pubId}
@@ -230,23 +273,10 @@ export function StoryRail({
         <StoryComposerDialog
           open={param.kind === "composer"}
           canNarrowAudience={canNarrowAudience}
-          onClose={() => {
-            // 올리는 중에는 닫지 않는다. 닫아도 업로드는 계속되고, 끝날 때 다시 닫으려 한다.
-            if (!uploadingRef.current) close();
-          }}
-          onPendingChange={(pending) => {
-            uploadingRef.current = pending;
-            // 브라우저 뒤로가기는 막을 수 없다. 이미 닫힌 창의 실패는 토스트로라도 알린다.
-            if (!pending && paramKindRef.current !== "composer") {
-              toast.error("스토리를 올리지 못했습니다.");
-            }
-          }}
-          onDone={async () => {
-            uploadingRef.current = false;
-            if (paramKindRef.current === "composer") close();
-            // 올리는 중에 뒤로가기로 닫았다. 취소된 줄 알고 다시 올리지 않게 끝났음을 알린다.
-            else toast.success("스토리를 올렸습니다.");
-            await refresh();
+          onClose={close}
+          onSubmit={(draft) => {
+            startStoryUpload(viewer.pubId, draft, announceStoryUpload);
+            close();
           }}
         />
       ) : null}
@@ -358,28 +388,46 @@ function StoryComposerDialog({
   open,
   canNarrowAudience,
   onClose,
-  onPendingChange,
-  onDone,
+  onSubmit,
 }: {
   open: boolean;
   canNarrowAudience: boolean;
   onClose: () => void;
-  onPendingChange: (pending: boolean) => void;
-  onDone: () => void | Promise<void>;
+  onSubmit: (draft: StoryDraft) => void;
 }) {
+  // 닫기 전에 물어볼 내용이 있는지. 닫기 요청이 온 그 순간의 값을 읽어야 해서 ref다.
+  const dirtyRef = useRef(false);
+  const [confirmingDiscard, setConfirmingDiscard] = useState(false);
+  // 묻는 창을 띄운 채 뒤로가기로 닫혔다. 다음에 열 때 그 창이 남아 있으면 안 된다.
+  if (!open && confirmingDiscard) setConfirmingDiscard(false);
+  // 작성 창의 effect가 이 함수가 바뀔 때마다 다시 알리지 않게 고정한다. 그러지 않으면 공유한
+  // 뒤에도 "내용 있음"으로 되돌아간다.
+  const trackDirty = useCallback((dirty: boolean) => {
+    dirtyRef.current = dirty;
+  }, []);
+  // 휴대폰에서는 닫기 버튼이 캔버스 위에 떠 있어, 글이나 링크를 입력하다 그 입력만 그만두려고
+  // 누르기 쉽다. 입력 중에는 걷는다.
+  const [typing, setTyping] = useState(false);
+
   return (
     <Dialog
       open={open}
       onOpenChange={(next) => {
-        if (!next) onClose();
+        if (next) return;
+        // Esc·닫기 버튼·바깥 클릭이 쓰던 스토리를 말없이 버리지 않게 한 번 묻는다. 브라우저
+        // 뒤로가기는 막을 수 없어 그대로 닫힌다.
+        if (dirtyRef.current) setConfirmingDiscard(true);
+        else onClose();
       }}
     >
       <DialogContent
         showCloseButton={false}
-        className="max-h-[calc(100dvh-2rem)] gap-4 overflow-y-auto max-sm:top-0 max-sm:left-0 max-sm:h-svh max-sm:max-h-svh max-sm:max-w-full max-sm:translate-x-0 max-sm:translate-y-0 max-sm:rounded-none max-sm:border-0 max-sm:pt-[max(1.5rem,env(safe-area-inset-top))] max-sm:pb-[max(1.5rem,env(safe-area-inset-bottom))] max-sm:ring-0 md:max-w-2xl"
+        // 휴대폰에서는 화면을 꽉 채운 검은 바탕의 세로 flex다. 여백 없이 캔버스가 화면을 차지하고
+        // 제목 줄은 닫기 버튼만 캔버스 위에 띄운다.
+        className="max-h-[calc(100dvh-2rem)] gap-4 overflow-y-auto max-sm:top-0 max-sm:left-0 max-sm:flex max-sm:h-svh max-sm:max-h-svh max-sm:max-w-full max-sm:translate-x-0 max-sm:translate-y-0 max-sm:flex-col max-sm:gap-0 max-sm:rounded-none max-sm:border-0 max-sm:bg-black max-sm:p-0 max-sm:text-white max-sm:ring-0 sm:max-w-2xl"
       >
-        <DialogHeader className="flex-row items-center justify-between gap-3">
-          <DialogTitle>스토리 만들기</DialogTitle>
+        <DialogHeader className="flex-row items-center justify-between gap-3 max-sm:absolute max-sm:top-[max(0.5rem,env(safe-area-inset-top))] max-sm:left-2 max-sm:z-20">
+          <DialogTitle className="max-sm:sr-only">스토리 만들기</DialogTitle>
 
           <DialogClose
             render={
@@ -387,7 +435,10 @@ function StoryComposerDialog({
                 type="button"
                 variant="ghost"
                 size="icon-sm"
-                className="shrink-0"
+                className={cn(
+                  "shrink-0 max-sm:size-10 max-sm:rounded-full max-sm:bg-black/50 max-sm:text-white",
+                  typing && "max-sm:hidden",
+                )}
                 aria-label="닫기"
               />
             }
@@ -399,12 +450,94 @@ function StoryComposerDialog({
         {open ? (
           <StoryComposer
             canNarrowAudience={canNarrowAudience}
-            onDone={onDone}
-            onPendingChange={onPendingChange}
+            onSubmit={(draft) => {
+              dirtyRef.current = false;
+              onSubmit(draft);
+            }}
+            onDirtyChange={trackDirty}
+            onTypingChange={setTyping}
+          />
+        ) : null}
+
+        {confirmingDiscard ? (
+          <ConfirmDialog
+            title="작성 중인 스토리"
+            description="작성 중인 사진이나 글이 있습니다. 저장하지 않고 나갈까요?"
+            confirmLabel="나가기"
+            destructive
+            onCancel={() => setConfirmingDiscard(false)}
+            onConfirm={() => {
+              dirtyRef.current = false;
+              setConfirmingDiscard(false);
+              onClose();
+            }}
           />
         ) : null}
       </DialogContent>
     </Dialog>
+  );
+}
+
+/**
+ * 올리는 중이거나 올리지 못한 내 스토리. 작성 창은 공유를 누르면 바로 닫히므로, 올리기가 어떻게
+ * 되고 있는지는 이 카드가 알린다. 실패하면 여기서 다시 올리거나 버린다.
+ */
+function StoryUploadCard({ upload }: { upload: StoryUpload }) {
+  const { draft } = upload;
+  const failed = upload.status === "failed";
+
+  return (
+    <div
+      className={cn(
+        CARD_CLASS,
+        draft.kind === "text" && STORY_BACKGROUNDS[draft.background],
+      )}
+    >
+      {upload.previewUrl ? (
+        <img
+          src={upload.previewUrl}
+          alt=""
+          draggable={false}
+          className="absolute inset-0 size-full object-cover"
+        />
+      ) : (
+        <span className="absolute inset-0 flex items-center justify-center p-3 text-center text-xs leading-4 font-bold [overflow-wrap:anywhere] break-keep text-white">
+          <span className="line-clamp-4">{draft.content}</span>
+        </span>
+      )}
+
+      <div
+        role="status"
+        className="absolute inset-0 flex flex-col items-center justify-center gap-2 bg-black/55 p-2 text-center text-xs font-semibold text-white"
+      >
+        {failed ? (
+          <>
+            업로드 실패
+            <Button
+              type="button"
+              size="sm"
+              variant="secondary"
+              onClick={() => retryStoryUpload(upload.id)}
+            >
+              <RotateCwIcon data-icon="inline-start" />
+              다시 시도
+            </Button>
+            <button
+              type="button"
+              onClick={() => discardStoryUpload(upload.id)}
+              className="rounded px-2 py-1 text-white/80 underline-offset-2 outline-none hover:underline focus-visible:ring-2 focus-visible:ring-white"
+            >
+              삭제
+            </button>
+          </>
+        ) : (
+          <>
+            <Spinner aria-hidden className="size-5" />
+            업로드 중
+          </>
+        )}
+      </div>
+    </div>
   );
 }
 
@@ -507,68 +640,76 @@ function StoryRailCard({
   const name = story.name;
 
   return (
-    <button
-      ref={buttonRef}
-      type="button"
-      onPointerEnter={(event) => {
-        if (event.pointerType === "mouse") setHovered(true);
-      }}
-      onPointerLeave={() => {
-        setHovered(false);
-        setPressed(false);
-      }}
-      onPointerDown={() => {
-        setPressed(true);
-        warmStoryImage(story);
-      }}
-      onPointerUp={() => setPressed(false)}
-      onFocus={() => setFocused(true)}
-      onBlur={() => setFocused(false)}
-      onPointerCancel={() => setPressed(false)}
-      onClick={() => onOpen(story.id)}
-      className={cn(
-        CARD_CLASS,
-        story.background && STORY_BACKGROUNDS[story.background],
-      )}
-      aria-label={
-        isMine ? `내 스토리 ${count}개 보기` : `${name} 스토리 ${count}개 보기`
-      }
-    >
-      {story.thumbnailUrl ? (
-        <img
-          key={story.id}
-          src={story.thumbnailUrl}
-          crossOrigin="anonymous"
-          alt=""
-          loading={eager ? undefined : "lazy"}
-          decoding="async"
-          className="absolute inset-0 size-full animate-in object-cover duration-300 fade-in"
-          draggable={false}
-        />
-      ) : story.imagePath ? (
-        // 사진 스토리인데 축소본을 서명하지 못했다. 글 스토리 모양으로 그리면 배경도 글도 없는
-        // 빈 카드가 된다.
-        <span className="absolute inset-0 flex items-center justify-center bg-muted text-muted-foreground">
-          <ImageIcon className="size-6" aria-hidden />
+    // 프로필 링크를 버튼 안에 넣을 수 없어 카드 위에 겹쳐 둔다.
+    <div className="relative shrink-0">
+      <button
+        ref={buttonRef}
+        type="button"
+        onPointerEnter={(event) => {
+          if (event.pointerType === "mouse") setHovered(true);
+        }}
+        onPointerLeave={() => {
+          setHovered(false);
+          setPressed(false);
+        }}
+        onPointerDown={() => {
+          setPressed(true);
+          warmStoryImage(story);
+        }}
+        onPointerUp={() => setPressed(false)}
+        onFocus={() => setFocused(true)}
+        onBlur={() => setFocused(false)}
+        onPointerCancel={() => setPressed(false)}
+        onClick={() => onOpen(story.id)}
+        className={cn(
+          CARD_CLASS,
+          story.background && STORY_BACKGROUNDS[story.background],
+        )}
+        aria-label={
+          isMine
+            ? `내 스토리 ${count}개 보기`
+            : `${name} 스토리 ${count}개 보기`
+        }
+      >
+        {story.thumbnailUrl ? (
+          <img
+            key={story.id}
+            src={story.thumbnailUrl}
+            crossOrigin="anonymous"
+            alt=""
+            loading={eager ? undefined : "lazy"}
+            decoding="async"
+            className="absolute inset-0 size-full animate-in object-cover duration-300 fade-in"
+            draggable={false}
+          />
+        ) : story.imagePath ? (
+          // 사진 스토리인데 축소본을 서명하지 못했다. 글 스토리 모양으로 그리면 배경도 글도 없는
+          // 빈 카드가 된다.
+          <span className="absolute inset-0 flex items-center justify-center bg-muted text-muted-foreground">
+            <ImageIcon className="size-6" aria-hidden />
+          </span>
+        ) : (
+          <span
+            key={story.id}
+            className="absolute inset-0 flex animate-in items-center justify-center p-3 text-center text-xs leading-4 font-bold [overflow-wrap:anywhere] break-keep text-white duration-300 fade-in"
+          >
+            <span className="line-clamp-4">{story.content}</span>
+          </span>
+        )}
+
+        <span className="absolute inset-0 bg-gradient-to-b from-black/30 via-transparent to-black/60" />
+
+        <span className="absolute inset-x-2 bottom-2 line-clamp-2 text-xs leading-4 font-semibold text-white">
+          {isMine ? "내 스토리" : name}
         </span>
-      ) : (
-        <span
-          key={story.id}
-          className="absolute inset-0 flex animate-in items-center justify-center p-3 text-center text-xs leading-4 font-bold [overflow-wrap:anywhere] break-keep text-white duration-300 fade-in"
-        >
-          <span className="line-clamp-4">{story.content}</span>
-        </span>
-      )}
-
-      <span className="absolute inset-0 bg-gradient-to-b from-black/30 via-transparent to-black/60" />
-
-      <span className="absolute top-2 left-2 rounded-full bg-action p-[2px]">
-        <UserAvatar src={story.avatarUrl} name={name} className="size-8" />
-      </span>
-
-      <span className="absolute inset-x-2 bottom-2 line-clamp-2 text-xs leading-4 font-semibold text-white">
-        {isMine ? "내 스토리" : name}
-      </span>
-    </button>
+      </button>
+      <Link
+        to={`/profile/${group.pubId}`}
+        aria-label={`${name} 프로필`}
+        className="absolute top-2 left-2 rounded-full bg-action p-[2px] outline-none focus-visible:ring-2 focus-visible:ring-white"
+      >
+        <UserAvatar src={story.avatarUrl} name={name} className="size-7" />
+      </Link>
+    </div>
   );
 }

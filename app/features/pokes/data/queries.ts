@@ -2,6 +2,7 @@
 import { createProfileMediaUrls } from "~/features/profiles/data/media";
 import { formatCohort } from "~/features/profiles/model/format";
 import type {
+  BlockedPokePerson,
   PokePerson,
   PokeState,
   PokeSuggestionCursor,
@@ -75,5 +76,15 @@ export async function getPokeState(profileId: number): Promise<PokeState> {
     p_profile_id: profileId,
   });
   if (error) throw error;
-  return { waiting: data[0]?.waiting ?? false };
+  return {
+    waiting: data[0]?.waiting ?? false,
+    blocked: data[0]?.blocked ?? false,
+  };
+}
+
+export async function listMyPokeBlocks(): Promise<BlockedPokePerson[]> {
+  const { data, error } = await getSupabase().rpc("list_my_poke_blocks");
+  if (error) throw error;
+  const toPerson = await signAvatars(data);
+  return data.map((row) => ({ ...toPerson(row), blockedAt: row.blocked_at }));
 }

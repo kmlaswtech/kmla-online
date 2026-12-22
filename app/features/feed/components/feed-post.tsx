@@ -101,7 +101,7 @@ function AuthorName({
 }
 
 /**
- * 내 글에만 다는 ⋯ 메뉴. 피드 RPC는 `can_*` 권한을 돌려주지 않는다 — 글마다 그룹 역할을
+ * 피드 카드의 ⋯ 메뉴. 스크랩은 모든 글에, 수정·삭제는 내 글에만 연다. 피드 RPC는 `can_*` 권한을 돌려주지 않는다 — 글마다 그룹 역할을
  * 따지면 피드 쿼리가 무거워지므로, 이미 있는 `is_author`로 작성자 몫(수정·삭제)만 연다.
  * 운영진의 삭제·고정과 신고는 상세의 메뉴에서 한다. 작성자의 권한은 그룹·개인 모두 `is_author`와
  * 같고, 프로필 사진·커버 활동 게시물만 수정할 수 없다(`get_*_post`의 `can_edit`).
@@ -124,18 +124,20 @@ function FeedPostMenu({
   }, [result]);
 
   if (!post.is_author) {
-    return onHide ? (
+    return (
       <PostMenu
+        postId={post.post_id}
         editTo={`${path}/edit`}
         canEdit={false}
         canDelete={false}
         onHide={onHide}
       />
-    ) : null;
+    );
   }
 
   return (
     <PostMenu
+      postId={post.post_id}
       editTo={`${path}/edit`}
       editState={FROM_FEED}
       canEdit={!(post.kind === "profile" && post.activity_kind)}

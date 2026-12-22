@@ -1157,6 +1157,40 @@ export type Database = {
           },
         ]
       }
+      post_scraps: {
+        Row: {
+          created_at: string
+          post_id: string
+          profile_id: number
+        }
+        ComputedFields: never
+        Insert: {
+          created_at?: string
+          post_id: string
+          profile_id?: number
+        }
+        Update: {
+          created_at?: string
+          post_id?: string
+          profile_id?: number
+        }
+        Relationships: [
+          {
+            foreignKeyName: "post_scraps_post_id_fkey"
+            columns: ["post_id"]
+            isOneToOne: false
+            referencedRelation: "posts"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "post_scraps_profile_id_fkey"
+            columns: ["profile_id"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       posts: {
         Row: {
           activity_kind:
@@ -2657,6 +2691,7 @@ export type Database = {
       get_poke_state: {
         Args: { p_profile_id: number }
         Returns: {
+          blocked: boolean
           poke_count: number
           waiting: boolean
         }[]
@@ -3108,6 +3143,18 @@ export type Database = {
           title: string
         }[]
       }
+      list_my_poke_blocks: {
+        Args: Record<PropertyKey, never>
+        Returns: {
+          avatar_path: string
+          blocked_at: string
+          cohort: number
+          is_returning_student: boolean
+          name: string
+          profile_id: number
+          pub_id: string
+        }[]
+      }
       list_my_pokes: {
         Args: Record<PropertyKey, never>
         Returns: {
@@ -3122,6 +3169,16 @@ export type Database = {
           pub_id: string
           strong_count: number
           strong_effect_pending: boolean
+        }[]
+      }
+      list_my_scrapped_posts: {
+        Args: Record<PropertyKey, never>
+        Returns: {
+          group_slug: string
+          kind: Database["public"]["Enums"]["post_kind"]
+          post_id: string
+          scrapped_at: string
+          timeline_pub_id: string
         }[]
       }
       list_pinned_messages: {
@@ -3828,6 +3885,10 @@ export type Database = {
       }
       set_my_message_preview_hidden: {
         Args: { p_hidden: boolean }
+        Returns: undefined
+      }
+      set_poke_block: {
+        Args: { p_blocked: boolean; p_profile_id: number }
         Returns: undefined
       }
       set_post_reaction: {

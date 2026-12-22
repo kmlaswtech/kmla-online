@@ -19,6 +19,7 @@ function renderMenu(restricted = false) {
     : null;
   return renderRoute(() => (
     <PostMenu
+      postId="post-id"
       editTo="/edit"
       canEdit={false}
       canDelete={false}
@@ -142,18 +143,20 @@ describe("PostMenu anonymous activity moderation", () => {
 });
 
 describe("PostMenu pinned posts", () => {
-  it("offers pinning only to curators", () => {
-    renderRoute(() => (
+  it("offers pinning only to curators", async () => {
+    const { user } = renderRoute(() => (
       <PostMenu
+        postId="post-id"
         editTo="/edit"
         canEdit={false}
         canDelete={false}
         onDelete={vi.fn()}
       />
     ));
+    await user.click(screen.getByRole("button", { name: "게시물 옵션" }));
     expect(
-      screen.queryByRole("button", { name: "게시물 옵션" }),
-    ).not.toBeInTheDocument();
+      (await screen.findAllByRole("menuitem")).map((item) => item.textContent),
+    ).toEqual(["스크랩"]);
   });
 
   it.each([
@@ -163,6 +166,7 @@ describe("PostMenu pinned posts", () => {
     const onPin = vi.fn();
     renderRoute(() => (
       <PostMenu
+        postId="post-id"
         editTo="/edit"
         canEdit={false}
         canDelete={false}
