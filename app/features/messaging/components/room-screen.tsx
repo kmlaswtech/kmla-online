@@ -271,7 +271,10 @@ export function RoomScreen({
     togglePinned,
     edit,
     removeMany,
-  } = useConversationMessages(conversation, messageThreadRef, !overlay);
+  } = useConversationMessages(
+    conversation,
+    overlay ? undefined : messageThreadRef,
+  );
   const typing = useTypingSignals(
     conversation.id,
     conversation.viewerId,

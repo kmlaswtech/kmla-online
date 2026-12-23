@@ -2195,6 +2195,8 @@ $$;
 
 revoke all on function private.enqueue_message_reaction_push() from public;
 
+-- 이름이 message_reactions_touch보다 앞서야 한다. 예약 시각이 메시지의 changed_at보다 먼저
+-- 찍혀야 mark_message_reactions_seen이 본 버전의 Push를 거둘 수 있다.
 create trigger message_reactions_notify
 after insert on private.message_reactions
 for each row execute function private.enqueue_message_reaction_push();

@@ -122,8 +122,8 @@ export interface SendDraft {
  */
 export function useConversationMessages(
   conversation: Conversation,
-  messageThreadRef?: RefObject<HTMLDivElement | null>,
-  reactionAcknowledgementEnabled = true,
+  /** 내 메시지의 공감을 확인할 스크롤 영역. 다른 화면에 가려 있으면 넘기지 않는다. */
+  reactionThreadRef?: RefObject<HTMLDivElement | null>,
 ) {
   const queryClient = useQueryClient();
   const conversationId = conversation.id;
@@ -219,10 +219,9 @@ export function useConversationMessages(
         ? [{ id: message.id, changedAt: message.changedAt }]
         : [],
     );
-    const thread = messageThreadRef?.current;
+    const thread = reactionThreadRef?.current;
     if (
       pending.length === 0 ||
-      !reactionAcknowledgementEnabled ||
       !thread ||
       typeof IntersectionObserver === "undefined"
     )
@@ -230,9 +229,10 @@ export function useConversationMessages(
 
     const targets = new Map<Element, (typeof pending)[number]>();
     for (const message of pending) {
-      const row = document.getElementById(`message-${message.id}`);
-      const badge = row?.querySelector("[data-message-reactions]");
-      if (badge && thread.contains(badge)) targets.set(badge, message);
+      const badge = thread.querySelector(
+        `[id="message-${message.id}"] [data-message-reactions]`,
+      );
+      if (badge) targets.set(badge, message);
     }
     if (targets.size === 0) return;
 
@@ -254,7 +254,8 @@ export function useConversationMessages(
       // 대화별 카드를 닫으면 다른 메시지에 아직 못 본 공감 알림까지 없어질 수 있다.
       markMessageReactionsSeen(conversationId, seen).then(
         () => {
-          if (!active) return;
+          // 요청 중에 목록이 바뀌어 effect가 다시 돌았어도 기록은 남긴다. 안 남기면 새 effect가 같은
+          // 버전을 다시 보낸다.
           for (const message of seen) {
             seenReactionVersions.current.set(message.id, message.changedAt);
           }
@@ -285,13 +286,7 @@ export function useConversationMessages(
       observer.disconnect();
       unsubscribe();
     };
-  }, [
-    conversationId,
-    conversation.viewerId,
-    messageThreadRef,
-    messages,
-    reactionAcknowledgementEnabled,
-  ]);
+  }, [conversationId, conversation.viewerId, reactionThreadRef, messages]);
 
   /**
    * 이 메시지의 한 필드 묶음에 대한 새 요청 번호. 응답이 왔을 때 아직 마지막 요청인지 비교한다.
