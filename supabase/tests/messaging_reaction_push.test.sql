@@ -1,7 +1,7 @@
 begin;
 
 create extension if not exists pgtap with schema extensions;
-select plan(16);
+select plan(17);
 
 create temp table profile_ids as
 select
@@ -29,6 +29,10 @@ select results_eq(
 );
 
 set local role authenticated;
+select throws_ok(
+  $$select public.set_message_reaction('d0000000-0000-0000-0000-000000000001', 'care')$$,
+  '22023', 'unsupported message reaction', 'care is limited to posts and comments'
+);
 select public.set_message_reaction('d0000000-0000-0000-0000-000000000001', 'haha');
 select public.set_message_reaction('d0000000-0000-0000-0000-000000000002', 'love');
 reset role;

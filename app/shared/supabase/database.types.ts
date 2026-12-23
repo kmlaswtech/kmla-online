@@ -4222,7 +4222,7 @@ export type Database = {
       post_attachment_status: "pending" | "ready" | "deleted"
       post_identity: "identified" | "anonymous" | "staff"
       post_kind: "group" | "profile"
-      post_reaction: "like" | "love" | "haha" | "wow" | "sad" | "angry"
+      post_reaction: "like" | "love" | "care" | "haha" | "wow" | "sad" | "angry"
       post_visibility: "public" | "private"
       profile_academic_track: "domestic" | "international"
       profile_gender: "male" | "female"
@@ -4437,7 +4437,7 @@ export const Constants = {
       post_attachment_status: ["pending", "ready", "deleted"],
       post_identity: ["identified", "anonymous", "staff"],
       post_kind: ["group", "profile"],
-      post_reaction: ["like", "love", "haha", "wow", "sad", "angry"],
+      post_reaction: ["like", "love", "care", "haha", "wow", "sad", "angry"],
       post_visibility: ["public", "private"],
       profile_academic_track: ["domestic", "international"],
       profile_gender: ["male", "female"],

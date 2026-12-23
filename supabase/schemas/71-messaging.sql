@@ -1376,6 +1376,10 @@ begin
 
   perform private.lock_actionable_message(caller_profile_id, p_message_id);
 
+  if p_reaction::text = 'care' then
+    raise exception 'unsupported message reaction' using errcode = '22023';
+  end if;
+
   if p_reaction is null then
     delete from private.message_reactions as entry
     where entry.message_id = p_message_id

@@ -765,6 +765,7 @@ export function MessageRow({
                 {onSelectReaction ? (
                   <div className="rounded-full bg-popover p-1 text-popover-foreground shadow-md ring-1 ring-foreground/10">
                     <QuickReactionBar
+                      includeCare={false}
                       current={message.myReaction}
                       onSelect={(reaction) => {
                         onSelectReaction(reaction);

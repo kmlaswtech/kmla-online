@@ -4,6 +4,7 @@
 CREATE TYPE "public"."post_reaction" AS ENUM (
     'like',
     'love',
+    'care',
     'haha',
     'wow',
     'sad',

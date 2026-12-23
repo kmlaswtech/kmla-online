@@ -2,7 +2,7 @@ begin;
 
 create extension if not exists pgtap with schema extensions;
 
-select plan(16);
+select plan(17);
 
 -- 시드에는 로그인 가능한 계정이 하나뿐이다. 트랜잭션 안에서만 두 계정을 더 붙인다.
 --   auth1 = 시드 학생(스토리 작성자)
@@ -79,6 +79,11 @@ select lives_ok(
 
 -- 다시 봐도 한 줄이다(아래 'author sees each viewer once').
 select public.mark_story_viewed((select id from story_ids where name = 'seen'));
+
+select throws_ok(
+  $$select public.send_story_reaction((select id from story_ids where name = 'seen'), 'care')$$,
+  '22023', 'unsupported story reaction', 'care is limited to posts and comments'
+);
 
 -- 반응은 여러 번 보낼 수 있고 보낸 순서대로 쌓인다.
 select lives_ok(

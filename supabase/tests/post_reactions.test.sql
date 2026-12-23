@@ -84,14 +84,14 @@ select is(
 select is(
   (
     select my_reaction
-    from public.set_post_reaction('90000000-0000-0000-0000-000000000003', 'love')
+    from public.set_post_reaction('90000000-0000-0000-0000-000000000003', 'care')
   ),
-  'love'::public.post_reaction, 'changing the kind replaces the reaction'
+  'care'::public.post_reaction, 'changing the kind replaces the reaction'
 );
 select is(
   (
     select reaction_count
-    from public.set_post_reaction('90000000-0000-0000-0000-000000000003', 'love')
+    from public.set_post_reaction('90000000-0000-0000-0000-000000000003', 'care')
   ),
   1, 'changing the kind does not add a second reaction'
 );
@@ -236,7 +236,7 @@ set local role authenticated;
 select is(
   (
     select reaction_count
-    from public.set_comment_reaction('a0000000-0000-0000-0000-000000000007', 'wow')
+    from public.set_comment_reaction('a0000000-0000-0000-0000-000000000007', 'care')
   ),
   1, 'members can react to a comment'
 );

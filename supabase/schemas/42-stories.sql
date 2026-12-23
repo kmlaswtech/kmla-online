@@ -833,6 +833,10 @@ begin
     raise exception 'cannot react to an own story' using errcode = '42501';
   end if;
 
+  if p_reaction::text = 'care' then
+    raise exception 'unsupported story reaction' using errcode = '22023';
+  end if;
+
   insert into public.story_views (story_id, profile_id)
   values (p_story_id, viewer_id)
   on conflict do nothing;
