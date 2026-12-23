@@ -25,6 +25,7 @@ import type {
   PostReaction,
 } from "~/features/posts/model/types";
 import { ConfirmDialog } from "~/shared/components/confirm-dialog";
+import { RelativeTime } from "~/shared/components/relative-time";
 import { formatAbsoluteTime, formatTimestamp } from "~/shared/lib/time";
 import { cn } from "~/shared/lib/utils";
 import { Badge } from "~/shared/ui/badge";
@@ -214,10 +215,7 @@ export function CommentItem({
                 ·
               </span>
               <span className="flex shrink-0 items-center gap-1 text-xs font-normal text-muted-foreground">
-                {/* 마감 시각까지 댓글을 달아야 하는 글이 있어, 몇 분 늦었는지 가릴 수 있게 상대 시각 대신 초까지 적는다. */}
-                <time dateTime={comment.created_at}>
-                  {formatTimestamp(comment.created_at)}
-                </time>
+                <CommentTime at={comment.created_at} />
                 <CommentEditedMark at={comment.edited_at} />
               </span>
             </div>
@@ -358,6 +356,37 @@ export function CommentItem({
         />
       ) : null}
     </div>
+  );
+}
+
+/**
+ * 댓글을 쓴 시각. 마감 시각까지 댓글을 달아야 하는 글이 있어 몇 분 늦었는지 가릴 수 있어야 한다.
+ *
+ * 컴퓨터에서는 초까지 그대로 적는다. 터치 기기는 줄이 좁아 "3시간전"으로 두고, 누르면 초 단위 시각으로
+ * 바꿔 보인다 — 툴팁은 마우스로 머물 때만 뜨므로 손가락으로는 볼 길이 없다.
+ */
+function CommentTime({ at }: { at: string }) {
+  const [exact, setExact] = useState(false);
+  const timestamp = formatTimestamp(at);
+  if (timestamp === null) return null;
+
+  return (
+    <>
+      <time dateTime={at} className="hidden desktop-pointer:inline">
+        {timestamp}
+      </time>
+      <button
+        type="button"
+        className="desktop-pointer:hidden"
+        onClick={() => setExact((shown) => !shown)}
+      >
+        {exact ? (
+          <time dateTime={at}>{timestamp}</time>
+        ) : (
+          <RelativeTime value={at} />
+        )}
+      </button>
+    </>
   );
 }
 
