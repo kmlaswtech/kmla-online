@@ -1782,6 +1782,7 @@ function MessageActions({
           className="left-1/2 mb-2 -translate-x-1/2"
         >
           <QuickReactionBar
+            includeCare={false}
             current={message.myReaction}
             onSelect={(reaction) => {
               setReactionOpen(false);

@@ -1,7 +1,13 @@
 begin;
 
 create extension if not exists pgtap with schema extensions;
-select plan(12);
+select plan(13);
+
+select is(
+  enum_range(null::public.post_reaction)::text,
+  '{like,love,care,haha,wow,sad,angry}',
+  'reaction order matches the quick reaction bar'
+);
 
 -- 이 파일은 반응 테이블의 경계만 본다. 반응 RPC들의 grant는 `post_reactions`가 실제로
 -- 호출해 보며 증명하므로 여기서 다시 나열하지 않는다 — 같은 사실을 두 번 적으면 한쪽만

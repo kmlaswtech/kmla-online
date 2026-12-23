@@ -14,7 +14,7 @@ import { toast } from "~/shared/lib/toast";
 
 import { ReactionEmoji } from "~/features/posts/components/reaction/reaction-emoji";
 import {
-  REACTION_TYPES,
+  COMMON_REACTION_TYPES,
   reactionAssetPath,
 } from "~/features/posts/model/reactions";
 import type { PostReaction } from "~/features/posts/model/types";
@@ -49,7 +49,7 @@ const REACTING_HOLD_MS = 1_500;
  * 레일이 그려질 때 한 번 부른다.
  */
 export function preloadStoryReactions() {
-  for (const type of REACTION_TYPES) {
+  for (const type of COMMON_REACTION_TYPES) {
     const image = new Image();
     image.src = reactionAssetPath(type.key);
   }
@@ -127,7 +127,7 @@ export function StoryReactionBar({
       {
         key,
         reaction,
-        left: ((index + 0.5) / REACTION_TYPES.length) * 100,
+        left: ((index + 0.5) / COMMON_REACTION_TYPES.length) * 100,
       },
     ]);
   }
@@ -146,7 +146,7 @@ export function StoryReactionBar({
       // 계속 멈춰 있으므로 벗어날 때도 놓아 준다.
       onPointerLeave={release}
     >
-      {REACTION_TYPES.map((type, index) => (
+      {COMMON_REACTION_TYPES.map((type, index) => (
         <button
           key={type.key}
           type="button"
@@ -570,7 +570,7 @@ export function StoryViewersPanel({
 
 function StoryViewerRow({ viewer }: { viewer: StoryViewerEntry }) {
   const summaryId = useId();
-  const tally = REACTION_TYPES.map((type) => ({
+  const tally = COMMON_REACTION_TYPES.map((type) => ({
     ...type,
     count: viewer.reactions.filter((reaction) => reaction === type.key).length,
   })).filter((type) => type.count > 0);

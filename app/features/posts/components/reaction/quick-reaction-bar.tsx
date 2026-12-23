@@ -1,7 +1,10 @@
-import type { ReactNode } from "react";
+import { useLayoutEffect, useRef, type ReactNode } from "react";
 
 import { ReactionEmoji } from "~/features/posts/components/reaction/reaction-emoji";
-import { REACTION_TYPES } from "~/features/posts/model/reactions";
+import {
+  COMMON_REACTION_TYPES,
+  REACTION_TYPES,
+} from "~/features/posts/model/reactions";
 import type { PostReaction } from "~/features/posts/model/types";
 import { cn } from "~/shared/lib/utils";
 
@@ -12,13 +15,21 @@ import { cn } from "~/shared/lib/utils";
 export function QuickReactionBar({
   current,
   onSelect,
+  includeCare = true,
 }: {
   current?: PostReaction | null;
+  includeCare?: boolean;
   onSelect: (reaction: PostReaction) => void;
 }) {
+  const types = includeCare ? REACTION_TYPES : COMMON_REACTION_TYPES;
   return (
-    <div className="flex flex-nowrap items-center gap-1">
-      {REACTION_TYPES.map((type, index) => {
+    <div
+      className={cn(
+        "flex flex-nowrap items-center",
+        includeCare ? "gap-0.5 min-[400px]:gap-1" : "gap-1",
+      )}
+    >
+      {types.map((type, index) => {
         const chosen = current === type.key;
         const label = chosen ? `${type.label} 취소` : type.label;
         return (
@@ -39,7 +50,8 @@ export function QuickReactionBar({
               aria-label={`${type.label} 반응 ${chosen ? "취소" : "남기기"}`}
               aria-pressed={chosen}
               className={cn(
-                "flex size-10 shrink-0 origin-bottom items-center justify-center rounded-full text-2xl transition-[transform,background-color] duration-300 ease-[cubic-bezier(0.34,1.56,0.64,1)] [-webkit-touch-callout:none] hover:-translate-y-0.5 hover:scale-125 focus-visible:-translate-y-1.5 focus-visible:scale-125 focus-visible:outline-none",
+                "flex shrink-0 origin-bottom items-center justify-center rounded-full text-2xl transition-[transform,background-color] duration-300 ease-[cubic-bezier(0.34,1.56,0.64,1)] [-webkit-touch-callout:none] hover:-translate-y-0.5 hover:scale-125 focus-visible:-translate-y-1.5 focus-visible:scale-125 focus-visible:outline-none",
+                includeCare ? "size-9 min-[400px]:size-10" : "size-10",
                 // 말풍선 바탕(`bg-popover`)과 붙어 보이지 않게 회색보다 한 단계 짙은 브랜드 색을 연하게 깐다.
                 chosen && "bg-primary/10",
               )}
@@ -70,6 +82,27 @@ export function ReactionPickerSurface({
   className?: string;
   children: ReactNode;
 }) {
+  const surfaceRef = useRef<HTMLDivElement>(null);
+
+  useLayoutEffect(() => {
+    const surface = surfaceRef.current;
+    if (!surface) return;
+
+    const fitViewport = () => {
+      surface.style.marginLeft = "";
+      const { left, right } = surface.getBoundingClientRect();
+      const offset = Math.max(
+        8 - left,
+        Math.min(0, window.innerWidth - 8 - right),
+      );
+      surface.style.marginLeft = `${offset}px`;
+    };
+
+    fitViewport();
+    window.addEventListener("resize", fitViewport);
+    return () => window.removeEventListener("resize", fitViewport);
+  }, []);
+
   return (
     <>
       {modal ? (
@@ -81,6 +114,7 @@ export function ReactionPickerSurface({
         />
       ) : null}
       <div
+        ref={surfaceRef}
         className={cn(
           "absolute bottom-full left-0 z-50 rounded-full border bg-popover p-1 shadow-md",
           className,

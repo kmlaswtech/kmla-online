@@ -3,8 +3,10 @@ import { describe, expect, it } from "vitest";
 import {
   applyReactionLocally,
   DEFAULT_REACTION,
+  COMMON_REACTION_TYPES,
   REACTION_TYPES,
   reactionAssetPath,
+  reactionLabel,
 } from "~/features/posts/model/reactions";
 import type { ReactionSummary } from "~/features/posts/model/types";
 
@@ -22,6 +24,18 @@ describe("reaction types", () => {
     expect(REACTION_TYPES.map((type) => type.key)).toEqual([
       "like",
       "love",
+      "care",
+      "haha",
+      "wow",
+      "sad",
+      "angry",
+    ]);
+  });
+
+  it("keeps the existing six reactions for messages and stories", () => {
+    expect(COMMON_REACTION_TYPES.map((type) => type.key)).toEqual([
+      "like",
+      "love",
       "haha",
       "wow",
       "sad",
@@ -33,6 +47,8 @@ describe("reaction types", () => {
   // 반응만 빈칸이 된다(`docs/CONTENT_FORMATTING.md` §8.2).
   it("serves reaction graphics from this origin", () => {
     expect(reactionAssetPath(DEFAULT_REACTION)).toMatch(/^\/twemoji\//);
+    expect(reactionAssetPath("care")).toBe("/reactions/care.svg");
+    expect(reactionLabel("care")).toBe("힘내요");
   });
 });
 
