@@ -77,6 +77,23 @@ describe("formatLastMessagePreview", () => {
     ).toBe("");
   });
 
+  it("스토리 답장의 목록과 인용에는 답장 본문만 표시한다", () => {
+    const body = `좋은 사진!\n\n${ORIGIN}/?story=123`;
+    const replied = conversation({
+      lastMessage: { senderId: "seo", body, sentAt: "2026-08-28" },
+    });
+    expect(formatLastMessagePreview(replied, ORIGIN)).toBe(
+      "박서현: 좋은 사진!",
+    );
+    expect(formatReplyPreview({ body }, ORIGIN)).toBe("좋은 사진!");
+    expect(
+      formatReplyPreview(
+        { body: `사진\n\nhttps://other.example/?story=123` },
+        ORIGIN,
+      ),
+    ).toBe("사진\n\nhttps://other.example/?story=123");
+  });
+
   it("게시물 링크 하나뿐인 메시지는 링크 대신 `게시물`로 부른다", () => {
     const body = `${ORIGIN}/groups/band/posts/6f1c2a4e-8b3d-4c5e-9a7f-0123456789ab`;
     const shared = conversation({

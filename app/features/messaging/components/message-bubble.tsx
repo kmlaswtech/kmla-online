@@ -17,6 +17,8 @@ import type {
 } from "~/features/messaging/model/types";
 import { PostPreviewCard } from "~/features/posts/components/post-preview-card";
 import { ReactionEmoji } from "~/features/posts/components/reaction/reaction-emoji";
+import { StoryReplyPreview } from "~/features/stories/components/story-reply-preview";
+import { storyReplyOf } from "~/features/stories/model/reply";
 import { ContentLink } from "~/shared/components/content-link";
 import { inAppPath } from "~/shared/lib/in-app-link";
 import { useShrinkWrap } from "~/shared/hooks/use-shrink-wrap";
@@ -54,17 +56,21 @@ export function MessageBubble({
   const reactions = new Map(
     message.reactions?.map(({ reaction, count }) => [reaction, count]) ?? [],
   );
-  const messageBody = message.deleted ? "삭제된 메시지입니다" : message.body;
-  const emojiGraphemes = getEmojiOnlyMessageGraphemes(messageBody);
+  const attachments = message.deleted ? [] : (message.attachments ?? []);
+  // 스토리 답장과 게시물 공유는 첨부가 없는 메시지에서 같은 경로로 판정한다.
+  const previewMessage = { ...message, attachmentKind: attachments[0]?.kind };
+  const storyReply = storyReplyOf(previewMessage, window.location.origin);
+  const messageBody = message.deleted
+    ? "삭제된 메시지입니다"
+    : (storyReply?.text ?? message.body);
+  const emojiGraphemes = storyReply
+    ? null
+    : getEmojiOnlyMessageGraphemes(messageBody);
   const isEmojiOnly = emojiGraphemes !== null;
   const hasReactions = showReactions && reactions.size > 0;
-  const attachments = message.deleted ? [] : (message.attachments ?? []);
   // 게시물 링크 하나뿐인 메시지는 글자 버블 대신 게시물 카드로 그린다(기능 명세 §13.21). 판정은 대화
   // 목록·답장 인용과 같은 `sharedPostOf` 하나다.
-  const sharedPost = sharedPostOf(
-    { ...message, attachmentKind: attachments[0]?.kind },
-    window.location.origin,
-  );
+  const sharedPost = sharedPostOf(previewMessage, window.location.origin);
   // 첨부만 있는 메시지는 글자 버블 없이 첨부만 그린다.
   const hasText =
     !sharedPost &&
@@ -142,7 +148,10 @@ export function MessageBubble({
     above: !startsGroup || hasAttachments || Boolean(replyQuote),
     below: !endsGroup,
   };
-  const textJoin = { above: !startsGroup || hasAttachments, below: !endsGroup };
+  const textJoin = {
+    above: !storyReply && (!startsGroup || hasAttachments),
+    below: !endsGroup,
+  };
   const reactionCount = [...reactions.values()].reduce(
     (total, count) => total + count,
     0,
@@ -163,6 +172,8 @@ export function MessageBubble({
         data-slot="message-bubble"
         className={cn(
           "relative w-fit max-w-full min-w-0",
+          storyReply &&
+            cn("flex flex-col", isOwn ? "items-end" : "items-start"),
           highlighted &&
             (isEmojiOnly
               ? "rounded-full"
@@ -216,6 +227,14 @@ export function MessageBubble({
             ) : null}
           </>
         ) : null}
+        {storyReply ? (
+          <StoryReplyPreview
+            key={storyReply.storyId}
+            storyId={storyReply.storyId}
+            path={storyReply.path}
+            isOwn={isOwn}
+          />
+        ) : null}
         {hasText ? (
           <div
             ref={textBoxRef}
@@ -223,7 +242,8 @@ export function MessageBubble({
             className={cn(
               // 줄여 둔 폭이 남은 채 창이 좁아지는 식으로 쓸 수 있는 폭이 줄어도 버블 밖으로
               // 넘치지 않게 막는다. 넘치면 대화 영역에 가로 스크롤이 생긴다.
-              "w-full max-w-full",
+              "max-w-full",
+              storyReply ? "w-fit" : "w-full",
               hasAttachments && "mt-0.5",
               isEmojiOnly
                 ? "px-1 py-0.5 text-5xl leading-none"

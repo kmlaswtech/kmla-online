@@ -21,6 +21,7 @@ import { toast } from "~/shared/lib/toast";
 
 import {
   StoryCaption,
+  StoryFace,
   StoryLinkPill,
   StoryPhotoBackdrop,
 } from "~/features/stories/components/story-canvas";
@@ -1195,49 +1196,6 @@ export function StoryViewer({
         ) : null}
       </DialogContent>
     </Dialog>
-  );
-}
-
-/**
- * 옆으로 쓸 때 양옆에 깔아 두는 이웃 작성자의 첫 장. 보기만 하는 그림이라 레일이 이미 받아 둔
- * 축소본과 글, 링크만 그린다. 넘어가면 같은 모양의 실제 장이 그 자리를 이어받는다.
- */
-function StoryFace({ story }: { story: StoryItem }) {
-  return (
-    <div
-      className={cn(
-        "@container absolute inset-0 overflow-hidden",
-        story.background ? STORY_BACKGROUNDS[story.background] : "bg-black",
-      )}
-    >
-      {story.thumbnailUrl ? (
-        <>
-          <StoryPhotoBackdrop src={story.thumbnailUrl} />
-          <img
-            src={story.thumbnailUrl}
-            crossOrigin="anonymous"
-            alt=""
-            className="absolute inset-0 size-full object-contain"
-            draggable={false}
-          />
-        </>
-      ) : null}
-      {story.content ? (
-        <StoryCaption
-          text={story.content}
-          overlay={story.imagePath !== null}
-          hasLink={story.linkUrl !== null}
-          placement={story.layout?.text}
-        />
-      ) : null}
-      {story.linkUrl ? (
-        <StoryLinkPill
-          url={story.linkUrl}
-          interactive={false}
-          placement={story.layout?.link}
-        />
-      ) : null}
-    </div>
   );
 }
 
