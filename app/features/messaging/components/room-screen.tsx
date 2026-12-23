@@ -63,6 +63,7 @@ import {
 import { useMentionSuggestions } from "~/features/messaging/hooks/use-mention-suggestions";
 import { useConversationNotificationLevel } from "~/features/messaging/hooks/use-conversation-notification-level";
 import { useRoomOverlayParam } from "~/features/messaging/hooks/use-room-overlay-param";
+import { useImageViewerOpen } from "~/shared/hooks/use-image-viewer-param";
 import { useTypingSignals } from "~/features/messaging/hooks/use-typing-signals";
 import type { RoomEntryState } from "~/features/messaging/hooks/use-room-entry";
 import {
@@ -246,6 +247,7 @@ export function RoomScreen({
   const location = useLocation();
   const navigate = useNavigate();
   const overlay = roomOverlay.overlay;
+  const imageViewerOpen = useImageViewerOpen();
   const compactDetailsOpen = roomOverlay.detailsShown;
   const searchOpen = overlay?.kind === "search";
   const pinnedDialogOpen = overlay?.kind === "pinned";
@@ -273,7 +275,8 @@ export function RoomScreen({
     removeMany,
   } = useConversationMessages(
     conversation,
-    overlay ? undefined : messageThreadRef,
+    // 사진 뷰어는 대화 오버레이가 아니지만 대화를 덮는다.
+    overlay || imageViewerOpen ? undefined : messageThreadRef,
   );
   const typing = useTypingSignals(
     conversation.id,
