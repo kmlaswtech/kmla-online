@@ -25,8 +25,7 @@ import type {
   PostReaction,
 } from "~/features/posts/model/types";
 import { ConfirmDialog } from "~/shared/components/confirm-dialog";
-import { RelativeTime } from "~/shared/components/relative-time";
-import { formatAbsoluteTime } from "~/shared/lib/time";
+import { formatAbsoluteTime, formatTimestamp } from "~/shared/lib/time";
 import { cn } from "~/shared/lib/utils";
 import { Badge } from "~/shared/ui/badge";
 import { Button } from "~/shared/ui/button";
@@ -215,7 +214,10 @@ export function CommentItem({
                 ·
               </span>
               <span className="flex shrink-0 items-center gap-1 text-xs font-normal text-muted-foreground">
-                <RelativeTime value={comment.created_at} />
+                {/* 마감 시각까지 댓글을 달아야 하는 글이 있어, 몇 분 늦었는지 가릴 수 있게 상대 시각 대신 초까지 적는다. */}
+                <time dateTime={comment.created_at}>
+                  {formatTimestamp(comment.created_at)}
+                </time>
                 <CommentEditedMark at={comment.edited_at} />
               </span>
             </div>
