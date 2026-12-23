@@ -1,18 +1,40 @@
+import { useState } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-const { listPostPreviews } = vi.hoisted(() => ({
+const { listPostPreviews, listActiveStories } = vi.hoisted(() => ({
   listPostPreviews: vi.fn(),
+  listActiveStories: vi.fn(),
 }));
 
 vi.mock("~/features/posts/data/queries", () => ({ listPostPreviews }));
+vi.mock("~/features/stories/data/queries", () => ({ listActiveStories }));
 
 import { MessageBubble } from "~/features/messaging/components/message-bubble";
 import { formatMessageTime } from "~/features/messaging/model/message-time";
 import type { ConversationMessage } from "~/features/messaging/model/types";
-import { renderRoute, screen } from "../../../router";
+import { storyKeys } from "~/features/stories/data/cache";
+import type { StoryItem } from "~/features/stories/data/queries";
+import { act, renderRoute, screen, waitFor } from "../../../router";
 
 const POST_ID = "6f1c2a4e-8b3d-4c5e-9a7f-0123456789ab";
 const PATH = `/groups/band/posts/${POST_ID}`;
+
+function photoStory(): StoryItem {
+  return {
+    id: 123,
+    pubId: "story-author",
+    name: "작성자",
+    avatarUrl: null,
+    content: "오늘의 풍경",
+    background: null,
+    imagePath: "story.jpg",
+    thumbnailUrl: "https://signed.example/story-thumb.jpg",
+    linkUrl: null,
+    layout: null,
+    audience: "everyone",
+    publishedAt: new Date().toISOString(),
+  };
+}
 
 function sharedMessage(
   overrides: Partial<ConversationMessage> = {},
@@ -28,6 +50,7 @@ function sharedMessage(
 }
 
 beforeEach(() => {
+  listActiveStories.mockReset().mockResolvedValue([]);
   listPostPreviews.mockReset().mockResolvedValue(
     new Map([
       [
@@ -48,6 +71,119 @@ beforeEach(() => {
 });
 
 describe("MessageBubble links", () => {
+  it("draws the story preview separately above the reply bubble", async () => {
+    listActiveStories.mockResolvedValue([photoStory()]);
+    renderRoute(() => (
+      <MessageBubble
+        message={sharedMessage({
+          body: `좋은 사진!\n\n${window.location.origin}/?story=123`,
+        })}
+        isOwn={false}
+      />
+    ));
+
+    const preview = await screen.findByRole("link", { name: "스토리 보기" });
+    expect(preview).toHaveAttribute("href", "/?story=123");
+    await waitFor(() =>
+      expect(
+        preview.querySelector(
+          'img[src="https://signed.example/story-thumb.jpg"]',
+        ),
+      ).toBeInTheDocument(),
+    );
+    const reply = screen
+      .getByText("좋은 사진!")
+      .closest('[data-slot="message-bubble-text"]');
+    expect(reply).not.toContainElement(preview);
+    expect(reply).not.toHaveTextContent("스토리 보기");
+    expect(screen.getByText("스토리 답장")).toBeInTheDocument();
+  });
+
+  it("refreshes a previously cached list that does not contain a new story reply", async () => {
+    let finishRefresh!: (stories: StoryItem[]) => void;
+    listActiveStories.mockImplementationOnce(
+      () =>
+        new Promise<StoryItem[]>((resolve) => {
+          finishRefresh = resolve;
+        }),
+    );
+    const { queryClient, user } = renderRoute(() => {
+      const [visible, setVisible] = useState(false);
+      return visible ? (
+        <MessageBubble
+          message={sharedMessage({
+            body: `좋은 사진!\n\n${window.location.origin}/?story=123`,
+          })}
+          isOwn
+        />
+      ) : (
+        <button onClick={() => setVisible(true)}>답장 보기</button>
+      );
+    });
+    queryClient.setQueryData(storyKeys.active(), []);
+    await user.click(screen.getByRole("button", { name: "답장 보기" }));
+
+    await waitFor(() => expect(listActiveStories).toHaveBeenCalledOnce());
+    const checking = await screen.findByText("스토리 확인 중");
+    expect(checking.closest("a")).toHaveClass("w-fit");
+    expect(screen.queryByText("볼 수 없는 스토리")).not.toBeInTheDocument();
+    await act(async () => {
+      finishRefresh([photoStory()]);
+      await Promise.resolve();
+    });
+    await waitFor(() =>
+      expect(
+        screen.getByRole("link", { name: "스토리 보기" }).querySelector("img"),
+      ).toBeInTheDocument(),
+    );
+    expect(screen.queryByText("볼 수 없는 스토리")).not.toBeInTheDocument();
+  });
+
+  it("keeps the reply readable when the story has expired", async () => {
+    renderRoute(() => (
+      <MessageBubble
+        message={sharedMessage({
+          body: `이거 웃기다\n\n${window.location.origin}/?story=456`,
+        })}
+        isOwn
+      />
+    ));
+    expect(await screen.findByText("볼 수 없는 스토리")).toBeInTheDocument();
+    expect(screen.getByText("이거 웃기다")).toBeInTheDocument();
+  });
+
+  it("keeps an already unavailable story compact during a shared background refresh", async () => {
+    const { queryClient } = renderRoute(() => (
+      <MessageBubble
+        message={sharedMessage({
+          body: `늦게 봤다\n\n${window.location.origin}/?story=456`,
+        })}
+        isOwn
+      />
+    ));
+    const unavailable = await screen.findByText("볼 수 없는 스토리");
+    const card = unavailable.closest("a");
+    expect(card).toHaveClass("w-fit");
+
+    let finishRefresh!: (stories: StoryItem[]) => void;
+    listActiveStories.mockImplementationOnce(
+      () =>
+        new Promise<StoryItem[]>((resolve) => {
+          finishRefresh = resolve;
+        }),
+    );
+    act(() => {
+      void queryClient.invalidateQueries({ queryKey: storyKeys.active() });
+    });
+    await waitFor(() => expect(listActiveStories).toHaveBeenCalledTimes(2));
+    expect(screen.getByText("볼 수 없는 스토리")).toBeInTheDocument();
+    expect(card).toHaveClass("w-fit");
+    await act(async () => {
+      finishRefresh([]);
+      await Promise.resolve();
+    });
+  });
+
   it("keeps a link to the app in the same tab and opens others in a new tab", () => {
     renderRoute(() => (
       <MessageBubble

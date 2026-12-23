@@ -1,8 +1,10 @@
 import { LinkIcon } from "lucide-react";
 import type { CSSProperties } from "react";
 
+import type { StoryItem } from "~/features/stories/data/queries";
 import {
   getStoryLinkLabel,
+  STORY_BACKGROUNDS,
   type StoryPlacement,
 } from "~/features/stories/model/story";
 import { ContentLink } from "~/shared/components/content-link";
@@ -162,5 +164,47 @@ export function StoryLinkPill({
     >
       <StoryLinkPillContent url={url} />
     </ContentLink>
+  );
+}
+
+/**
+ * 스토리의 축소본과 글, 링크를 원래 배치로 그리는 비대화형 미리보기.
+ */
+export function StoryFace({ story }: { story: StoryItem }) {
+  return (
+    <div
+      className={cn(
+        "@container absolute inset-0 overflow-hidden",
+        story.background ? STORY_BACKGROUNDS[story.background] : "bg-black",
+      )}
+    >
+      {story.thumbnailUrl ? (
+        <>
+          <StoryPhotoBackdrop src={story.thumbnailUrl} />
+          <img
+            src={story.thumbnailUrl}
+            crossOrigin="anonymous"
+            alt=""
+            className="absolute inset-0 size-full object-contain"
+            draggable={false}
+          />
+        </>
+      ) : null}
+      {story.content ? (
+        <StoryCaption
+          text={story.content}
+          overlay={story.imagePath !== null}
+          hasLink={story.linkUrl !== null}
+          placement={story.layout?.text}
+        />
+      ) : null}
+      {story.linkUrl ? (
+        <StoryLinkPill
+          url={story.linkUrl}
+          interactive={false}
+          placement={story.layout?.link}
+        />
+      ) : null}
+    </div>
   );
 }

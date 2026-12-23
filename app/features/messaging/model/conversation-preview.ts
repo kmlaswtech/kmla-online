@@ -5,6 +5,7 @@ import type {
   MessageAttachmentKind,
 } from "~/features/messaging/model/types";
 import { mentionPlainText } from "~/features/posts/model/mentions";
+import { storyReplyOf } from "~/features/stories/model/reply";
 
 /** 답장 인용에 담는 원문 길이. 서버 `private.message_rows`의 `reply_body`와 같다. */
 export const REPLY_PREVIEW_LENGTH = 200;
@@ -64,6 +65,8 @@ function previewBody(
   origin: string,
 ): string {
   if (sharedPostOf(message, origin)) return "게시물";
+  const storyReply = storyReplyOf(message, origin);
+  if (storyReply) return mentionPlainText(storyReply.text);
   // 서버가 준 미리보기는 이미 글자지만, 화면이 방금 만든 미리보기는 원문일 수 있다.
   return (
     mentionPlainText(message.body) ||

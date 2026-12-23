@@ -77,6 +77,15 @@ export function StoryReactionBar({
   const nextKeyRef = useRef(0);
   const holdTimerRef = useRef<number | null>(null);
   const onActiveChangeRef = useRef(onActiveChange);
+  const stripRef = useRef<HTMLDivElement>(null);
+  const dragRef = useRef<{
+    x: number;
+    scrollLeft: number;
+    moved: boolean;
+  } | null>(null);
+  const draggedRef = useRef(false);
+  const pressedRef = useRef(false);
+  const touchingRef = useRef(false);
 
   useEffect(() => {
     onActiveChangeRef.current = onActiveChange;
@@ -91,6 +100,7 @@ export function StoryReactionBar({
   }
 
   function release() {
+    if (pressedRef.current || touchingRef.current) return;
     if (holdTimerRef.current !== null) {
       window.clearTimeout(holdTimerRef.current);
     }
@@ -100,17 +110,24 @@ export function StoryReactionBar({
     }, REACTING_HOLD_MS);
   }
 
+  function endPointer() {
+    pressedRef.current = false;
+    dragRef.current = null;
+    release();
+  }
+
   // 장이 바뀌어 줄이 사라지면 붙잡아 둔 것을 놓는다.
   useEffect(
     () => () => {
-      if (holdTimerRef.current === null) return;
-      window.clearTimeout(holdTimerRef.current);
+      if (holdTimerRef.current !== null) {
+        window.clearTimeout(holdTimerRef.current);
+      }
       onActiveChangeRef.current(false);
     },
     [],
   );
 
-  function send(reaction: PostReaction, index: number) {
+  function send(reaction: PostReaction, button: HTMLButtonElement) {
     hold();
     release();
     sendStoryReaction(storyId, reaction).catch((error: unknown) => {
@@ -122,12 +139,17 @@ export function StoryReactionBar({
     });
 
     const key = nextKeyRef.current++;
+    const strip = stripRef.current?.getBoundingClientRect();
+    const item = button.getBoundingClientRect();
+    const left = strip?.width
+      ? ((item.left + item.width / 2 - strip.left) / strip.width) * 100
+      : 50;
     setFloating((items) => [
       ...items,
       {
         key,
         reaction,
-        left: ((index + 0.5) / REACTION_TYPES.length) * 100,
+        left,
       },
     ]);
   }
@@ -137,26 +159,74 @@ export function StoryReactionBar({
   }
 
   return (
-    <div
-      className="relative mx-auto flex w-fit gap-1"
-      onPointerDown={hold}
-      onPointerUp={release}
-      onPointerCancel={release}
-      // 마우스로 누른 채 밖으로 끌어 놓으면 이 줄에는 pointerup이 오지 않는다. 그러면 스토리가
-      // 계속 멈춰 있으므로 벗어날 때도 놓아 준다.
-      onPointerLeave={release}
-    >
-      {REACTION_TYPES.map((type, index) => (
-        <button
-          key={type.key}
-          type="button"
-          aria-label={`${type.label} 보내기`}
-          onClick={() => send(type.key, index)}
-          className="pointer-events-auto flex size-11 items-center justify-center rounded-full text-[1.75rem] transition-transform outline-none focus-visible:ring-2 focus-visible:ring-white active:scale-125"
-        >
-          <ReactionEmoji reaction={type.key} />
-        </button>
-      ))}
+    <div className="relative w-[9.5rem] max-w-[45vw] sm:w-44">
+      <div
+        ref={stripRef}
+        role="group"
+        aria-label="스토리 반응"
+        className="flex w-full touch-pan-x [scrollbar-width:none] items-center overflow-x-auto overscroll-x-contain [&::-webkit-scrollbar]:hidden"
+        onPointerDown={(event) => {
+          hold();
+          pressedRef.current = true;
+          draggedRef.current = false;
+          if (event.pointerType === "mouse" && event.button === 0) {
+            dragRef.current = {
+              x: event.clientX,
+              scrollLeft: event.currentTarget.scrollLeft,
+              moved: false,
+            };
+          }
+        }}
+        onPointerMove={(event) => {
+          const drag = dragRef.current;
+          if (!drag) return;
+          const dx = event.clientX - drag.x;
+          if (!drag.moved && Math.abs(dx) < 6) return;
+          if (!drag.moved) {
+            drag.moved = true;
+            draggedRef.current = true;
+            event.currentTarget.setPointerCapture(event.pointerId);
+          }
+          event.currentTarget.scrollLeft = drag.scrollLeft - dx;
+        }}
+        onPointerUp={endPointer}
+        onPointerCancel={endPointer}
+        onPointerLeave={endPointer}
+        onTouchStart={() => {
+          touchingRef.current = true;
+          hold();
+        }}
+        onTouchEnd={(event) => {
+          touchingRef.current = event.touches.length > 0;
+          release();
+        }}
+        onTouchCancel={() => {
+          touchingRef.current = false;
+          release();
+        }}
+        onScroll={() => {
+          hold();
+          release();
+        }}
+        onClickCapture={(event) => {
+          if (draggedRef.current && event.detail > 0) {
+            event.preventDefault();
+            event.stopPropagation();
+          }
+        }}
+      >
+        {REACTION_TYPES.map((type) => (
+          <button
+            key={type.key}
+            type="button"
+            aria-label={`${type.label} 보내기`}
+            onClick={(event) => send(type.key, event.currentTarget)}
+            className="pointer-events-auto flex size-11 shrink-0 items-center justify-center rounded-full text-[1.75rem] transition-transform outline-none focus-visible:ring-2 focus-visible:ring-white focus-visible:ring-inset active:scale-125"
+          >
+            <ReactionEmoji reaction={type.key} />
+          </button>
+        ))}
+      </div>
       {floating.map((item) => (
         <FloatingReaction
           key={item.key}
