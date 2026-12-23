@@ -336,6 +336,18 @@ export function RoomScreen({
   const [replyTarget, setReplyTarget] = useState<ConversationMessage | null>(
     null,
   );
+  // 보낼 때 답장 대상을 꺼내 쓴다. 글과 첨부를 함께 보내면 먼저 나가는 글이 가져가 첨부에는 붙지 않는다.
+  // 같은 틱의 두 전송은 같은 `replyTarget`을 보므로 꺼낸 것을 ref로 표시한다.
+  const replyTargetRef = useRef(replyTarget);
+  useLayoutEffect(() => {
+    replyTargetRef.current = replyTarget;
+  }, [replyTarget]);
+  function takeReplyTarget() {
+    const target = replyTargetRef.current;
+    replyTargetRef.current = null;
+    setReplyTarget(null);
+    return target;
+  }
   const [editTarget, setEditTarget] = useState<EditTarget | null>(null);
   const messageThreadRef = useRef<HTMLDivElement>(null);
   /** 메시지마다 마지막으로 반응을 바꾼 시각. 짧은 간격의 연타는 버린다. */
@@ -492,9 +504,14 @@ export function RoomScreen({
     }
     const files = staged.map(({ file }) => file);
     setStaged([]);
-    setReplyTarget(null);
+    sendPickedFiles(files);
+  }
+
+  /** 답장 중이면 첫 첨부 메시지가 답장이 된다. */
+  function sendPickedFiles(files: File[]) {
+    const target = takeReplyTarget();
     followingNewMessagesRef.current = true;
-    void sendFiles(files);
+    void sendFiles(files, target ? toReplyTarget(target) : undefined);
   }
 
   // 보내지 못하면 메시지가 목록에 "보내지 못함"으로 남아 다시 보낼 수 있으므로 입력과 답장 대상은
@@ -504,25 +521,16 @@ export function RoomScreen({
     mentionPubIds,
     mentionsEveryone,
   }: PreparedMessageMentions) {
-    const target = replyTarget;
+    const target = takeReplyTarget();
     const id = randomUUID();
     sentMessageId.current = id;
     followingNewMessagesRef.current = true;
-    setReplyTarget(null);
     const sent = await send({
       id,
       body,
       mentionPubIds,
       mentionsEveryone,
-      replyTo: target
-        ? {
-            id: target.id,
-            senderId: target.senderId,
-            body: messagePlainText(target),
-            deleted: target.deleted,
-            attachmentKind: target.attachments?.[0]?.kind ?? null,
-          }
-        : undefined,
+      replyTo: target ? toReplyTarget(target) : undefined,
     });
     return sent;
   }
@@ -748,9 +756,7 @@ export function RoomScreen({
               roomOverlay.open({ kind: "reactions", messageId: message.id })
             }
             onDropFiles={
-              canCompose && !selection && !editTarget && !replyTarget
-                ? stageFiles
-                : undefined
+              canCompose && !selection && !editTarget ? stageFiles : undefined
             }
           />
           {selection ? (
@@ -796,11 +802,7 @@ export function RoomScreen({
               onStageFiles={stageFiles}
               onUnstage={unstage}
               onSendStaged={sendStaged}
-              onSendFiles={(files) => {
-                setReplyTarget(null);
-                followingNewMessagesRef.current = true;
-                void sendFiles(files);
-              }}
+              onSendFiles={sendPickedFiles}
               draftKey={draftKey}
               mentionParticipants={
                 conversation.type === "group" ? conversation.participants : null
@@ -1480,6 +1482,15 @@ function TypingIndicator({
   );
 }
 
+/** 보내는 메시지에 실을 답장 대상. */
+function toReplyTarget(message: ConversationMessage) {
+  return {
+    id: message.id,
+    senderId: message.senderId,
+    ...toReplyPreview(message),
+  };
+}
+
 /** 불러온 메시지를 답장 인용과 같은 모양으로 줄인다. 첨부만 있는 메시지를 첨부 종류로 부르게 한다. 멘션은 지금 이름이다. */
 function toReplyPreview(message: ConversationMessage) {
   return {
@@ -1973,7 +1984,7 @@ function ComposerShell({
   onStageFiles: (files: File[]) => void;
   onUnstage: (id: string) => void;
   onSendStaged: () => void;
-  /** 고른 파일을 보낸다. 답장이나 수정 중에는 첨부할 수 없다(기능 명세 §13.5). */
+  /** 고른 파일을 보낸다. 답장 중이면 첫 첨부 메시지가 답장이 된다. 수정 중에는 첨부할 수 없다. */
   onSendFiles: (files: File[]) => void;
   /** 쓰던 글을 맡겨 둘 자리. 다른 방에 다녀오거나 삭제 모드를 마치고 돌아오면 되살린다. */
   draftKey: string;
@@ -2003,7 +2014,6 @@ function ComposerShell({
   const claimSend = () => claimCooldown(lastSentAt);
   const mediaInput = useRef<HTMLInputElement>(null);
   const fileInput = useRef<HTMLInputElement>(null);
-  const attachDisabled = Boolean(replyTarget ?? editTarget);
   const pickFiles = (input: HTMLInputElement) => {
     const files = [...(input.files ?? [])];
     // 같은 파일을 다시 고를 수 있게 비운다.
@@ -2063,9 +2073,9 @@ function ComposerShell({
     [draft, mentions],
   );
   const hasDraft = prepared.body.trim() !== "";
-  // 수정 중에는 첨부를 쌓지 않는다. 고칠 수 있는 메시지는 본문뿐이다. 답장에도 첨부하지 않는다
-  // (기능 명세 §13.5). 쌓아 둔 첨부는 그동안 숨겨 두었다가 끝나면 다시 보인다.
-  const canStage = !editTarget && !replyTarget;
+  // 수정 중에는 첨부를 쌓지 않는다. 고칠 수 있는 메시지는 본문뿐이다. 쌓아 둔 첨부는 그동안 숨겨
+  // 두었다가 끝나면 다시 보인다.
+  const canStage = !editTarget;
   const hasStaged = canStage && staged.length > 0;
   // 사진뿐 아니라 탐색기·Finder에서 복사한 파일도 끌어 놓기와 같은 경로로 쌓는다.
   const stagePastedFiles = (event: {
@@ -2321,7 +2331,7 @@ function ComposerShell({
             size="icon"
             className="mb-0.5 rounded-full"
             aria-label="파일 보내기"
-            disabled={attachDisabled}
+            disabled={!canStage}
             onClick={() => fileInput.current?.click()}
           >
             <PaperclipIcon aria-hidden className="size-5" />
@@ -2331,7 +2341,7 @@ function ComposerShell({
             size="icon"
             className="mb-0.5 rounded-full"
             aria-label="사진 보내기"
-            disabled={attachDisabled}
+            disabled={!canStage}
             onClick={() => mediaInput.current?.click()}
           >
             <ImageIcon aria-hidden className="size-5" />
