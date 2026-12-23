@@ -7,7 +7,7 @@ import {
   useQuery,
   useQueryClient,
 } from "@tanstack/react-query";
-import { useEffect, useMemo, useRef } from "react";
+import { useEffect, useMemo, useRef, type RefObject } from "react";
 import { randomUUID } from "~/shared/lib/random-uuid";
 import { toast } from "~/shared/lib/toast";
 import {
@@ -32,6 +32,7 @@ import {
   deleteMessages,
   editMessage,
   markConversationRead,
+  markMessageReactionsSeen,
   sendMessage,
   setMessagePinned,
   setMessageReaction,
@@ -119,7 +120,11 @@ export interface SendDraft {
  * 내 변경은 먼저 그리고 정본으로 덮으며, 실패하면 되돌린다. 같은 메시지에 요청이 겹치면 마지막
  * 요청만 결과를 반영한다. 먼저 보낸 요청의 응답이나 되돌림이 나중 선택을 덮지 않게 하기 위해서다.
  */
-export function useConversationMessages(conversation: Conversation) {
+export function useConversationMessages(
+  conversation: Conversation,
+  messageThreadRef?: RefObject<HTMLDivElement | null>,
+  reactionAcknowledgementEnabled = true,
+) {
   const queryClient = useQueryClient();
   const conversationId = conversation.id;
   // loader가 cache를 이미 채운 경우에는 쓰이지 않는다. cache가 비었을 때(테스트 등)의 시작값이다.
@@ -148,6 +153,7 @@ export function useConversationMessages(conversation: Conversation) {
     [pagesQuery.data],
   );
   const latestRequest = useRef(new Map<string, number>());
+  const seenReactionVersions = useRef(new Map<string, string>());
   /** 첨부 메시지의 원본 파일과 정규화한 결과. 다시 보낼 때 다시 고르지 않게 한다. */
   const attachmentFiles = useRef(new Map<string, File[]>());
   const preparedAttachments = useRef(new Map<string, PreparedAttachment[]>());
@@ -199,6 +205,93 @@ export function useConversationMessages(conversation: Conversation) {
     mark();
     return unsubscribe;
   }, [conversationId, unreadLatestId, queryClient]);
+
+  // 이미 읽은 내 메시지의 공감도 새 활동이다. 실제로 보고 있는 창에서 서버가 내려 준 버전만
+  // 확인해, 아직 불러오지 않은 새 공감 Push까지 거두지 않도록 한다.
+  useEffect(() => {
+    const pending = messages.flatMap((message) =>
+      message.senderId === conversation.viewerId &&
+      message.changedAt &&
+      message.reactions?.some(
+        ({ reaction, count }) => reaction !== message.myReaction || count > 1,
+      ) &&
+      seenReactionVersions.current.get(message.id) !== message.changedAt
+        ? [{ id: message.id, changedAt: message.changedAt }]
+        : [],
+    );
+    const thread = messageThreadRef?.current;
+    if (
+      pending.length === 0 ||
+      !reactionAcknowledgementEnabled ||
+      !thread ||
+      typeof IntersectionObserver === "undefined"
+    )
+      return;
+
+    const targets = new Map<Element, (typeof pending)[number]>();
+    for (const message of pending) {
+      const row = document.getElementById(`message-${message.id}`);
+      const badge = row?.querySelector("[data-message-reactions]");
+      if (badge && thread.contains(badge)) targets.set(badge, message);
+    }
+    if (targets.size === 0) return;
+
+    const visible = new Set<Element>();
+    let inFlight = false;
+    let active = true;
+    const mark = () => {
+      if (!active || inFlight || !isUserPresent()) return;
+      const seen = [...visible].flatMap((element) => {
+        const message = targets.get(element);
+        return message &&
+          seenReactionVersions.current.get(message.id) !== message.changedAt
+          ? [message]
+          : [];
+      });
+      if (seen.length === 0) return;
+
+      inFlight = true;
+      // 대화별 카드를 닫으면 다른 메시지에 아직 못 본 공감 알림까지 없어질 수 있다.
+      markMessageReactionsSeen(conversationId, seen).then(
+        () => {
+          if (!active) return;
+          for (const message of seen) {
+            seenReactionVersions.current.set(message.id, message.changedAt);
+          }
+          inFlight = false;
+          mark();
+        },
+        () => {
+          inFlight = false;
+        },
+      );
+    };
+    const observer = new IntersectionObserver(
+      (entries) => {
+        for (const entry of entries) {
+          if (entry.isIntersecting && entry.intersectionRatio >= 0.5)
+            visible.add(entry.target);
+          else visible.delete(entry.target);
+        }
+        mark();
+      },
+      { root: thread, threshold: 0.5 },
+    );
+    for (const element of targets.keys()) observer.observe(element);
+
+    const unsubscribe = onUserPresenceSignal(mark);
+    return () => {
+      active = false;
+      observer.disconnect();
+      unsubscribe();
+    };
+  }, [
+    conversationId,
+    conversation.viewerId,
+    messageThreadRef,
+    messages,
+    reactionAcknowledgementEnabled,
+  ]);
 
   /**
    * 이 메시지의 한 필드 묶음에 대한 새 요청 번호. 응답이 왔을 때 아직 마지막 요청인지 비교한다.

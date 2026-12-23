@@ -6,8 +6,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import * as mutations from "~/features/messaging/data/mutations";
 import * as queries from "~/features/messaging/data/queries";
+import * as pushCards from "~/features/messaging/data/push-cards";
 import { loadConversation } from "~/features/messaging/data/queries";
-import { messagingKeys } from "~/features/messaging/data/cache";
+import { messagingKeys, patchMessage } from "~/features/messaging/data/cache";
 import { useConversationMessages } from "~/features/messaging/hooks/use-conversation-messages";
 import { resetFakeMessaging } from "../fake-api";
 
@@ -108,6 +109,119 @@ describe("useConversationMessages", () => {
       expect(markRead).toHaveBeenCalledWith("student-council", "m9"),
     );
     expect(markRead).toHaveBeenCalledTimes(1);
+  });
+
+  it("현재 창에 보이는 내 메시지 공감만 본 버전까지 확인한다", async () => {
+    const focus = vi.spyOn(document, "hasFocus").mockReturnValue(false);
+    const markSeen = vi.spyOn(mutations, "markMessageReactionsSeen");
+    const closeCards = vi.spyOn(pushCards, "closeMessageNotifications");
+    const loaded = (await loadConversation("student-council"))!;
+    const changedAt = "2026-08-28T15:40:00+09:00";
+    const ownMessage = {
+      id: "own-reaction",
+      senderId: loaded.viewerId,
+      body: "내 메시지",
+      sentAt: "2026-08-28T15:39:00+09:00",
+      changedAt,
+      reactions: [{ reaction: "love" as const, count: 1 }],
+    };
+    const conversation = {
+      ...loaded,
+      messages: [...loaded.messages, ownMessage],
+    };
+    const thread = document.createElement("div");
+    const row = document.createElement("article");
+    row.id = `message-${ownMessage.id}`;
+    const badge = document.createElement("span");
+    badge.setAttribute("data-message-reactions", "");
+    row.append(badge);
+    thread.append(row);
+    document.body.append(thread);
+    const threadRef = { current: thread };
+    let notifyIntersection: IntersectionObserverCallback | undefined;
+    vi.stubGlobal(
+      "IntersectionObserver",
+      class {
+        constructor(callback: IntersectionObserverCallback) {
+          notifyIntersection = callback;
+        }
+        observe = vi.fn();
+        disconnect = vi.fn();
+      },
+    );
+    const show = (visible: boolean) => {
+      act(() =>
+        notifyIntersection?.(
+          [
+            {
+              target: badge,
+              isIntersecting: visible,
+              intersectionRatio: visible ? 1 : 0,
+              boundingClientRect: badge.getBoundingClientRect(),
+              intersectionRect: badge.getBoundingClientRect(),
+              rootBounds: thread.getBoundingClientRect(),
+              time: 0,
+            },
+          ],
+          {} as IntersectionObserver,
+        ),
+      );
+    };
+    const queryClient = new QueryClient();
+    const { unmount } = renderHook(
+      () => useConversationMessages(conversation, threadRef),
+      {
+        wrapper: ({ children }) => (
+          <QueryClientProvider client={queryClient}>
+            {children}
+          </QueryClientProvider>
+        ),
+      },
+    );
+
+    try {
+      show(true);
+      expect(markSeen).not.toHaveBeenCalled();
+      show(false);
+      focus.mockReturnValue(true);
+      act(() => {
+        window.dispatchEvent(new Event("focus"));
+      });
+      expect(markSeen).not.toHaveBeenCalled();
+      const closedBeforeReaction = closeCards.mock.calls.length;
+
+      show(true);
+      await waitFor(() =>
+        expect(markSeen).toHaveBeenCalledWith("student-council", [
+          { id: ownMessage.id, changedAt },
+        ]),
+      );
+      expect(markSeen).toHaveBeenCalledTimes(1);
+
+      const newVersion = "2026-08-28T15:41:00+09:00";
+      const previousObserver = notifyIntersection;
+      act(() => {
+        patchMessage(queryClient, "student-council", ownMessage.id, {
+          changedAt: newVersion,
+          reactions: [{ reaction: "love", count: 2 }],
+        });
+      });
+      await waitFor(() =>
+        expect(notifyIntersection).not.toBe(previousObserver),
+      );
+      show(true);
+      await waitFor(() =>
+        expect(markSeen).toHaveBeenLastCalledWith("student-council", [
+          { id: ownMessage.id, changedAt: newVersion },
+        ]),
+      );
+      expect(markSeen).toHaveBeenCalledTimes(2);
+      expect(closeCards).toHaveBeenCalledTimes(closedBeforeReaction);
+    } finally {
+      unmount();
+      thread.remove();
+      vi.unstubAllGlobals();
+    }
   });
 
   it("같은 반응을 다시 고르면 지우고, 실패하면 직전 반응으로 되돌린다", async () => {

@@ -3404,6 +3404,14 @@ export type Database = {
         Args: { p_group_id: string; p_seen_until?: string }
         Returns: undefined
       }
+      mark_message_reactions_seen: {
+        Args: {
+          p_changed_ats: string[]
+          p_conversation_id: string
+          p_message_ids: string[]
+        }
+        Returns: undefined
+      }
       mark_my_notification_read: {
         Args: { p_notification_id: string }
         Returns: boolean

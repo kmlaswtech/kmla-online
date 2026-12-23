@@ -255,6 +255,7 @@ export function RoomScreen({
   const [highlightedMessageId, setHighlightedMessageId] = useState<
     string | null
   >(null);
+  const messageThreadRef = useRef<HTMLDivElement>(null);
   const {
     messages,
     pinnedMessages,
@@ -270,7 +271,7 @@ export function RoomScreen({
     togglePinned,
     edit,
     removeMany,
-  } = useConversationMessages(conversation);
+  } = useConversationMessages(conversation, messageThreadRef, !overlay);
   const typing = useTypingSignals(
     conversation.id,
     conversation.viewerId,
@@ -337,7 +338,6 @@ export function RoomScreen({
     null,
   );
   const [editTarget, setEditTarget] = useState<EditTarget | null>(null);
-  const messageThreadRef = useRef<HTMLDivElement>(null);
   /** 메시지마다 마지막으로 반응을 바꾼 시각. 짧은 간격의 연타는 버린다. */
   const reactedAt = useRef(new Map<string, number>());
   /** 방금 보낸 메시지. 그 메시지가 화면에 나타날 때 맨 아래로 내린다. */

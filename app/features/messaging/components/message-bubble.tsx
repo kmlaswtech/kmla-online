@@ -269,6 +269,7 @@ export function MessageBubble({
       </div>
       {hasReactions ? (
         <Badge
+          data-message-reactions=""
           render={
             onShowReactions ? (
               <button

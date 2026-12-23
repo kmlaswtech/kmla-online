@@ -25,7 +25,7 @@ export interface Delivery {
   body: string;
   tag: string;
   /** `deleted`면 지운 메시지의 카드를 고쳐 쓰는 Push다. 제목·본문은 카드에 대신 보일 내용이다. */
-  message_event: "deleted" | null;
+  message_event: "deleted" | "reaction" | null;
 }
 
 export interface DeliveryResult {
