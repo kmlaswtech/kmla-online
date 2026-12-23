@@ -299,6 +299,24 @@ Deno.test(
   },
 );
 
+Deno.test("a reaction push uses the existing conversation card", async () => {
+  const { deps, payloads } = dependencies([
+    messageDelivery({
+      message_event: "reaction",
+      body: "회원님의 메시지에 ❤️ 공감했습니다.",
+    }),
+  ]);
+  await createDispatchHandler(deps)(post());
+  assertEquals(payloads[0], {
+    type: "message",
+    conversationId: "66666666-6666-4666-8666-666666666666",
+    messageId: "55555555-5555-4555-8555-555555555555",
+    deliveryId: "11111111-1111-4111-8111-111111111111",
+    title: "홍길동",
+    body: "회원님의 메시지에 ❤️ 공감했습니다.",
+  });
+});
+
 Deno.test(
   "a deleted-message push only marks its type so the worker rewrites the card",
   async () => {

@@ -1344,6 +1344,67 @@ describe("RoomScreen", () => {
     expect(message).toHaveStyle({ transform: "translate3d(0, 0px, 0)" });
   });
 
+  it("상대 메시지가 이동해도 반응 선택 줄은 실제 메시지 바로 위를 유지한다", async () => {
+    vi.useFakeTimers();
+    const conversation = (await loadConversation("student-council"))!;
+    renderRoute(() => <RoomScreen conversation={conversation} />, {
+      path: "/messenger/student-council",
+    });
+    const message = screen
+      .getByText("축제 부스 배치 초안 확인했어요?")
+      .closest("article")!;
+    const viewport = screen
+      .getByRole("region", { name: "학생회 기획부 채팅" })
+      .querySelector(".overflow-y-auto")!;
+    const rowRect = vi.spyOn(message, "getBoundingClientRect");
+    const bubbleRect = vi.spyOn(bubble(message)!, "getBoundingClientRect");
+    rowRect.mockReturnValue(
+      DOMRect.fromRect({ x: 20, y: 600, width: 320, height: 50 }),
+    );
+    bubbleRect.mockReturnValue(
+      DOMRect.fromRect({ x: 48, y: 600, width: 220, height: 50 }),
+    );
+    vi.spyOn(viewport, "getBoundingClientRect").mockReturnValue(
+      DOMRect.fromRect({ x: 0, y: 100, width: 360, height: 600 }),
+    );
+
+    fireEvent.touchStart(message, {
+      touches: [{ clientX: 120, clientY: 600 }],
+    });
+    act(() => void vi.advanceTimersByTime(500));
+    rowRect.mockReturnValue(
+      DOMRect.fromRect({ x: 20, y: 367, width: 320, height: 50 }),
+    );
+    bubbleRect.mockReturnValue(
+      DOMRect.fromRect({ x: 48, y: 367, width: 220, height: 65 }),
+    );
+    fireEvent.transitionEnd(message, { propertyName: "transform" });
+    act(() => void vi.advanceTimersByTime(16));
+
+    const props = positionerSpy.mock.lastCall?.[0];
+    const menuAnchor = props?.anchor;
+    if (
+      !menuAnchor ||
+      typeof menuAnchor !== "object" ||
+      !("getBoundingClientRect" in menuAnchor)
+    )
+      throw new Error("Missing reaction menu anchor");
+
+    // 키보드가 내려가거나 목록이 스크롤되면서 실제 행의 위치가 다시 달라질 수 있다.
+    rowRect.mockReturnValue(
+      DOMRect.fromRect({ x: 20, y: 280, width: 320, height: 50 }),
+    );
+    bubbleRect.mockReturnValue(
+      DOMRect.fromRect({ x: 48, y: 280, width: 220, height: 65 }),
+    );
+    expect(menuAnchor.getBoundingClientRect().top).toBe(280);
+    expect(props?.side).toBe("top");
+    expect(props?.collisionAvoidance).toMatchObject({
+      side: "none",
+      fallbackAxisSide: "none",
+    });
+  });
+
   it("짧거나 이동한 모바일 터치에서는 메시지 작업을 열지 않는다", async () => {
     vi.useFakeTimers();
     const conversation = await loadConversation("student-council");

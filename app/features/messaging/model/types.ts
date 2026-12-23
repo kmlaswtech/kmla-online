@@ -94,7 +94,7 @@ export interface ConversationMessage {
   mentionProfileIds?: string[];
   /** 본문의 `m:0`이 `@모든 사람`인지. 서버가 본문에서 정한다. */
   mentionsEveryone?: boolean;
-  /** 서버에서 이 메시지의 무엇이든 마지막으로 바뀐 시각. 따라잡기의 기준으로만 쓴다. */
+  /** 서버에서 이 메시지의 무엇이든 마지막으로 바뀐 시각. 따라잡기와 확인한 공감의 기준이다. */
   changedAt?: string;
   /** 보내지 못한 내 메시지. 목록에 남겨 같은 ID로 다시 보내거나 지울 수 있게 한다. */
   failed?: boolean;
