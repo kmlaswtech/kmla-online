@@ -37,6 +37,7 @@ export interface MessageContextAction {
 }
 
 interface ContextMenuLayout {
+  contextElement: HTMLElement;
   anchor: { x: number; y: number; width: number; height: number };
   translateY: number;
   constrainedToViewport: boolean;
@@ -118,6 +119,7 @@ function measureContextMenuLayout({
   const translateY = targetCenter - (rowTop + rowHalfHeight);
 
   return {
+    contextElement: bubble,
     anchor: {
       x: bubbleRect.left,
       y: constrainedToViewport
@@ -414,6 +416,7 @@ export function MessageRow({
     if (!contextMenuOpen) return;
 
     const row = rowRef.current;
+    const messageViewport = contextViewportRef?.current;
     const visualViewport = window.visualViewport;
     let animationFrame = 0;
     let revealAnimationFrame = 0;
@@ -438,6 +441,7 @@ export function MessageRow({
         if (!current) return current;
         const anchor = current.anchor;
         if (
+          current.contextElement === next.contextElement &&
           nearlyEqual(anchor.x, next.anchor.x) &&
           nearlyEqual(anchor.y, next.anchor.y) &&
           nearlyEqual(anchor.width, next.anchor.width) &&
@@ -478,6 +482,9 @@ export function MessageRow({
     visualViewport?.addEventListener("resize", scheduleAnchorUpdate);
     visualViewport?.addEventListener("scroll", scheduleAnchorUpdate);
     window.addEventListener("resize", scheduleAnchorUpdate);
+    messageViewport?.addEventListener("scroll", scheduleAnchorUpdate, {
+      passive: true,
+    });
     row?.addEventListener("transitionend", handleTransitionEnd);
     row?.addEventListener("transitioncancel", handleTransitionCancel);
     if (!contextOpenedByTouch) {
@@ -503,6 +510,7 @@ export function MessageRow({
       visualViewport?.removeEventListener("resize", scheduleAnchorUpdate);
       visualViewport?.removeEventListener("scroll", scheduleAnchorUpdate);
       window.removeEventListener("resize", scheduleAnchorUpdate);
+      messageViewport?.removeEventListener("scroll", scheduleAnchorUpdate);
       row?.removeEventListener("transitionend", handleTransitionEnd);
       row?.removeEventListener("transitioncancel", handleTransitionCancel);
     };
@@ -517,7 +525,24 @@ export function MessageRow({
 
   const contextMenuAnchor = contextMenuLayout
     ? {
-        getBoundingClientRect: () => DOMRect.fromRect(contextMenuLayout.anchor),
+        contextElement: contextMenuLayout.contextElement,
+        getBoundingClientRect: () => {
+          const { anchor, contextElement, constrainedToViewport } =
+            contextMenuLayout;
+          const row = rowRef.current;
+          if (constrainedToViewport || !row || !contextElement.isConnected) {
+            return DOMRect.fromRect(anchor);
+          }
+
+          // 키보드가 내려가거나 목록이 스크롤되어도 이동한 메시지의 실제 위치를 따라간다.
+          const { left, width } = contextElement.getBoundingClientRect();
+          return DOMRect.fromRect({
+            ...anchor,
+            x: left,
+            y: row.getBoundingClientRect().top,
+            width,
+          });
+        },
       }
     : null;
 
@@ -711,7 +736,11 @@ export function MessageRow({
             side="top"
             align={isOwn ? "end" : "start"}
             sideOffset={CONTEXT_MENU_SURFACE_GAP}
-            collisionAvoidance={{ align: "shift" }}
+            collisionAvoidance={{
+              side: "none",
+              align: "shift",
+              fallbackAxisSide: "none",
+            }}
             collisionPadding={16}
             className="isolate z-50 outline-none"
           >
