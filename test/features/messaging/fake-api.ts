@@ -174,6 +174,13 @@ export function markConversationRead(
   return Promise.resolve(moved);
 }
 
+export function markMessageReactionsSeen(
+  _conversationId: string,
+  _messages: { id: string; changedAt: string }[],
+): Promise<void> {
+  return Promise.resolve();
+}
+
 export function setMessageReaction(
   message: ConversationMessage,
   reaction: PostReaction | null,

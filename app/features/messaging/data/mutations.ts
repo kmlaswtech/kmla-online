@@ -53,6 +53,19 @@ export async function markConversationRead(
   return data;
 }
 
+/** 대화방에서 본 버전의 공감 Push만 거둔다. */
+export async function markMessageReactionsSeen(
+  conversationId: string,
+  messages: { id: string; changedAt: string }[],
+): Promise<void> {
+  const { error } = await getSupabase().rpc("mark_message_reactions_seen", {
+    p_conversation_id: conversationId,
+    p_message_ids: messages.map((message) => message.id),
+    p_changed_ats: messages.map((message) => message.changedAt),
+  });
+  if (error) throw error;
+}
+
 /** 내 반응을 정하거나 지우고(`null`), 서버가 확정한 집계를 돌려준다. */
 export async function setMessageReaction(
   message: ConversationMessage,

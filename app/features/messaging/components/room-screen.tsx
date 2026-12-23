@@ -63,6 +63,7 @@ import {
 import { useMentionSuggestions } from "~/features/messaging/hooks/use-mention-suggestions";
 import { useConversationNotificationLevel } from "~/features/messaging/hooks/use-conversation-notification-level";
 import { useRoomOverlayParam } from "~/features/messaging/hooks/use-room-overlay-param";
+import { useImageViewerOpen } from "~/shared/hooks/use-image-viewer-param";
 import { useTypingSignals } from "~/features/messaging/hooks/use-typing-signals";
 import type { RoomEntryState } from "~/features/messaging/hooks/use-room-entry";
 import {
@@ -246,6 +247,7 @@ export function RoomScreen({
   const location = useLocation();
   const navigate = useNavigate();
   const overlay = roomOverlay.overlay;
+  const imageViewerOpen = useImageViewerOpen();
   const compactDetailsOpen = roomOverlay.detailsShown;
   const searchOpen = overlay?.kind === "search";
   const pinnedDialogOpen = overlay?.kind === "pinned";
@@ -255,6 +257,7 @@ export function RoomScreen({
   const [highlightedMessageId, setHighlightedMessageId] = useState<
     string | null
   >(null);
+  const messageThreadRef = useRef<HTMLDivElement>(null);
   const {
     messages,
     pinnedMessages,
@@ -270,7 +273,11 @@ export function RoomScreen({
     togglePinned,
     edit,
     removeMany,
-  } = useConversationMessages(conversation);
+  } = useConversationMessages(
+    conversation,
+    // 사진 뷰어는 대화 오버레이가 아니지만 대화를 덮는다.
+    overlay || imageViewerOpen ? undefined : messageThreadRef,
+  );
   const typing = useTypingSignals(
     conversation.id,
     conversation.viewerId,
@@ -337,7 +344,6 @@ export function RoomScreen({
     null,
   );
   const [editTarget, setEditTarget] = useState<EditTarget | null>(null);
-  const messageThreadRef = useRef<HTMLDivElement>(null);
   /** 메시지마다 마지막으로 반응을 바꾼 시각. 짧은 간격의 연타는 버린다. */
   const reactedAt = useRef(new Map<string, number>());
   /** 방금 보낸 메시지. 그 메시지가 화면에 나타날 때 맨 아래로 내린다. */

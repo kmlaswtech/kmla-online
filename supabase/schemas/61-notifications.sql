@@ -321,6 +321,8 @@ as $$
     when private.profile_suspended(p_delivery.recipient_profile_id) then false
     when p_delivery.message_event = 'deleted'
     then private.message_deleted_delivery_allowed(p_delivery)
+    when p_delivery.message_event = 'reaction'
+    then private.message_reaction_delivery_allowed(p_delivery)
     when p_delivery.message_id is not null
     then private.message_delivery_allowed(p_delivery)
     else p_delivery.channel = 'email'
@@ -1224,7 +1226,8 @@ begin
   ), keys as (
     -- 메시지 본문은 이 배치에 메시지 Push가 있을 때만 키를 읽어 복호화한다.
     select case
-      when exists (select 1 from claimed where claimed.message_id is not null)
+      when exists (select 1 from claimed where claimed.message_id is not null
+        and claimed.message_event is distinct from 'reaction')
         then private.message_keys()
     end as value
   )
@@ -1291,8 +1294,16 @@ begin
     order by candidate.sent_at desc, candidate.id desc
     limit 1
   ) as replacement on true
-  left join lateral private.message_push_content(
-    coalesce(replacement.id, claimed.message_id), claimed.recipient_profile_id, keys.value
+  left join lateral (
+    select * from private.message_reaction_push_content(
+      claimed.message_id, claimed.reaction_profile_id
+    )
+    where claimed.message_event = 'reaction'
+    union all
+    select * from private.message_push_content(
+      coalesce(replacement.id, claimed.message_id), claimed.recipient_profile_id, keys.value
+    )
+    where claimed.message_event is distinct from 'reaction'
   ) as message_content on true
   left join lateral private.notification_push_content(notification.id) as push_content
     on claimed.channel = 'web_push'

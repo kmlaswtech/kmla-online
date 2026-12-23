@@ -2008,12 +2008,19 @@ alter table private.notification_delivery_outbox
   add column message_id uuid references private.messages(id) on delete cascade,
   -- `deleted`면 새 메시지 Push가 아니라 이미 띄운 카드를 고쳐 쓰는 Push다(알림 기술 설계 §11.5).
   add column message_event text,
+  add column reaction_profile_id bigint references public.profiles(id) on delete cascade,
   add constraint notification_delivery_outbox_source
     check (num_nonnulls(notification_id, message_id, suspension_id) = 1),
   add constraint notification_delivery_outbox_message_channel
     check (message_id is null or channel = 'web_push'),
   add constraint notification_delivery_outbox_message_event
-    check (message_event is null or (message_event = 'deleted' and message_id is not null));
+    check (
+      (message_event is null and reaction_profile_id is null)
+      or (message_event is not distinct from 'deleted' and message_id is not null
+        and reaction_profile_id is null)
+      or (message_event is not distinct from 'reaction' and message_id is not null
+        and reaction_profile_id is not null)
+    );
 
 create unique index notification_delivery_message_push_unique_idx
   on private.notification_delivery_outbox (message_id, subscription_id)
@@ -2022,6 +2029,17 @@ create unique index notification_delivery_message_push_unique_idx
 create unique index notification_delivery_message_deleted_unique_idx
   on private.notification_delivery_outbox (message_id, subscription_id)
   where message_event = 'deleted';
+
+-- 발송 기록을 30일 뒤 지워도 같은 메시지·행위자 조합의 재등록은 다시 알리지 않는다.
+create table private.message_reaction_notification_keys (
+  message_id uuid not null references private.messages(id) on delete cascade,
+  profile_id bigint not null references public.profiles(id) on delete cascade,
+  primary key (message_id, profile_id)
+);
+alter table private.message_reaction_notification_keys enable row level security;
+revoke all on table private.message_reaction_notification_keys from public, anon, authenticated;
+create policy message_reaction_notification_keys_deny_direct_access
+on private.message_reaction_notification_keys for all to anon, authenticated using (false);
 
 -- 같은 구독, 같은 대화의 더 새로운 대기 Push를 찾을 때 쓴다.
 create index notification_delivery_message_pending_idx
@@ -2099,6 +2117,208 @@ $$;
 
 revoke all on function private.enqueue_message_push(private.messages, bigint[])
   from public;
+
+-- 공감은 메시지 작성자만 받는다. 멘션만 알리는 대화에서는 일반 공감도 제외한다.
+create function private.member_wants_message_reaction_push(
+  p_member public.conversation_members,
+  p_message private.messages,
+  p_reactor_id bigint
+)
+returns boolean
+language sql
+stable
+set search_path = ''
+as $$
+  select p_message.sender_id = p_member.profile_id
+    and p_reactor_id <> p_member.profile_id
+    and p_message.deleted_at is null
+    and p_message.system_kind is null
+    and p_member.left_at is null
+    and p_message.sent_at >= p_member.joined_at
+    and not p_member.mentions_only
+    and (p_member.muted_until is null or p_member.muted_until <= now())
+    and exists (
+      select 1 from public.conversation_members as reactor
+      where reactor.conversation_id = p_message.conversation_id
+        and reactor.profile_id = p_reactor_id
+        and reactor.left_at is null
+    );
+$$;
+
+revoke all on function private.member_wants_message_reaction_push(
+  public.conversation_members, private.messages, bigint
+) from public;
+
+-- 최초 공감만 메시지 작성자의 활성 구독마다 예약한다. UPDATE와 DELETE에는 실행되지 않는다.
+create function private.enqueue_message_reaction_push()
+returns trigger
+language plpgsql
+set search_path = ''
+as $$
+begin
+  with recipients as (
+    select member.profile_id, subscription.id as subscription_id
+    from private.messages as message
+    join public.conversation_members as member
+      on member.conversation_id = message.conversation_id
+      and member.profile_id = message.sender_id
+      and member.left_at is null
+    join private.web_push_subscriptions as subscription
+      on subscription.profile_id = member.profile_id
+      and subscription.gone_at is null
+      and (subscription.expiration_time is null or subscription.expiration_time > now())
+    where message.id = new.message_id
+      and private.member_wants_message_reaction_push(member, message, new.profile_id)
+      and not private.profile_suspended(member.profile_id)
+  ), event as (
+    insert into private.message_reaction_notification_keys (message_id, profile_id)
+    select new.message_id, new.profile_id
+    where exists (select 1 from recipients)
+    on conflict do nothing
+    returning message_id
+  )
+  insert into private.notification_delivery_outbox (
+    message_id, message_event, reaction_profile_id,
+    recipient_profile_id, subscription_id, channel, available_at, created_at
+  )
+  select event.message_id, 'reaction', new.profile_id,
+    recipients.profile_id, recipients.subscription_id, 'web_push',
+    clock_timestamp() + interval '2 seconds', clock_timestamp()
+  from recipients cross join event;
+
+  if found then
+    perform private.wake_notification_dispatcher();
+  end if;
+  return null;
+end;
+$$;
+
+revoke all on function private.enqueue_message_reaction_push() from public;
+
+-- 이름이 message_reactions_touch보다 앞서야 한다. 예약 시각이 메시지의 changed_at보다 먼저
+-- 찍혀야 mark_message_reactions_seen이 본 버전의 Push를 거둘 수 있다.
+create trigger message_reactions_notify
+after insert on private.message_reactions
+for each row execute function private.enqueue_message_reaction_push();
+
+-- 이미 읽은 내 메시지에도 새 공감이 올 수 있다. 일반 메시지의 읽음 위치를 공감에 적용하지 않는다.
+create function private.message_reaction_delivery_allowed(
+  p_delivery private.notification_delivery_outbox
+)
+returns boolean
+language sql
+stable
+security definer
+set search_path = ''
+as $$
+  select exists (
+    select 1
+    from private.messages as message
+    join private.message_reactions as reaction
+      on reaction.message_id = message.id
+      and reaction.profile_id = p_delivery.reaction_profile_id
+    join public.conversation_members as member
+      on member.conversation_id = message.conversation_id
+      and member.profile_id = p_delivery.recipient_profile_id
+      and member.left_at is null
+    join private.web_push_subscriptions as subscription
+      on subscription.id = p_delivery.subscription_id
+      and subscription.profile_id = p_delivery.recipient_profile_id
+      and subscription.gone_at is null
+      and (subscription.expiration_time is null or subscription.expiration_time > now())
+    where message.id = p_delivery.message_id
+      and private.member_wants_message_reaction_push(member, message, reaction.profile_id)
+  );
+$$;
+
+revoke all on function private.message_reaction_delivery_allowed(private.notification_delivery_outbox)
+  from public;
+
+-- 화면에 실제로 받아 본 메시지 버전까지만 공감 Push를 거둔다. 반응이 바뀐 시각은
+-- 메시지의 changed_at을 갱신하는 trigger가 예약 시각 뒤에 기록한다.
+create function public.mark_message_reactions_seen(
+  p_conversation_id uuid,
+  p_message_ids uuid[],
+  p_changed_ats timestamptz[]
+)
+returns void
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  caller_profile_id bigint := private.current_profile_id();
+begin
+  if caller_profile_id is null then
+    raise exception 'accepted profile required' using errcode = '42501';
+  end if;
+
+  update private.notification_delivery_outbox as delivery
+  set status = 'suppressed', completed_at = now(),
+    lease_id = null, lease_expires_at = null,
+    last_error_code = 'reaction_seen'
+  from unnest(p_message_ids, p_changed_ats) as seen(message_id, changed_at)
+  join private.messages as message
+    on message.id = seen.message_id
+    and message.conversation_id = p_conversation_id
+    and message.sender_id = caller_profile_id
+  where delivery.message_id = message.id
+    and delivery.recipient_profile_id = caller_profile_id
+    and delivery.message_event = 'reaction'
+    and delivery.status in ('pending', 'leased')
+    and delivery.created_at <= seen.changed_at;
+end;
+$$;
+
+revoke all on function public.mark_message_reactions_seen(uuid, uuid[], timestamptz[])
+  from public, anon;
+grant execute on function public.mark_message_reactions_seen(uuid, uuid[], timestamptz[])
+  to authenticated;
+
+-- 원문 없이 누가 어떤 공감을 했는지 표시한다. 그룹에는 대화 이름과 그룹 내 별명을 사용한다.
+create function private.message_reaction_push_content(
+  p_message_id uuid,
+  p_reactor_id bigint
+)
+returns table (conversation_id uuid, title text, body text)
+language sql
+stable
+strict
+security definer
+set search_path = ''
+as $$
+  select
+    message.conversation_id,
+    left(case conversation.type
+      when 'group' then conversation.name
+      else reactor.name
+    end, 160),
+    left(
+      case conversation.type
+        when 'group' then coalesce(nickname.nickname, reactor.name) || '님이 '
+        else ''
+      end || '회원님의 메시지에 ' ||
+      case reaction.reaction
+        when 'like' then '👍'
+        when 'love' then '❤️'
+        when 'haha' then '😆'
+        when 'wow' then '😮'
+        when 'sad' then '😢'
+        when 'angry' then '😡'
+      end || ' 공감했습니다.',
+      240
+    )
+  from private.messages as message
+  join public.conversations as conversation on conversation.id = message.conversation_id
+  join private.message_reactions as reaction
+    on reaction.message_id = message.id and reaction.profile_id = p_reactor_id
+  join public.profiles as reactor on reactor.id = reaction.profile_id
+  left join private.conversation_nicknames as nickname
+    on nickname.conversation_id = conversation.id and nickname.profile_id = reactor.id
+  where message.id = p_message_id;
+$$;
+
+revoke all on function private.message_reaction_push_content(uuid, bigint) from public;
 
 -- 지운 메시지가 기기에 떠 있는 카드라면 그 카드를 고쳐 쓸 Push를 예약한다(알림 기술 설계 §11.5).
 -- 카드는 구독마다 그 대화에서 마지막으로 보낸 메시지 Push를 보여 주므로, 그것이 지운 메시지이고
@@ -2200,6 +2420,7 @@ as $$
           join private.messages as skipped_message on skipped_message.id = skipped.message_id
           where skipped.subscription_id = p_delivery.subscription_id
             and skipped.status = 'suppressed'
+            and skipped.message_event is null
             and skipped_message.conversation_id = message.conversation_id
             and skipped_message.deleted_at is null
             and skipped_message.sent_at <= now() - interval '10 seconds'
@@ -2212,6 +2433,7 @@ as $$
                 join private.messages as sent_message on sent_message.id = sent.message_id
                 where sent.subscription_id = p_delivery.subscription_id
                   and sent.status = 'sent'
+                  and sent.message_event is null
                   and sent_message.conversation_id = message.conversation_id
               ),
               '-infinity'

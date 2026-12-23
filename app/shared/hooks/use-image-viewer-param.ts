@@ -154,6 +154,12 @@ export function ImageViewerProvider({ children }: { children: ReactNode }) {
   );
 }
 
+/** 뷰어가 화면을 덮고 있는지. 덮인 화면이 "보고 있다"고 판단하지 않게 할 때 쓴다. */
+export function useImageViewerOpen(): boolean {
+  const [searchParams] = useSearchParams();
+  return searchParams.has("image");
+}
+
 /**
  * `?image=<id>`로 여는 `ImageViewer`의 열기/닫기.
  *
