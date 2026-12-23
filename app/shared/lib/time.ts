@@ -65,6 +65,28 @@ export function formatExactTime(value: string): string | null {
   return ms === null ? null : EXACT_FORMAT.format(ms);
 }
 
+const TIMESTAMP_FORMAT = new Intl.DateTimeFormat("ko", {
+  month: "long",
+  day: "numeric",
+  hour: "numeric",
+  minute: "2-digit",
+  second: "2-digit",
+});
+
+/**
+ * 화면에 그대로 적어 두는 초 단위 시각. 값이 이상하면 `null`.
+ *
+ * 이름 옆 좁은 자리에 들어가므로 올해의 것은 연도를 뺀다. 해가 바뀐 것만 연도를 붙여 어느 해인지 가린다.
+ */
+export function formatTimestamp(value: string): string | null {
+  const ms = parseTimestamp(value);
+  if (ms === null) return null;
+
+  return new Date(ms).getFullYear() === new Date().getFullYear()
+    ? TIMESTAMP_FORMAT.format(ms)
+    : EXACT_FORMAT.format(ms);
+}
+
 const DATE_TIME_FORMAT = new Intl.DateTimeFormat("ko-KR", {
   dateStyle: "medium",
   timeStyle: "short",
