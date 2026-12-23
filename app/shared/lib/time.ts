@@ -65,12 +65,19 @@ export function formatExactTime(value: string): string | null {
   return ms === null ? null : EXACT_FORMAT.format(ms);
 }
 
-const TIMESTAMP_FORMAT = new Intl.DateTimeFormat("ko", {
+// 오전·오후를 빼고 24시간제로 적는다. 좁은 자리에서 짧고, 마감 시각과 견줄 때 헷갈리지 않는다.
+const TIMESTAMP_PARTS = {
   month: "long",
   day: "numeric",
-  hour: "numeric",
+  hour: "2-digit",
   minute: "2-digit",
   second: "2-digit",
+  hourCycle: "h23",
+} as const;
+const TIMESTAMP_FORMAT = new Intl.DateTimeFormat("ko", TIMESTAMP_PARTS);
+const TIMESTAMP_WITH_YEAR_FORMAT = new Intl.DateTimeFormat("ko", {
+  ...TIMESTAMP_PARTS,
+  year: "numeric",
 });
 
 /**
@@ -84,7 +91,7 @@ export function formatTimestamp(value: string): string | null {
 
   return new Date(ms).getFullYear() === new Date().getFullYear()
     ? TIMESTAMP_FORMAT.format(ms)
-    : EXACT_FORMAT.format(ms);
+    : TIMESTAMP_WITH_YEAR_FORMAT.format(ms);
 }
 
 const DATE_TIME_FORMAT = new Intl.DateTimeFormat("ko-KR", {
